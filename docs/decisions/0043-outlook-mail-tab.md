@@ -1,0 +1,75 @@
+---
+status: proposed
+date: 2026-12-15
+superseded-by:
+---
+
+# ADR 0043: Outlook mail is a native Graph tab
+
+## Context
+
+People who live in Teams also need their mailbox. The left rail has Activity,
+Chat, Teams, Calendar and Calls, and the Calendar already reads the Outlook
+mailbox. An Outlook tab could embed Outlook on the web in a webview, scrape the
+OWA service, or read mail natively through Graph. The app has no cross-platform
+embedded webview for arbitrary sites, OWA uses its own MSAL client id and
+`service.svc` framing, and `GUARDRAILS.md` prefers Microsoft Graph where it can
+serve the same data.
+
+## Decision
+
+Add a native Outlook mail tab next to Calendar. It reads folders,
+message lists and message bodies through Microsoft Graph `Mail.Read` using the
+existing Teams web session, which already grants `Mail.Read` and
+`Mail.ReadWrite`. It is a work org surface, hidden for guest orgs and the
+personal path like Calendar. `Open in Outlook` opens the message's `webLink` in
+the external browser for what the tab cannot do.
+
+The tab deletes, archives, moves, flags and marks mail as read through
+`Mail.ReadWrite`. Delete moves the mail to Deleted Items, so it can be undone;
+the tab never deletes for good. A change shows at once and goes back when Graph
+refuses it.
+
+The tab writes mail in a compose pane: new mail, Reply, Reply all, Forward and
+the mails in Drafts. Graph keeps the draft (`POST /me/messages`, `createReply`,
+`createReplyAll`, `createForward`, then `PATCH`) from the first pause in typing,
+as Outlook does. Discard moves it to Deleted Items.
+
+The Teams session's Graph token has no `Mail.Send`, but its token for
+`https://outlook.office.com` does
+(`crates/graph/examples/mail_scope_probe.rs` checks both). So one request leaves
+Graph: `POST outlook.office.com/api/v2.0/me/messages/{id}/send` for a draft that
+Graph made (`crates/chatsvc/src/outlook_mail.rs`). Both services use the same
+ids. A second sign-in with an own app registration would reach `Mail.Send` in
+Graph, but many organizations only allow that after an admin approves the app.
+
+A mail goes out at most once. Every attempt sends the same draft, and a sent
+draft is gone, so a repeated request finds nothing. Once a send was tried, a
+missing draft counts as sent and is never created again. When an answer is lost,
+the app asks Graph whether the draft is still there before it says "Sent" or
+"Not sent".
+
+The tab copies the layout, sizes and colours of Outlook on the web instead of
+the app theme (`outlook_view/skin.rs`), in dark and light. High contrast keeps
+the app's palette. The command bar holds only commands that work.
+
+## Consequences
+
+- Graph does not expose favourite folders, so Favourites shows Outlook's
+  defaults: Inbox, Sent Items and Deleted Items.
+- The app's colour schemes do not change this tab.
+- No extra sign-in, hidden Outlook tab or OWA service requests are needed.
+- The mailbox is readable natively on all desktop platforms, with demo data.
+- The link that opens a draft for editing
+  (`outlook.office.com/mail/deeplink/compose/{ItemID}`) comes from Microsoft
+  staff in forum answers, not from the Graph documentation. It can change.
+- Opening a mail does not mark it as read; that is a command.
+- Microsoft retired the Outlook REST API v2.0 and can switch it off. The pane
+  then says "Not sent" and keeps the draft, and `Open in Outlook` still opens it
+  on the web, where it can be sent.
+- The pane edits plain text. A draft with formatting, pictures or links opens
+  for reading, with `Open in Outlook` to edit it, so nothing in it is lost.
+- Mail from the tab has no signature: Outlook on the web adds it in its own
+  editor, and the Teams session cannot read it.
+- Files cannot be attached. Forward keeps the original's attachments.
+- Only work orgs see the tab; guest orgs keep no Outlook tab as before.

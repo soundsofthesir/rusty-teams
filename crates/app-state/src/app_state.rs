@@ -96,6 +96,7 @@ pub enum AppEvent {
     Pins(String),
     Saved,
     CallHistory,
+    Outlook,
     Translation,
     Forward,
     ForwardSelection,
@@ -232,6 +233,7 @@ pub struct AppState {
     pub call_history: Vec<teams_core::CallLogEntry>,
     pub calendar_events: Vec<chatsvc::CalendarEvent>,
     pub calendar_event_peek_request: Option<chatsvc::CalendarEvent>,
+    pub outlook: crate::outlook_mail::OutlookMailState,
     /// Authorize URL while Google OAuth waits on the loopback redirect.
     pub google_connect_pending: Option<String>,
     /// Bumped on cancel so a late loopback result is discarded.
@@ -489,6 +491,7 @@ impl AppState {
             call_history: Vec::new(),
             calendar_events: Vec::new(),
             calendar_event_peek_request: None,
+            outlook: Default::default(),
             google_connect_pending: None,
             google_connect_generation: 0,
             calendar_nudge: None,
@@ -1962,6 +1965,7 @@ impl AppState {
                 crate::agent_api::engine_ready(engine.clone(), cx);
                 self.engine = Some(engine);
                 self.run_pending_calendar_load(cx);
+                self.run_pending_outlook_load(cx);
                 self.load_work_hours(cx);
                 self.resend_outbox(cx);
                 self.refresh_scheduled(cx);

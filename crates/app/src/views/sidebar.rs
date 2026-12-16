@@ -114,6 +114,7 @@ pub enum SidebarTab {
     Chats,
     Channels,
     Calendar,
+    Outlook,
     Calls,
     Agents,
 }
@@ -125,6 +126,7 @@ impl SidebarTab {
             SidebarTab::Chats => tr("rail.chat"),
             SidebarTab::Channels => tr("rail.teams"),
             SidebarTab::Calendar => tr("rail.calendar"),
+            SidebarTab::Outlook => tr("rail.outlook"),
             SidebarTab::Calls => tr("rail.calls"),
             SidebarTab::Agents => tr("rail.agents"),
         }
@@ -137,6 +139,7 @@ impl SidebarTab {
             SidebarTab::Chats => "chats",
             SidebarTab::Channels => "channels",
             SidebarTab::Calendar => "calendar",
+            SidebarTab::Outlook => "outlook",
             SidebarTab::Calls => "calls",
             SidebarTab::Agents => "agents",
         }
@@ -148,6 +151,7 @@ impl SidebarTab {
             SidebarTab::Chats,
             SidebarTab::Channels,
             SidebarTab::Calendar,
+            SidebarTab::Outlook,
             SidebarTab::Calls,
             SidebarTab::Agents,
         ]
@@ -561,6 +565,10 @@ impl SidebarView {
         self.open_tab(SidebarTab::Calendar, cx);
     }
 
+    pub fn show_outlook(&mut self, cx: &mut Context<Self>) {
+        self.open_tab(SidebarTab::Outlook, cx);
+    }
+
     pub fn open_quick_view(&mut self, view: QuickView, cx: &mut Context<Self>) {
         self.open_tab(SidebarTab::Chats, cx);
         self.state
@@ -576,6 +584,7 @@ impl SidebarView {
         match tab {
             SidebarTab::Agents => crate::agents::agents_enabled(cx),
             SidebarTab::Calendar => state.calendar_available(),
+            SidebarTab::Outlook => state.outlook_available(),
             SidebarTab::Channels => state.mode.capabilities().teams_and_channels,
             SidebarTab::Calls => state.mode.capabilities().calls(),
             SidebarTab::Activity | SidebarTab::Chats => true,
@@ -607,6 +616,9 @@ impl SidebarView {
             if tab != SidebarTab::Calendar {
                 self.state.update(cx, |state, _| state.close_calendar());
             }
+            if tab != SidebarTab::Outlook {
+                self.state.update(cx, |state, _| state.close_outlook_mail());
+            }
             self.restore_last_view(tab, cx);
             cx.emit(SidebarEvent::TabChanged);
         }
@@ -621,6 +633,9 @@ impl SidebarView {
                 state.refresh_calendar(cx);
             }),
             SidebarTab::Calendar => self.state.update(cx, |state, cx| state.open_calendar(cx)),
+            SidebarTab::Outlook => self
+                .state
+                .update(cx, |state, cx| state.open_outlook_mail(cx)),
             SidebarTab::Activity => {
                 let activity = self.activity_panel.read(cx).activity();
                 activity.update(cx, |activity, cx| activity.mark_seen(cx));
@@ -658,6 +673,7 @@ impl SidebarView {
             SidebarTab::Channels => self.adjacent_channel_id(step, cx).map(Selection::Channel),
             SidebarTab::Activity
             | SidebarTab::Calendar
+            | SidebarTab::Outlook
             | SidebarTab::Calls
             | SidebarTab::Agents => None,
         };
@@ -2380,7 +2396,9 @@ impl Render for SidebarView {
                 Some(panel) => panel.clone().into_any_element(),
                 None => div().into_any_element(),
             },
-            SidebarTab::Calls | SidebarTab::Calendar => div().into_any_element(),
+            SidebarTab::Calls | SidebarTab::Calendar | SidebarTab::Outlook => {
+                div().into_any_element()
+            }
         };
         let header = match self.tab {
             SidebarTab::Chats => Some(
@@ -2406,7 +2424,10 @@ impl Render for SidebarView {
                     .child(self.channel_filter_bar(cx)),
             ),
             SidebarTab::Agents => Some(page_header(&self.tab.title())),
-            SidebarTab::Activity | SidebarTab::Calls | SidebarTab::Calendar => None,
+            SidebarTab::Activity
+            | SidebarTab::Calls
+            | SidebarTab::Calendar
+            | SidebarTab::Outlook => None,
         };
         v_flex()
             .debug_selector(|| "shell/islands/sidebar".into())

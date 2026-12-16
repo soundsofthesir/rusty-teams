@@ -182,7 +182,7 @@ fn pick_detail(pick: &Pick) -> String {
     }
 }
 
-fn pick_from_user(user: graph::User) -> Option<Pick> {
+pub(super) fn pick_from_user(user: graph::User) -> Option<Pick> {
     let mail = user.mail.or(user.user_principal_name);
     let name = user.display_name.or_else(|| mail.clone())?;
     let organization =
@@ -204,7 +204,7 @@ fn pick_from_personal(person: chatsvc::personal::PersonalPerson) -> Pick {
     }
 }
 
-fn pick_from_search_person(person: &SearchPerson) -> Option<Pick> {
+pub(super) fn pick_from_search_person(person: &SearchPerson) -> Option<Pick> {
     let user_id = person.user_id.clone()?;
     let mail = person
         .email_addresses
@@ -234,7 +234,7 @@ pub fn merge_remote(suggestions: Vec<Pick>, directory: Vec<Pick>) -> Vec<Pick> {
         .collect()
 }
 
-fn pick_from_candidate(candidate: MentionCandidate) -> Option<Pick> {
+pub(super) fn pick_from_candidate(candidate: MentionCandidate) -> Option<Pick> {
     match candidate {
         MentionCandidate::Person(person) => Some(Pick {
             user_id: person.user_id,

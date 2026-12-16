@@ -284,6 +284,7 @@ rail:
   chat: Chat
   teams: Equipes
   calendar: Calendário
+  outlook: Outlook
   calls: Chamadas
   agents: Agentes
   shortcut_activity: Abrir Atividade

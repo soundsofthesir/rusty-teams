@@ -414,6 +414,7 @@ rail:
   chat: Chat
   teams: Teams
   calendar: Kalender
+  outlook: Outlook
   calls: Anrufe
   agents: Agents
   shortcut_activity: Aktivität öffnen
@@ -422,6 +423,52 @@ rail:
   shortcut_calendar: Kalender öffnen
   shortcut_calls: Anrufe anzeigen
   shortcut_agents: Agents öffnen
+outlook:
+  refresh: Aktualisieren
+  loading: Wird geladen…
+  no_subject: (Kein Betreff)
+  unknown_sender: Unbekannter Absender
+  unnamed_folder: Unbenannter Ordner
+  empty_folders: Keine E-Mail-Ordner gefunden.
+  empty_messages: Keine Nachrichten in diesem Ordner.
+  select_message: Wählen Sie ein Element zum Lesen aus
+  nothing_selected: Es wurde nichts ausgewählt
+  new_email: Neue E-Mail
+  favourites: Favoriten
+  this_month: Diesen Monat
+  last_week: Letzte Woche
+  last_month: Letzter Monat
+  older: Älter
+  has_attachments: Enthält Anlagen
+  open_in_outlook: In Outlook öffnen
+  move: Verschieben
+  delete: Löschen
+  archive: Archivieren
+  move_to: Verschieben nach
+  reply: Antworten
+  reply_all: Allen antworten
+  forward: Weiterleiten
+  read_unread: Gelesen/Ungelesen
+  mark_read: Als gelesen markieren
+  mark_unread: Als ungelesen markieren
+  flag: Kennzeichnen
+  clear_flag: Kennzeichnung entfernen
+  moved: "Verschoben nach %{folder}"
+  sent: Gesendet
+  discard: Verwerfen
+  subject: Betreff hinzufügen
+  not_sent: "Nicht gesendet: %{reason}"
+  not_saved: "Entwurf nicht gespeichert: %{reason}"
+  send_unclear: Unklar, ob die E-Mail gesendet wurde. Prüfen Sie die gesendeten Elemente.
+  sent_before: Bereits gesendet, aber ohne Ihre letzten Änderungen.
+  not_an_address: "Keine E-Mail-Adresse: %{text}"
+  read_only: "Schreibgeschützter Modus: E-Mail nicht geändert"
+  to: An
+  cc: Cc
+  bcc: Bcc
+  error_folders: Outlook-E-Mails konnten nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.
+  error_messages: Nachrichten konnten nicht geladen werden. Versuchen Sie es erneut.
+  error_message: Diese Nachricht konnte nicht geladen werden. Versuchen Sie es erneut.
 app_menu:
   about: "Über %{app}"
   settings: Einstellungen…

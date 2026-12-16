@@ -62,6 +62,14 @@ Nightly builds of `main` are pre-releases tagged `v<next version>-nightly.<date>
 
 - Outlook calendar, optionally merged with Google Calendar accounts
 
+**Outlook mail**
+
+- Inbox and mail folders, message list and reading pane from Microsoft Graph
+- Uses the existing Teams session; guest orgs and personal Teams Free hide it
+- Delete, archive, move, mark as read or unread and flag, with Undo after a move
+- Write, reply, reply to all, forward and send; what you type is kept in Drafts
+- Text only: attachments, formatting and your signature need `Open in Outlook`
+
 **Agents (MCP)**
 
 - Local MCP server, off by default (Settings > MCP)

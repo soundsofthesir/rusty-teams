@@ -414,6 +414,7 @@ rail:
   chat: Conversation
   teams: Teams
   calendar: Calendrier
+  outlook: Outlook
   calls: Appels
   agents: Agents
   shortcut_activity: Ouvrir Activité

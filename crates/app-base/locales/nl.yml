@@ -271,6 +271,7 @@ rail:
   chat: Chat
   teams: Teams
   calendar: Agenda
+  outlook: Outlook
   calls: Gesprekken
   agents: Agents
   shortcut_activity: Activiteit openen

@@ -223,6 +223,10 @@ mod frames {
     use crate::views::message_row::{
         BUBBLE_META_TAGS, BUBBLE_TAGS, IMPORTANCE_LABEL_TAG, bubble_padding_y, select_box_selector,
     };
+    use crate::views::outlook_view::{
+        OUTLOOK_COMMANDS_TAG, OUTLOOK_COMPOSE_TAG, OUTLOOK_FOLDERS_TAG, OUTLOOK_LIST_TAG,
+        OUTLOOK_READER_TAG, OUTLOOK_REFRESH_TAG, OUTLOOK_SEND_TAG, OUTLOOK_TAG,
+    };
     use crate::views::pin_banner::{BANNER_INSET, PIN_BANNER_TAG};
     use crate::views::post_card::{
         POST_AVATAR_TAG, POST_BODY_TAG, POST_CARD_TAG, POST_FOOTER_AVATAR_TAG,
@@ -234,7 +238,7 @@ mod frames {
     use crate::views::shell::{AppShell, LastViewWaits, Startup, bind_keys, install_globals};
     use crate::views::shortcuts::{
         ClearChatFilters, FilterMutedChats, FindInChat, OpenActivity, OpenAgents, OpenCalendar,
-        OpenCallsTab, OpenChannelsTab, OpenChatFilter, OpenChatsTab, OpenSaved,
+        OpenCallsTab, OpenChannelsTab, OpenChatFilter, OpenChatsTab, OpenOutlook, OpenSaved,
     };
     use crate::views::sidebar::SIDEBAR_SCROLL_DIVIDER;
     use crate::views::sidebar::chat_filter_bar::{
@@ -670,6 +674,10 @@ mod frames {
                 &CALENDAR_NEW_MEETING_TAG,
                 &CALENDAR_PANE_TAG,
                 &MINI_MONTH_TAG,
+                &OUTLOOK_TAG,
+                &OUTLOOK_FOLDERS_TAG,
+                &OUTLOOK_LIST_TAG,
+                &OUTLOOK_READER_TAG,
                 &CALL_TRANSCRIPT,
                 &MENU,
                 &RECAP_TAB,
@@ -1082,6 +1090,10 @@ mod frames {
                     "calendar",
                     Some(|visual| visual.dispatch_action(OpenCalendar)),
                 ),
+                Screen::Tab(
+                    "outlook",
+                    Some(|visual| visual.dispatch_action(OpenOutlook)),
+                ),
                 Screen::Tab("calls", Some(|visual| visual.dispatch_action(OpenCallsTab))),
                 Screen::Tab("agents", Some(|visual| visual.dispatch_action(OpenAgents))),
                 Screen::Prejoin,
@@ -1250,6 +1262,15 @@ mod frames {
                             expected.extend([CALENDAR_PANE_TAG, MINI_MONTH_TAG]);
                         }
                     }
+                    "outlook" => {
+                        expected.retain(|path| {
+                            !matches!(*path, "shell/islands/sidebar" | "shell/islands/main")
+                        });
+                        expected.extend([OUTLOOK_TAG, OUTLOOK_FOLDERS_TAG, OUTLOOK_LIST_TAG]);
+                        if width >= crate::views::outlook_view::COMPACT_WIDTH {
+                            expected.push(OUTLOOK_READER_TAG);
+                        }
+                    }
                     "prejoin" => expected.extend(PREJOIN_TAGS),
                     _ => {}
                 }
@@ -1259,8 +1280,9 @@ mod frames {
                         .find(|(path, _)| *path == wanted)
                         .map(|(_, bounds)| *bounds)
                 };
-                let first_island =
-                    bounds_of("shell/islands/sidebar").or_else(|| bounds_of(CALENDAR));
+                let first_island = bounds_of("shell/islands/sidebar")
+                    .or_else(|| bounds_of(CALENDAR))
+                    .or_else(|| bounds_of(OUTLOOK_TAG));
                 if let (Some(rail), Some(island)) = (bounds_of("shell/islands/rail"), first_island)
                 {
                     let gap =
@@ -3844,6 +3866,159 @@ mod frames {
     }
 
     #[gpui_kit::test]
+    fn the_context_menu_of_a_mail_flags_it(cx: &mut TestAppContext) {
+        const MAIL: &str = "outlook-message-demo-mail-1";
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenOutlook);
+        collect(&mut visual, Some(MAIL));
+        let mail = visual.debug_bounds(MAIL).unwrap().center();
+        visual.simulate_mouse_down(mail, MouseButton::Right, Default::default());
+        visual.simulate_mouse_up(mail, MouseButton::Right, Default::default());
+        visual.update(|window, cx| {
+            window.render_frame(cx);
+            let mut menu = window.within("popup-menu");
+            let labels: Vec<String> = [0usize, 1, 2, 4, 5, 7, 8, 9]
+                .into_iter()
+                .map(|index| menu.find(index).label().unwrap_or_default().to_owned())
+                .collect();
+            assert_eq!(
+                labels,
+                [
+                    "Reply",
+                    "Reply all",
+                    "Forward",
+                    "Mark as read",
+                    "Flag",
+                    "Delete",
+                    "Archive",
+                    "Move to"
+                ]
+            );
+            menu.click(5usize, cx);
+        });
+        visual.update(|_, cx| {
+            assert!(state.read(cx).outlook.messages[0].is_flagged());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_new_mail_is_typed_and_sent(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenOutlook);
+        visual.update(|_, cx| state.update(cx, |state, cx| state.compose_outlook_mail(cx)));
+        collect(&mut visual, Some(OUTLOOK_COMPOSE_TAG));
+        visual.simulate_input("mar");
+        visual.simulate_keystrokes("enter");
+        visual.simulate_input("guest@example.com;");
+        let text = visual.debug_bounds("outlook-compose/text").unwrap();
+        visual.simulate_click(text.center(), Default::default());
+        visual.simulate_input("Hello");
+        visual.simulate_keystrokes("enter");
+        visual.simulate_input("again");
+        visual.update(|_, cx| {
+            let outlook = &state.read(cx).outlook;
+            let text = &outlook.compose.as_ref().unwrap().text;
+            let to: Vec<_> = text
+                .to
+                .iter()
+                .filter_map(|to| to.address.as_deref())
+                .collect();
+            assert_eq!(to, ["mara.lindqvist@example.com", "guest@example.com"]);
+            assert_eq!(text.text, "Hello\nagain");
+        });
+        let send = visual.debug_bounds(OUTLOOK_SEND_TAG).unwrap();
+        visual.simulate_click(send.center(), Default::default());
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                assert!(state.outlook.compose.is_none());
+                state.select_outlook_folder("demo-sent", cx);
+                assert_eq!(state.outlook.messages[0].to_recipients.len(), 2);
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_typed_recipient_that_is_no_address_stops_the_mail(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenOutlook);
+        visual.update(|_, cx| state.update(cx, |state, cx| state.compose_outlook_mail(cx)));
+        collect(&mut visual, Some(OUTLOOK_COMPOSE_TAG));
+        visual.simulate_input("ok@example.com;nobody here");
+        for _ in 0..2 {
+            visual.simulate_keystrokes("secondary-enter");
+            visual.update(|_, cx| assert!(state.read(cx).outlook.compose.is_some()));
+        }
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.select_outlook_folder("demo-sent", cx);
+                assert_eq!(state.outlook.messages.len(), 2);
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_reply_starts_in_the_text_above_its_mail(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.dispatch_action(OpenOutlook);
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.reply_to_outlook_message("demo-mail-1", graph::MailReply::ReplyAll, cx)
+            });
+        });
+        for width in [640., 1039., 1280.] {
+            visual.simulate_resize(size(px(width), px(700.)));
+            collect(&mut visual, Some(OUTLOOK_COMPOSE_TAG));
+            let reader = visual.debug_bounds(OUTLOOK_READER_TAG).unwrap();
+            let card = visual.debug_bounds(OUTLOOK_COMPOSE_TAG).unwrap();
+            assert!(
+                card.left() >= reader.left() && card.right() <= reader.right(),
+                "at {width} px the card is {card:?} in {reader:?}"
+            );
+        }
+        visual.simulate_input("Go");
+        visual.simulate_keystrokes("secondary-enter");
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                assert!(state.outlook.compose.is_none());
+                state.select_outlook_folder("demo-sent", cx);
+                assert_eq!(state.outlook.messages.len(), 3);
+                assert!(state.outlook.messages[0].body_preview.as_deref() == Some("Go"));
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_outlook_commands_fit_every_window_width(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.dispatch_action(OpenOutlook);
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.select_outlook_message("demo-mail-1", cx)
+            });
+        });
+        for width in [640., 1039., 1040.] {
+            visual.simulate_resize(size(px(width), px(800.)));
+            collect(&mut visual, Some(OUTLOOK_REFRESH_TAG));
+            let bar = visual.debug_bounds(OUTLOOK_COMMANDS_TAG).unwrap();
+            let last = visual.debug_bounds(OUTLOOK_REFRESH_TAG).unwrap();
+            assert!(
+                last.right() <= bar.right(),
+                "at {width} px the commands end at {:?}, the bar at {:?}",
+                last.right(),
+                bar.right()
+            );
+        }
+    }
+
+    #[gpui_kit::test]
     fn forward_selection_footer_checks_and_dialog_keep_their_insets(cx: &mut TestAppContext) {
         let (handle, state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);
@@ -5989,6 +6164,36 @@ const STATE_RING_COLORS: &[&str] = &[
     "if state.failed",
 ];
 const OUTLINE_ALLOWLIST: &[(&str, &str, &str)] = &[
+    (
+        "views/outlook_view.rs",
+        "skin.stroke",
+        "outline of Outlook on the web, which this tab copies (ADR 0043)",
+    ),
+    (
+        "views/outlook_view/messages.rs",
+        "skin.stroke",
+        "outline of Outlook on the web, which this tab copies (ADR 0043)",
+    ),
+    (
+        "views/outlook_view/messages.rs",
+        "skin.brand",
+        "outline of Outlook on the web, which this tab copies (ADR 0043)",
+    ),
+    (
+        "views/outlook_view/reader.rs",
+        "skin.stroke",
+        "outline of Outlook on the web, which this tab copies (ADR 0043)",
+    ),
+    (
+        "views/outlook_view/reader.rs",
+        "skin.card_stroke",
+        "outline of Outlook on the web, which this tab copies (ADR 0043)",
+    ),
+    (
+        "views/outlook_view/compose.rs",
+        "skin.card_stroke",
+        "outline of Outlook on the web, which this tab copies (ADR 0043)",
+    ),
     (
         "notify/ring_view.rs",
         "theme::green()",

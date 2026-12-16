@@ -22,6 +22,7 @@ use super::forward_dialog::{ForwardDialog, ForwardDialogEvent};
 use super::lightbox::Lightbox;
 use super::manage_team_page::ManageTeamPage;
 use super::notice_toast::NoticeToasts;
+use super::outlook_view::OutlookView;
 use super::profile_card::{ProfileCard, ProfileCardEvent};
 use super::quick_view_pane::{QuickViewEvent, QuickViewPane};
 use super::rail::RailView;
@@ -29,10 +30,10 @@ use super::shortcuts::{
     ClearChatFilters, DeclineCall, FilterMeetingChats, FilterMutedChats, FilterNonMeetingChats,
     FilterUnreadChats, FindInChat, HangUpCall, JoinMeetingFromToast, JumpToLastReadOrNewest,
     NextConversation, OpenActivity, OpenAgents, OpenCalendar, OpenCallsTab, OpenChannelsTab,
-    OpenChatFilter, OpenChatsTab, OpenLobbyList, OpenSaved, OpenSettings, PopOutSelectedChat,
-    PreviousConversation, PushToTalk, Scope, ShowShortcuts, StartAudioCall, StartVideoCall,
-    ToggleCallCamera, ToggleCallHand, ToggleCallShare, ZoomIn, ZoomOut, ZoomReset, ZoomShareIn,
-    ZoomShareOut, ZoomShareReset,
+    OpenChatFilter, OpenChatsTab, OpenLobbyList, OpenOutlook, OpenSaved, OpenSettings,
+    PopOutSelectedChat, PreviousConversation, PushToTalk, Scope, ShowShortcuts, StartAudioCall,
+    StartVideoCall, ToggleCallCamera, ToggleCallHand, ToggleCallShare, ZoomIn, ZoomOut, ZoomReset,
+    ZoomShareIn, ZoomShareOut, ZoomShareReset,
 };
 use super::shortcuts_dialog::{ShortcutsDialog, ShortcutsDialogEvent};
 use super::sidebar::{SidebarEvent, SidebarTab, SidebarView};
@@ -267,6 +268,7 @@ pub struct AppShell {
     rail: Entity<RailView>,
     sidebar: Entity<SidebarView>,
     calendar: Entity<CalendarView>,
+    outlook: Entity<OutlookView>,
     quick_pane: Entity<QuickViewPane>,
     manage_team_page: Entity<ManageTeamPage>,
     calls_page: Entity<CallsPage>,
@@ -316,7 +318,10 @@ pub struct AppShell {
 }
 
 fn covers_conversation(tab: SidebarTab) -> bool {
-    matches!(tab, SidebarTab::Calendar | SidebarTab::Calls)
+    matches!(
+        tab,
+        SidebarTab::Calendar | SidebarTab::Outlook | SidebarTab::Calls
+    )
 }
 
 fn shell_event(event: &AppEvent) -> bool {
@@ -331,6 +336,7 @@ fn shell_event(event: &AppEvent) -> bool {
             | AppEvent::MediaViewer { .. }
             | AppEvent::StatusMessage
             | AppEvent::CalendarEventPeek
+            | AppEvent::Outlook
             | AppEvent::Settings(_)
             | AppEvent::Profile
             | AppEvent::Ring
@@ -370,7 +376,10 @@ impl AppShell {
     }
 
     fn leave_calendar_on_selection(&mut self, cx: &mut Context<Self>) {
-        if self.sidebar.read(cx).tab() != SidebarTab::Calendar {
+        if !matches!(
+            self.sidebar.read(cx).tab(),
+            SidebarTab::Calendar | SidebarTab::Outlook
+        ) {
             return;
         }
         let selection = self.state.read(cx).selection.clone();
@@ -503,7 +512,10 @@ impl AppShell {
                 SidebarEvent::TabChanged => {
                     this.save_view_soon(cx);
                     this.restored_tab_unseen = false;
-                    if this.sidebar.read(cx).tab() == SidebarTab::Calendar {
+                    if matches!(
+                        this.sidebar.read(cx).tab(),
+                        SidebarTab::Calendar | SidebarTab::Outlook
+                    ) {
                         this.restore_focus(window, cx);
                     }
                     cx.notify();
@@ -514,6 +526,7 @@ impl AppShell {
             },
         );
         let calendar = cx.new(|cx| CalendarView::new(state.clone(), cx));
+        let outlook = cx.new(|cx| OutlookView::new(state.clone(), window, cx));
         let rail = cx.new(|cx| RailView::new(state.clone(), activity.clone(), sidebar.clone(), cx));
         let conversation = cx.new(|cx| ConversationView::new(state.clone(), window, cx));
         let subscription =
@@ -623,6 +636,7 @@ impl AppShell {
             rail,
             sidebar,
             calendar,
+            outlook,
             quick_pane,
             manage_team_page,
             calls_page,
@@ -1430,6 +1444,7 @@ impl AppShell {
         calendar_open: bool,
         quick_view_open: bool,
         calls_open: bool,
+        outlook_open: bool,
         manage_team_open: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -1478,6 +1493,11 @@ impl AppShell {
                     .into_any_element(),
                 _ if calendar_open => self
                     .calendar
+                    .clone()
+                    .cached(StyleRefinement::default().flex_1().min_w_0().h_full())
+                    .into_any_element(),
+                _ if outlook_open => self
+                    .outlook
                     .clone()
                     .cached(StyleRefinement::default().flex_1().min_w_0().h_full())
                     .into_any_element(),
@@ -1543,14 +1563,17 @@ impl Render for AppShell {
         let calendar_tab = self.sidebar.read(cx).tab() == SidebarTab::Calendar;
         let chats_tab = self.sidebar.read(cx).tab() == SidebarTab::Chats;
         let calls_tab = self.sidebar.read(cx).tab() == SidebarTab::Calls;
+        let outlook_tab = self.sidebar.read(cx).tab() == SidebarTab::Outlook;
         let splash = self.render_splash(window, cx);
         let calendar_open = calendar_tab;
         let calls_open = calls_tab;
-        let show_sidebar = !calendar_open && !calls_open;
+        let outlook_open = outlook_tab;
+        let show_sidebar = !calendar_open && !calls_open && !outlook_open;
         self.sync_shown(calendar_open, calls_open, cx);
         let state = self.state.read(cx);
         let quick_view_open = chats_tab && state.quick_view.is_some();
-        let manage_team_open = !calendar_tab && !calls_tab && state.manage_team.is_some();
+        let manage_team_open =
+            !calendar_tab && !calls_tab && !outlook_tab && state.manage_team.is_some();
         let banner = state
             .connection_banner_text()
             .filter(|_| !self.splash.is_up())
@@ -1671,6 +1694,11 @@ impl Render for AppShell {
                 this.close_lightbox(window, cx);
                 this.sidebar
                     .update(cx, |sidebar, cx| sidebar.show_calendar(cx));
+            }))
+            .on_action(cx.listener(|this, _: &OpenOutlook, window, cx| {
+                this.close_lightbox(window, cx);
+                this.sidebar
+                    .update(cx, |sidebar, cx| sidebar.show_outlook(cx));
             }))
             .on_action(cx.listener(|this, _: &OpenAgents, window, cx| {
                 this.close_lightbox(window, cx);
@@ -1831,6 +1859,7 @@ impl Render for AppShell {
                             calendar_open,
                             quick_view_open,
                             calls_open,
+                            outlook_open,
                             manage_team_open,
                             window,
                             cx,
