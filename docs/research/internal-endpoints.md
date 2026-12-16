@@ -201,7 +201,7 @@ Teams on the web links (opened in a window, not requested by us): `crates/app-st
 |---|---|---|---|---|---|
 | `/me/messages/{id}/send` | POST | `crates/chatsvc/src/outlook_mail.rs` | send a draft of the Outlook mail tab | W | no - the Teams session's Graph token has no `Mail.Send`, its Outlook token has it |
 
-Microsoft retired this API; it still answers the Teams session (2026-12-16).
+Microsoft retired this API. It still works with the Teams session: a test mail sent from the app went out on 2026-12-16.
 
 ## Graph calls made from service crates (for completeness)
 
