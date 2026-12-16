@@ -23,3 +23,23 @@ pub enum Error {
     #[error("download failed: {0}")]
     Download(String),
 }
+
+impl Error {
+    /// The service answered and wants no repeat of the same request.
+    pub fn is_refusal(&self) -> bool {
+        matches!(
+            self,
+            Error::Session(session::Error::Api {
+                status: 400 | 403 | 404 | 409 | 410 | 413 | 422,
+                ..
+            })
+        )
+    }
+
+    pub fn is_not_found(&self) -> bool {
+        matches!(
+            self,
+            Error::Session(session::Error::Api { status: 404, .. })
+        )
+    }
+}

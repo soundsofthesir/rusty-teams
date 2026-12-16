@@ -3,7 +3,8 @@ use serde_json::json;
 
 const LINK_HOST: &str = "https://teams.microsoft.com";
 const DEEP_LINK_HOST: &str = "https://teams.cloud.microsoft";
-const OUTLOOK_COMPOSE: &str = "https://outlook.office.com/mail/deeplink/compose";
+/// A new mail in Outlook on the web.
+pub const OUTLOOK_COMPOSE: &str = "https://outlook.office.com/mail/deeplink/compose";
 
 const ENCODE_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -39,6 +40,19 @@ pub fn outlook_compose_link(subject: &str, body: &str) -> String {
         encode(subject),
         encode(body)
     )
+}
+
+/// Outlook on the web opens this draft for editing. Takes the draft's Graph `webLink`, because its
+/// `ItemID` spells some ids differently from Graph's `id`.
+pub fn outlook_draft_link(web_link: &str) -> Option<String> {
+    let (_, query) = web_link.split_once('?')?;
+    let item_id = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("ItemID="))
+        .filter(|item_id| !item_id.is_empty())?;
+    Some(format!(
+        "{OUTLOOK_COMPOSE}/{item_id}?ItemID={item_id}&exvsurl=1"
+    ))
 }
 
 /// `notes_oid` is the own object id, needed for the notes chat only.
@@ -144,6 +158,27 @@ mod tests {
         assert_eq!(
             outlook_compose_link("Release & plan", "Ada\nhi there"),
             "https://outlook.office.com/mail/deeplink/compose?subject=Release%20%26%20plan&body=Ada%0Ahi%20there"
+        );
+    }
+
+    #[test]
+    fn a_draft_link_takes_the_item_id_of_the_web_link() {
+        assert_eq!(
+            outlook_draft_link(
+                "https://outlook.office365.com/owa/?ItemID=AAMk%2Bx%3D&exvsurl=1&viewmodel=ReadMessageItem"
+            )
+            .as_deref(),
+            Some(
+                "https://outlook.office.com/mail/deeplink/compose/AAMk%2Bx%3D?ItemID=AAMk%2Bx%3D&exvsurl=1"
+            )
+        );
+        assert_eq!(
+            outlook_draft_link("https://outlook.office365.com/owa/"),
+            None
+        );
+        assert_eq!(
+            outlook_draft_link("https://outlook.office365.com/owa/?ItemID=&exvsurl=1"),
+            None
         );
     }
 

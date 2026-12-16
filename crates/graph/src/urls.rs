@@ -66,6 +66,56 @@ pub fn mailbox_settings() -> String {
     format!("{GRAPH}/v1.0/me/mailboxSettings")
 }
 
+const MAIL_FOLDER_FIELDS: &str =
+    "id,displayName,parentFolderId,childFolderCount,unreadItemCount,totalItemCount";
+const MAIL_LIST_FIELDS: &str = "id,conversationId,subject,bodyPreview,from,replyTo,toRecipients,\
+    ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,importance,webLink,isDraft,flag";
+const MAIL_MESSAGE_FIELDS: &str = "id,conversationId,subject,body,from,replyTo,toRecipients,\
+    ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,importance,webLink,isDraft,flag";
+
+pub fn mail_folders() -> String {
+    format!("{GRAPH}/v1.0/me/mailFolders?$top=100&$select={MAIL_FOLDER_FIELDS}")
+}
+
+pub fn mail_well_known_folder(name: &str) -> String {
+    format!(
+        "{GRAPH}/v1.0/me/mailFolders/{}?$select={MAIL_FOLDER_FIELDS}",
+        segment(name)
+    )
+}
+
+pub fn mail_messages(folder_id: &str, top: usize) -> String {
+    let top = top.clamp(1, 100);
+    format!(
+        "{GRAPH}/v1.0/me/mailFolders/{}/messages?$top={top}&$orderby=receivedDateTime%20desc&$select={MAIL_LIST_FIELDS}",
+        segment(folder_id)
+    )
+}
+
+pub fn mail_message(message_id: &str) -> String {
+    format!(
+        "{}?$select={MAIL_MESSAGE_FIELDS}",
+        mail_message_item(message_id)
+    )
+}
+
+/// A mail posted here is created in Drafts.
+pub fn mail_drafts() -> String {
+    format!("{GRAPH}/v1.0/me/messages")
+}
+
+pub fn mail_message_item(message_id: &str) -> String {
+    format!("{}/{}", mail_drafts(), segment(message_id))
+}
+
+pub fn mail_is_draft(message_id: &str) -> String {
+    format!("{}?$select=isDraft", mail_message_item(message_id))
+}
+
+pub fn mail_message_action(message_id: &str, action: &str) -> String {
+    format!("{}/{action}", mail_message_item(message_id))
+}
+
 pub fn get_schedule() -> String {
     format!("{GRAPH}/v1.0/me/calendar/getSchedule")
 }
@@ -401,5 +451,27 @@ mod tests {
         let url = channel_messages("team-1", "19:chan@thread.tacv2", 20);
         assert!(url.contains("/teams/team-1/channels/19%3Achan%40thread.tacv2/messages?"));
         assert!(url.ends_with("$top=20&$expand=replies"));
+    }
+
+    #[test]
+    fn mail_urls_encode_folder_and_message_ids() {
+        let folders = mail_folders();
+        assert!(folders.starts_with("https://graph.microsoft.com/v1.0/me/mailFolders?"));
+        assert!(folders.contains("$select=id,displayName"));
+        assert_eq!(
+            mail_well_known_folder("inbox"),
+            "https://graph.microsoft.com/v1.0/me/mailFolders/inbox?$select=id,displayName,parentFolderId,childFolderCount,unreadItemCount,totalItemCount"
+        );
+        let messages = mail_messages("AAMk+/==", 500);
+        assert!(messages.contains("/mailFolders/AAMk%2B%2F%3D%3D/messages?$top=100"));
+        assert!(messages.contains("bodyPreview"));
+        let detail = mail_message("AAMk+/==");
+        assert!(detail.contains("/me/messages/AAMk%2B%2F%3D%3D?"));
+        assert!(detail.contains("body,"));
+        assert!(detail.contains("isDraft,flag"));
+        assert_eq!(
+            mail_message_action("AAMk+/==", "createReplyAll"),
+            "https://graph.microsoft.com/v1.0/me/messages/AAMk%2B%2F%3D%3D/createReplyAll"
+        );
     }
 }
