@@ -159,8 +159,9 @@ mod frames {
     use app_ui_kit::layout::{COMFY_RUNWAY_WIDTH, ISLAND_GAP, ROW_PADDING};
     use gpui_kit::test::{ElementSnapshot, TestWindowExt as _};
     use gpui_kit::{
-        App, AppContext as _, Bounds, FocusHandle, Pixels, Role, ScrollDelta, ScrollWheelEvent,
-        TestAppContext, VisualTestContext, WindowOptions, point, px, size,
+        App, AppContext as _, Bounds, ClipboardEntry, ClipboardItem, ExternalPaths, FileDropEvent,
+        FocusHandle, Pixels, Role, ScrollDelta, ScrollWheelEvent, TestAppContext,
+        VisualTestContext, WindowOptions, point, px, size,
     };
     use store::Store;
 
@@ -224,8 +225,9 @@ mod frames {
         BUBBLE_META_TAGS, BUBBLE_TAGS, IMPORTANCE_LABEL_TAG, bubble_padding_y, select_box_selector,
     };
     use crate::views::outlook_view::{
-        OUTLOOK_COMMANDS_TAG, OUTLOOK_COMPOSE_TAG, OUTLOOK_FOLDERS_TAG, OUTLOOK_LIST_TAG,
-        OUTLOOK_READER_TAG, OUTLOOK_REFRESH_TAG, OUTLOOK_SEND_TAG, OUTLOOK_TAG,
+        OUTLOOK_ATTACH_TAG, OUTLOOK_COMMANDS_TAG, OUTLOOK_COMPOSE_TAG, OUTLOOK_FILES_TAG,
+        OUTLOOK_FOLDERS_TAG, OUTLOOK_LAST_COMMAND_TAG, OUTLOOK_LIST_TAG, OUTLOOK_READER_TAG,
+        OUTLOOK_REFRESH_TAG, OUTLOOK_SEND_TAG, OUTLOOK_TAG,
     };
     use crate::views::pin_banner::{BANNER_INSET, PIN_BANNER_TAG};
     use crate::views::post_card::{
@@ -3995,6 +3997,88 @@ mod frames {
     }
 
     #[gpui_kit::test]
+    fn the_mail_list_has_its_refresh_button_at_every_width(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.dispatch_action(OpenOutlook);
+        for width in [640., 1039., 1280.] {
+            visual.simulate_resize(size(px(width), px(800.)));
+            collect(&mut visual, Some(OUTLOOK_REFRESH_TAG));
+            let list = visual.debug_bounds(OUTLOOK_LIST_TAG).unwrap();
+            let refresh = visual.debug_bounds(OUTLOOK_REFRESH_TAG).unwrap();
+            assert!(
+                contains(list, refresh),
+                "at {width} px the button is {refresh:?} in {list:?}"
+            );
+            visual.update(|_, cx| {
+                state.update(cx, |state, _| state.outlook.messages.clear());
+            });
+            visual.simulate_click(refresh.center(), Default::default());
+            visual.update(|_, cx| assert_eq!(state.read(cx).outlook.messages.len(), 4));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn files_are_dropped_and_pasted_into_a_mail_and_removed(cx: &mut TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        let paths = ["plan.pdf", "a name that is much too long for its place.txt"]
+            .map(|name| folder.path().join(name));
+        for path in &paths {
+            std::fs::write(path, "demo").unwrap();
+        }
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenOutlook);
+        visual.update(|_, cx| state.update(cx, |state, cx| state.compose_outlook_mail(cx)));
+        collect(&mut visual, Some(OUTLOOK_ATTACH_TAG));
+        assert!(visual.debug_bounds(OUTLOOK_FILES_TAG).is_none());
+        let position = visual.debug_bounds(OUTLOOK_COMPOSE_TAG).unwrap().center();
+        let dropped = ExternalPaths(paths[..1].iter().cloned().collect());
+        visual.simulate_event(FileDropEvent::Entered {
+            position,
+            paths: dropped,
+        });
+        visual.simulate_event(FileDropEvent::Submit { position });
+
+        let text = visual.debug_bounds("outlook-compose/text").unwrap();
+        visual.simulate_click(text.center(), Default::default());
+        visual.write_to_clipboard(ClipboardItem {
+            entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(
+                paths[1..].iter().cloned().collect(),
+            ))],
+        });
+        visual.simulate_keystrokes("secondary-v");
+        let names = |visual: &mut VisualTestContext| -> Vec<String> {
+            visual.update(|_, cx| {
+                let compose = state.read(cx).outlook.compose.clone().unwrap();
+                let files = compose.files.attached().into_iter();
+                files.map(|file| file.name).collect()
+            })
+        };
+        assert_eq!(names(&mut visual).len(), 2);
+        for width in [640., 1039., 1280.] {
+            visual.simulate_resize(size(px(width), px(700.)));
+            collect(&mut visual, Some(OUTLOOK_FILES_TAG));
+            let card = visual.debug_bounds(OUTLOOK_COMPOSE_TAG).unwrap();
+            let files = visual.debug_bounds(OUTLOOK_FILES_TAG).unwrap();
+            let text = visual.debug_bounds("outlook-compose/text").unwrap();
+            assert!(
+                contains(card, files) && files.bottom() <= text.top(),
+                "at {width} px the files are {files:?} in {card:?}, the text is {text:?}"
+            );
+        }
+        let remove = visual
+            .debug_bounds("outlook-file-demo-file-1-plan.pdf-remove")
+            .unwrap();
+        visual.simulate_click(remove.center(), Default::default());
+        assert_eq!(
+            names(&mut visual),
+            ["a name that is much too long for its place.txt"]
+        );
+    }
+
+    #[gpui_kit::test]
     fn the_outlook_commands_fit_every_window_width(cx: &mut TestAppContext) {
         let (handle, state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);
@@ -4006,9 +4090,9 @@ mod frames {
         });
         for width in [640., 1039., 1040.] {
             visual.simulate_resize(size(px(width), px(800.)));
-            collect(&mut visual, Some(OUTLOOK_REFRESH_TAG));
+            collect(&mut visual, Some(OUTLOOK_LAST_COMMAND_TAG));
             let bar = visual.debug_bounds(OUTLOOK_COMMANDS_TAG).unwrap();
-            let last = visual.debug_bounds(OUTLOOK_REFRESH_TAG).unwrap();
+            let last = visual.debug_bounds(OUTLOOK_LAST_COMMAND_TAG).unwrap();
             assert!(
                 last.right() <= bar.right(),
                 "at {width} px the commands end at {:?}, the bar at {:?}",

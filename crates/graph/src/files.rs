@@ -177,14 +177,23 @@ pub fn next_expected_start(body: &Value) -> Option<u64> {
     range.split('-').next()?.parse().ok()
 }
 
-struct SessionGuard {
+/// Cancels an upload session that was not finished.
+pub(crate) struct SessionGuard {
     session: Session,
     url: String,
     armed: bool,
 }
 
 impl SessionGuard {
-    fn disarm(&mut self) {
+    pub(crate) fn new(session: Session, url: String) -> Self {
+        SessionGuard {
+            session,
+            url,
+            armed: true,
+        }
+    }
+
+    pub(crate) fn disarm(&mut self) {
         self.armed = false;
     }
 }
@@ -319,11 +328,7 @@ impl Graph {
             .and_then(Value::as_str)
             .ok_or_else(|| Error::Upload("no upload URL in the answer".into()))?
             .to_owned();
-        let mut guard = SessionGuard {
-            session: session.clone(),
-            url: upload_url.clone(),
-            armed: true,
-        };
+        let mut guard = SessionGuard::new(session.clone(), upload_url.clone());
         let total = bytes.len() as u64;
         progress(0);
         let mut offset = 0;
@@ -525,7 +530,11 @@ pub(crate) fn finished_item(body: Value) -> Result<UploadedFile> {
     })
 }
 
-async fn resume_offset(session: &Session, upload_url: &str, scope: &Scope) -> Option<u64> {
+pub(crate) async fn resume_offset(
+    session: &Session,
+    upload_url: &str,
+    scope: &Scope,
+) -> Option<u64> {
     let request = Request {
         anonymous: true,
         ..Request::get(upload_url)

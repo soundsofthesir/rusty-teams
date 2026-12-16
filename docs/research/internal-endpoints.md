@@ -15,7 +15,7 @@ Columns: R = read, W = write. "Graph?" = could Graph replace it.
 | `teams.cloud.microsoft/` | page load | `crates/browser/src/targets.rs`, `crates/browser/src/launch.rs`, `crates/session/src/app.rs`, `crates/webview/src/host.rs` | Teams web session that holds the MSAL cache | R | no |
 | `teams.cloud.microsoft/robots.txt` | page load | `crates/session/src/app.rs` | parked tab | R | no |
 | `outlook.office.com/mail/`, `outlook.cloud.microsoft/mail/`, `outlook.cloud.microsoft/owa/favicon.ico` | page load | `crates/browser/src/targets.rs`, `crates/session/src/app.rs`, `crates/webview/src/host.rs` | second token source (Graph `Chat.*` tokens), parked tab | R | no |
-| `outlook.office.com/mail/deeplink/compose` (+ `/{ItemID}?ItemID=...&exvsurl=1` for a draft) | opened in the external browser | `crates/core/src/message_link.rs` | new mail or a draft, for what the compose pane cannot do (files, formatting) | W | no - a page |
+| `outlook.office.com/mail/deeplink/compose` (+ `/{ItemID}?ItemID=...&exvsurl=1` for a draft) | opened in the external browser | `crates/core/src/message_link.rs` | new mail or a draft, for what the compose pane cannot do (formatting) | W | no - a page |
 | `teams.cloud.microsoft/__rusty/dialog` | page load (served locally) | `crates/app-base/src/task_dialog/sdk.rs`, `crates/webview/src/host_dialog.rs` | task dialog host origin | R | no |
 | bot task dialog URL (server data) | page load | `crates/webview/src/host_dialog.rs` | bot task dialogs | R | no - third-party hosts |
 
@@ -206,7 +206,7 @@ Microsoft retired this API. It still works with the Teams session: a test mail s
 
 ## Graph calls made from service crates (for completeness)
 
-`crates/chatsvc/src/calendar/reminders.rs` (`/me/reminderView`, snooze, dismiss), `crates/chatsvc/src/calendar/schedule.rs` (`/me/events`, RSVP, iCalUId lookup), `crates/chatsvc/src/recap.rs` and `crates/chatsvc/src/transcripts.rs` (`/chats/{id}/messages`, `/chats/{id}`, `/me/onlineMeetings`, attendance reports), `crates/calling/src/signaling.rs` (`/me`). These are Graph already. `crates/graph/src/mail.rs` (`/me/mailFolders`, `/me/mailFolders/inbox`, `/me/mailFolders/{id}/messages`, `/me/messages/{id}`, and for writes `PATCH /me/messages/{id}`, `/me/messages/{id}/move`, `createReply`, `createReplyAll`, `createForward`, `POST /me/messages`) for the Outlook mail tab (`Mail.Read`, `Mail.ReadWrite`); the Teams session already carries that Graph scope.
+`crates/chatsvc/src/calendar/reminders.rs` (`/me/reminderView`, snooze, dismiss), `crates/chatsvc/src/calendar/schedule.rs` (`/me/events`, RSVP, iCalUId lookup), `crates/chatsvc/src/recap.rs` and `crates/chatsvc/src/transcripts.rs` (`/chats/{id}/messages`, `/chats/{id}`, `/me/onlineMeetings`, attendance reports), `crates/calling/src/signaling.rs` (`/me`). These are Graph already. `crates/graph/src/mail.rs` (`/me/mailFolders`, `/me/mailFolders/inbox`, `/me/mailFolders/{id}/messages`, `/me/messages/{id}`, and for writes `PATCH /me/messages/{id}`, `/me/messages/{id}/move`, `createReply`, `createReplyAll`, `createForward`, `POST /me/messages`) and `crates/graph/src/mail_files.rs` (`/me/messages/{id}/attachments`, `attachments/{id}`, `attachments/createUploadSession`, whose signed upload address on `outlook.office.com` gets `PUT`, `GET` and `DELETE` without a token) for the Outlook mail tab (`Mail.Read`, `Mail.ReadWrite`); the Teams session already carries that Graph scope.
 
 ## Meeting reminder push (unproven)
 

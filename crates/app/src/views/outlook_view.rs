@@ -4,6 +4,7 @@
 mod body_text;
 mod commands;
 mod compose;
+mod compose_files;
 mod day_group;
 mod folders;
 mod messages;
@@ -18,8 +19,10 @@ use gpui_kit::*;
 use graph::MailMessage;
 
 use self::compose::ComposePane;
-pub use self::compose::{OUTLOOK_COMPOSE_TAG, OUTLOOK_SEND_TAG};
+pub use self::compose::{OUTLOOK_ATTACH_TAG, OUTLOOK_COMPOSE_TAG, OUTLOOK_SEND_TAG};
+pub use self::compose_files::OUTLOOK_FILES_TAG;
 use self::day_group::DayGroup;
+use self::messages::RowTop;
 use self::skin::{avatar_colors, skin};
 use super::avatar::person_avatar;
 use crate::app_state::{AppEvent, AppState};
@@ -32,7 +35,8 @@ pub const OUTLOOK_FOLDERS_TAG: &str = "shell/islands/outlook/folders";
 pub const OUTLOOK_LIST_TAG: &str = "shell/islands/outlook/list";
 pub const OUTLOOK_READER_TAG: &str = "shell/islands/outlook/reader";
 pub const OUTLOOK_COMMANDS_TAG: &str = "outlook-commands";
-pub const OUTLOOK_REFRESH_TAG: &str = "outlook-commands/refresh";
+pub const OUTLOOK_LAST_COMMAND_TAG: &str = "outlook-commands/last";
+pub const OUTLOOK_REFRESH_TAG: &str = "outlook-refresh";
 pub const COMPACT_WIDTH: f32 = 760.;
 const MEDIUM_WIDTH: f32 = 1040.;
 const FOLDER_WIDTH: f32 = 214.;
@@ -46,6 +50,7 @@ pub struct OutlookView {
     state: Entity<AppState>,
     folders_scroll: ScrollHandle,
     messages_scroll: ScrollHandle,
+    row_tops: Vec<RowTop>,
     reader_scroll: ScrollHandle,
     collapsed_days: HashSet<DayGroup>,
     favourites_collapsed: bool,
@@ -70,6 +75,7 @@ impl OutlookView {
         let observation =
             cx.subscribe_in(&state, window, |this, _, event: &AppEvent, window, cx| {
                 if matches!(event, AppEvent::Outlook) {
+                    this.keep_list_steady(cx);
                     this.follow_compose(window, cx);
                     this.request_sender_photos(cx);
                 }
@@ -81,6 +87,7 @@ impl OutlookView {
             state,
             folders_scroll: ScrollHandle::new(),
             messages_scroll: ScrollHandle::new(),
+            row_tops: Vec::new(),
             reader_scroll: ScrollHandle::new(),
             collapsed_days: HashSet::new(),
             favourites_collapsed: false,

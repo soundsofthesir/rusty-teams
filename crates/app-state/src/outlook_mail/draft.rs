@@ -1,11 +1,14 @@
 //! One draft in the mailbox: created at the first save, changed by later ones, then sent.
 
 use chatsvc::outlook_mail;
-use graph::{Graph, MailAddress, MailBody, MailContent, MailMessage, MailReply};
+use graph::{
+    Graph, MailAddress, MailAttachment, MailBody, MailContent, MailMessage, MailReply,
+    UploadProgress,
+};
 use session::Session;
 
 use super::actions::Cancelled;
-use super::draft_body;
+use super::{draft_body, draft_files};
 use crate::notice::short_error;
 
 /// Graph's name for the folder.
@@ -110,6 +113,8 @@ pub(super) enum SendFailure {
     Unclear,
     /// An earlier try went out, without the changes made since.
     SentBefore,
+    /// The draft holds other files than the pane shows: these.
+    OtherFiles(Vec<MailAttachment>),
 }
 
 impl From<Cancelled> for SendFailure {
@@ -125,6 +130,15 @@ pub(super) trait DraftMailbox {
     async fn update(&self, message_id: &str, content: &MailContent) -> graph::Result<()>;
     async fn is_draft(&self, message_id: &str) -> graph::Result<bool>;
     async fn send(&self, message_id: &str) -> chatsvc::Result<()>;
+    async fn files(&self, message_id: &str) -> graph::Result<Vec<MailAttachment>>;
+    async fn add_file(
+        &self,
+        message_id: &str,
+        name: &str,
+        bytes: &[u8],
+        progress: UploadProgress<'_>,
+    ) -> graph::Result<()>;
+    async fn remove_file(&self, message_id: &str, file_id: &str) -> graph::Result<()>;
     /// Moves it to Deleted Items.
     async fn delete(&self, message_id: &str) -> graph::Result<()>;
 }
@@ -157,6 +171,26 @@ impl DraftMailbox for SessionMailbox {
 
     async fn send(&self, message_id: &str) -> chatsvc::Result<()> {
         outlook_mail::send_draft(&self.0, message_id).await
+    }
+
+    async fn files(&self, message_id: &str) -> graph::Result<Vec<MailAttachment>> {
+        self.graph().mail_files(message_id).await
+    }
+
+    async fn add_file(
+        &self,
+        message_id: &str,
+        name: &str,
+        bytes: &[u8],
+        progress: UploadProgress<'_>,
+    ) -> graph::Result<()> {
+        self.graph()
+            .add_mail_file(message_id, name, bytes, progress)
+            .await
+    }
+
+    async fn remove_file(&self, message_id: &str, file_id: &str) -> graph::Result<()> {
+        self.graph().remove_mail_file(message_id, file_id).await
     }
 
     async fn delete(&self, message_id: &str) -> graph::Result<()> {
@@ -214,11 +248,13 @@ pub(super) async fn save(
     Ok(Saved::InDrafts)
 }
 
-/// Saves the draft and sends it, at most once however often it is called.
+/// Saves the draft and sends it, at most once however often it is called. `files` are the ones
+/// the user sees on it, `None` when the pane could not tell.
 pub(super) async fn send(
     place: &mut DraftPlace,
     mailbox: &impl DraftMailbox,
     text: &ComposeText,
+    files: Option<&[MailAttachment]>,
 ) -> Result<(), SendFailure> {
     match save(place, mailbox, text).await {
         Ok(Saved::InDrafts) => {}
@@ -229,6 +265,18 @@ pub(super) async fn send(
     let Some(id) = place.saved.as_ref().map(|saved| saved.id.clone()) else {
         return Err(SendFailure::Unclear);
     };
+    if let Some(files) = files {
+        match draft_files::list(mailbox, &id).await {
+            Ok(held) if !draft_files::same(files, &held) => {
+                return Err(SendFailure::OtherFiles(held));
+            }
+            Err(error) if !error.is_not_found() => {
+                return Err(SendFailure::NotSent(short_error(&error)));
+            }
+            // A draft that is gone may have gone out: sending finds out.
+            _ => {}
+        }
+    }
     // Set before the call, which can be cut off at any point.
     let before = std::mem::replace(&mut place.sending, Sending::Unclear(text.clone()));
     let Err(error) = mailbox.send(&id).await else {
@@ -288,101 +336,8 @@ pub(super) async fn discard(
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
-
-    use serde_json::Value;
-
+    use super::super::fake_mailbox::FakeMailbox;
     use super::*;
-
-    fn refused(status: u16) -> session::Error {
-        session::Error::api(status, "u", Value::Null)
-    }
-
-    /// A mailbox whose next answers can be made to fail.
-    #[derive(Default)]
-    struct FakeMailbox {
-        drafts: RefCell<Vec<(String, MailContent)>>,
-        sent: RefCell<Vec<MailContent>>,
-        deleted: RefCell<Vec<MailContent>>,
-        created: Cell<usize>,
-        update_fails: Cell<Option<u16>>,
-        /// The status the next send answers, and whether the mail goes out all the same.
-        send_fails: Cell<Option<(u16, bool)>>,
-        check_fails: Cell<bool>,
-    }
-
-    impl FakeMailbox {
-        fn add(&self, content: MailContent) -> MailMessage {
-            self.created.set(self.created.get() + 1);
-            let id = format!("draft-{}", self.created.get());
-            let body = content.body.clone();
-            self.drafts.borrow_mut().push((id.clone(), content));
-            MailMessage {
-                id,
-                body: Some(body),
-                ..MailMessage::default()
-            }
-        }
-
-        fn take(&self, message_id: &str) -> Option<MailContent> {
-            let mut drafts = self.drafts.borrow_mut();
-            let index = drafts.iter().position(|(id, _)| id == message_id)?;
-            Some(drafts.remove(index).1)
-        }
-    }
-
-    impl DraftMailbox for FakeMailbox {
-        async fn create(&self, content: &MailContent) -> graph::Result<MailMessage> {
-            Ok(self.add(content.clone()))
-        }
-
-        async fn create_reply(&self, _: &str, _: MailReply) -> graph::Result<MailMessage> {
-            Ok(self.add(MailContent {
-                body: MailBody::html("<hr>quoted".to_owned()),
-                ..MailContent::default()
-            }))
-        }
-
-        async fn update(&self, message_id: &str, content: &MailContent) -> graph::Result<()> {
-            if let Some(status) = self.update_fails.take() {
-                return Err(refused(status).into());
-            }
-            let mut drafts = self.drafts.borrow_mut();
-            let draft = drafts.iter_mut().find(|(id, _)| id == message_id);
-            let Some((_, saved)) = draft else {
-                return Err(refused(404).into());
-            };
-            *saved = content.clone();
-            Ok(())
-        }
-
-        async fn is_draft(&self, message_id: &str) -> graph::Result<bool> {
-            if self.check_fails.take() {
-                return Err(refused(0).into());
-            }
-            Ok(self.drafts.borrow().iter().any(|(id, _)| id == message_id))
-        }
-
-        async fn send(&self, message_id: &str) -> chatsvc::Result<()> {
-            let failure = self.send_fails.take();
-            if failure.is_none_or(|(_, goes_out)| goes_out) {
-                let Some(content) = self.take(message_id) else {
-                    return Err(refused(404).into());
-                };
-                self.sent.borrow_mut().push(content);
-            }
-            match failure {
-                Some((status, _)) => Err(refused(status).into()),
-                None => Ok(()),
-            }
-        }
-
-        async fn delete(&self, message_id: &str) -> graph::Result<()> {
-            let content = self.take(message_id).ok_or_else(|| refused(404))?;
-            self.deleted.borrow_mut().push(content);
-            Ok(())
-        }
-    }
 
     fn text(words: &str) -> ComposeText {
         ComposeText {
@@ -441,7 +396,9 @@ mod tests {
         let mailbox = FakeMailbox::default();
         let mut place = DraftPlace::new(DraftSource::New);
         save(&mut place, &mailbox, &text("first")).await.unwrap();
-        send(&mut place, &mailbox, &text("last")).await.unwrap();
+        send(&mut place, &mailbox, &text("last"), None)
+            .await
+            .unwrap();
         let sent = mailbox.sent.borrow();
         assert_eq!(sent.len(), 1);
         assert!(sent[0].body.content.as_deref().unwrap().contains("last"));
@@ -453,9 +410,11 @@ mod tests {
         let mailbox = FakeMailbox::default();
         let mut place = DraftPlace::new(DraftSource::New);
         mailbox.send_fails.set(Some((403, false)));
-        let failure = send(&mut place, &mailbox, &text("hi")).await.unwrap_err();
+        let failure = send(&mut place, &mailbox, &text("hi"), None)
+            .await
+            .unwrap_err();
         assert!(matches!(failure, SendFailure::NotSent(_)));
-        send(&mut place, &mailbox, &text("hi")).await.unwrap();
+        send(&mut place, &mailbox, &text("hi"), None).await.unwrap();
         assert_eq!(mailbox.sent.borrow().len(), 1);
     }
 
@@ -465,7 +424,7 @@ mod tests {
             let mailbox = FakeMailbox::default();
             let mut place = DraftPlace::new(DraftSource::New);
             mailbox.send_fails.set(Some((0, goes_out)));
-            let answer = send(&mut place, &mailbox, &text("hi")).await;
+            let answer = send(&mut place, &mailbox, &text("hi"), None).await;
             assert_eq!(answer.is_ok(), goes_out);
             assert_eq!(mailbox.sent.borrow().len(), usize::from(goes_out));
         }
@@ -478,10 +437,10 @@ mod tests {
         mailbox.send_fails.set(Some((0, true)));
         mailbox.check_fails.set(true);
         assert_eq!(
-            send(&mut place, &mailbox, &text("hi")).await,
+            send(&mut place, &mailbox, &text("hi"), None).await,
             Err(SendFailure::Unclear)
         );
-        send(&mut place, &mailbox, &text("hi")).await.unwrap();
+        send(&mut place, &mailbox, &text("hi"), None).await.unwrap();
         assert_eq!(mailbox.sent.borrow().len(), 1);
         assert_eq!(mailbox.created.get(), 1);
     }
@@ -492,7 +451,7 @@ mod tests {
         mailbox.send_fails.set(Some((0, true)));
         mailbox.check_fails.set(true);
         assert_eq!(
-            send(&mut place, mailbox, &text("hi")).await,
+            send(&mut place, mailbox, &text("hi"), None).await,
             Err(SendFailure::Unclear)
         );
         place
@@ -504,7 +463,7 @@ mod tests {
         let mut place = lost_send(&mailbox).await;
         for _ in 0..2 {
             assert_eq!(
-                send(&mut place, &mailbox, &text("hi, changed")).await,
+                send(&mut place, &mailbox, &text("hi, changed"), None).await,
                 Err(SendFailure::SentBefore)
             );
         }
@@ -522,12 +481,18 @@ mod tests {
             let mut place = DraftPlace::new(DraftSource::New);
             // The answer is lost and the draft is still listed: "not sent".
             mailbox.send_fails.set(Some((0, false)));
-            let first = send(&mut place, &mailbox, &text("hi")).await;
+            let first = send(&mut place, &mailbox, &text("hi"), None).await;
             assert!(matches!(first, Err(SendFailure::NotSent(_))));
             // It leaves between the save and the second send, which is told that it is gone.
             mailbox.send_fails.set(Some((404, true)));
-            assert_eq!(send(&mut place, &mailbox, &text(last)).await, expected);
-            assert_eq!(send(&mut place, &mailbox, &text(last)).await, expected);
+            assert_eq!(
+                send(&mut place, &mailbox, &text(last), None).await,
+                expected
+            );
+            assert_eq!(
+                send(&mut place, &mailbox, &text(last), None).await,
+                expected
+            );
             assert_eq!(mailbox.sent.borrow().len(), 1);
             assert_eq!(mailbox.created.get(), 1);
         }
@@ -539,12 +504,12 @@ mod tests {
         let mut place = DraftPlace::new(DraftSource::New);
         for status in [404, 0, 404, 410, 404] {
             mailbox.send_fails.set(Some((status, false)));
-            let answer = send(&mut place, &mailbox, &text("hi")).await;
+            let answer = send(&mut place, &mailbox, &text("hi"), None).await;
             assert!(matches!(answer, Err(SendFailure::NotSent(_))), "{status}");
         }
         assert_eq!(mailbox.drafts.borrow().len(), 1);
         assert_eq!(mailbox.created.get(), 1);
-        send(&mut place, &mailbox, &text("hi")).await.unwrap();
+        send(&mut place, &mailbox, &text("hi"), None).await.unwrap();
         assert_eq!(mailbox.sent.borrow().len(), 1);
     }
 
@@ -553,11 +518,15 @@ mod tests {
         let mailbox = FakeMailbox::default();
         let mut place = DraftPlace::new(DraftSource::New);
         mailbox.send_fails.set(Some((0, false)));
-        send(&mut place, &mailbox, &text("hi")).await.unwrap_err();
+        send(&mut place, &mailbox, &text("hi"), None)
+            .await
+            .unwrap_err();
         mailbox.send_fails.set(Some((429, false)));
-        send(&mut place, &mailbox, &text("hi")).await.unwrap_err();
+        send(&mut place, &mailbox, &text("hi"), None)
+            .await
+            .unwrap_err();
         mailbox.take("draft-1").unwrap();
-        assert_eq!(send(&mut place, &mailbox, &text("hi")).await, Ok(()));
+        assert_eq!(send(&mut place, &mailbox, &text("hi"), None).await, Ok(()));
         assert_eq!(mailbox.created.get(), 1);
     }
 
@@ -591,8 +560,8 @@ mod tests {
         );
 
         let mut place = DraftPlace::new(DraftSource::New);
-        send(&mut place, &mailbox, &last).await.unwrap();
-        send(&mut place, &mailbox, &last).await.unwrap();
+        send(&mut place, &mailbox, &last, None).await.unwrap();
+        send(&mut place, &mailbox, &last, None).await.unwrap();
         save(&mut place, &mailbox, &last).await.unwrap();
         assert!(mailbox.drafts.borrow().is_empty());
         assert_eq!(mailbox.sent.borrow().len(), 3);
@@ -605,7 +574,7 @@ mod tests {
         save(&mut place, &mailbox, &text("hi")).await.unwrap();
         place.sending = Sending::Unclear(text("hi"));
         mailbox.take("draft-1").unwrap();
-        send(&mut place, &mailbox, &text("hi")).await.unwrap();
+        send(&mut place, &mailbox, &text("hi"), None).await.unwrap();
         assert_eq!(mailbox.created.get(), 1);
     }
 

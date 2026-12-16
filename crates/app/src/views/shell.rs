@@ -609,8 +609,10 @@ impl AppShell {
         });
         let activation_observation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                this.state
-                    .update(cx, |state, cx| state.refresh_calendar(cx));
+                this.state.update(cx, |state, cx| {
+                    state.refresh_calendar(cx);
+                    state.check_outlook_mail(cx);
+                });
                 this.restore_waiting_view(window, cx);
                 this.enter_restored_tab(window, cx);
             } else {

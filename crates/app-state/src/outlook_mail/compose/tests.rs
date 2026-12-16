@@ -13,7 +13,7 @@ fn mails(addresses: &[MailAddress]) -> Vec<&str> {
         .collect()
 }
 
-fn demo_app(cx: &mut TestAppContext) -> Entity<AppState> {
+pub(in crate::outlook_mail) fn demo_app(cx: &mut TestAppContext) -> Entity<AppState> {
     cx.update(gpui_kit::init);
     let store = Arc::new(store::Store::open_in_memory().unwrap());
     let app = cx.update(|cx| {
@@ -31,11 +31,15 @@ fn demo_app(cx: &mut TestAppContext) -> Entity<AppState> {
     app
 }
 
-fn compose(state: &AppState) -> &OutlookCompose {
+pub(in crate::outlook_mail) fn compose(state: &AppState) -> &OutlookCompose {
     state.outlook.compose.as_ref().expect("an open pane")
 }
 
-fn write(state: &mut AppState, words: &str, cx: &mut Context<AppState>) {
+pub(in crate::outlook_mail) fn write(
+    state: &mut AppState,
+    words: &str,
+    cx: &mut Context<AppState>,
+) {
     let (id, text) = (compose(state).id, compose(state).text.clone());
     let text = ComposeText {
         text: words.to_owned(),
@@ -256,16 +260,5 @@ fn a_pane_that_cannot_be_saved_stays(cx: &mut TestAppContext) {
         state.close_outlook_compose(cx);
         assert!(state.outlook.compose.is_none());
         assert_eq!(total(state, "demo-drafts"), 2);
-    });
-}
-
-#[gpui_kit::test]
-fn a_forward_names_the_files_it_takes_along(cx: &mut TestAppContext) {
-    let app = demo_app(cx);
-    app.update(cx, |state, cx| {
-        state.reply_to_outlook_message("demo-mail-2", MailReply::Forward, cx);
-        assert!(compose(state).has_attachments);
-        state.reply_to_outlook_message("demo-mail-2", MailReply::Reply, cx);
-        assert!(!compose(state).has_attachments);
     });
 }

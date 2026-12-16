@@ -1,9 +1,13 @@
 //! The message list, grouped by date.
 
-use chrono::{DateTime, Datelike, Local, NaiveDate, Utc};
+use std::collections::HashSet;
+use std::time::Duration;
+
+use chrono::{DateTime, Datelike, Local, NaiveDate, Utc, Weekday};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -14,8 +18,8 @@ use super::day_group::DayGroup;
 use super::folders;
 use super::skin::skin;
 use super::{
-    OUTLOOK_LIST_TAG, OutlookView, PANEL_HEADER_HEIGHT, error_block, notice, sender_name,
-    subject_label,
+    OUTLOOK_LIST_TAG, OUTLOOK_REFRESH_TAG, OutlookView, PANEL_HEADER_HEIGHT, error_block, notice,
+    sender_name, subject_label,
 };
 use crate::format::{self, WeekdayWidth, Zone};
 use crate::i18n::tr;
@@ -27,6 +31,10 @@ const AVATAR_SIZE: f32 = 32.;
 /// Left edge of the avatar, and of the text beside it.
 const AVATAR_LEFT: f32 = 32.;
 const TEXT_LEFT: f32 = 72.;
+const REFRESH_TURN: Duration = Duration::from_secs(1);
+
+/// A mail's id and where its row starts in the list.
+pub(super) type RowTop = (String, f32);
 
 impl OutlookView {
     /// `width` is `None` when the list takes the rest of the row.
@@ -91,9 +99,63 @@ impl OutlookView {
                             .text_size(px(16.))
                             .text_color(skin.text)
                             .child(title),
-                    ),
+                    )
+                    .child(self.refresh_button(cx)),
             )
             .child(list)
+    }
+
+    /// Turns while the list loads.
+    fn refresh_button(&self, cx: &App) -> Stateful<Div> {
+        let skin = skin();
+        let state = self.state.clone();
+        let outlook = &self.state.read(cx).outlook;
+        let loading = outlook.folders_loading || outlook.messages_loading;
+        let arrows = icon(IconName::RefreshCw, 18., skin.icon_neutral);
+        let arrows = if loading && !cx.reduce_motion() {
+            arrows
+                .with_animation(
+                    "outlook-refreshing",
+                    Animation::new(REFRESH_TURN).repeat(),
+                    |arrows, done| arrows.transform(Transformation::rotate(percentage(done))),
+                )
+                .into_any_element()
+        } else {
+            arrows.into_any_element()
+        };
+        div()
+            .id("outlook-refresh")
+            .debug_selector(|| OUTLOOK_REFRESH_TAG.into())
+            .flex_none()
+            .p(px(7.))
+            .rounded(px(4.))
+            .cursor_pointer()
+            .hover(move |button| button.bg(skin.hover))
+            .tooltip(|window, cx| Tooltip::new(tr("outlook.refresh")).build(window, cx))
+            .child(arrows)
+            .on_click(move |_, _, cx| {
+                state.update(cx, |state, cx| state.refresh_outlook_mail(cx));
+            })
+    }
+
+    /// Mail that comes in above must not push the rows away that the user is looking at.
+    pub(super) fn keep_list_steady(&mut self, cx: &App) {
+        let tops = self.row_tops(cx);
+        let offset = self.messages_scroll.offset();
+        let shift = list_shift(&self.row_tops, &tops, -f32::from(offset.y));
+        if shift != 0. {
+            self.messages_scroll
+                .set_offset(point(offset.x, offset.y - px(shift)));
+        }
+        self.row_tops = tops;
+    }
+
+    fn row_tops(&self, cx: &App) -> Vec<RowTop> {
+        let today = Local::now().date_naive();
+        let first_day = format::regional_first_day();
+        let messages = self.state.read(cx).outlook.messages.iter();
+        let days = messages.map(|message| (message.id.clone(), day_of(message, today, first_day)));
+        tops_of(days, &self.collapsed_days)
     }
 
     fn message_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -104,9 +166,7 @@ impl OutlookView {
         let mut rows = Vec::with_capacity(outlook.messages.len());
         let mut current = None;
         for message in &outlook.messages {
-            let group = message.received_at().map_or(DayGroup::Older, |time| {
-                DayGroup::of(Zone::Local.at(time).date_naive(), today, first_day)
-            });
+            let group = day_of(message, today, first_day);
             let collapsed = self.collapsed_days.contains(&group);
             if current != Some(group) {
                 current = Some(group);
@@ -116,6 +176,7 @@ impl OutlookView {
                             if !this.collapsed_days.remove(&group) {
                                 this.collapsed_days.insert(group);
                             }
+                            this.row_tops = this.row_tops(cx);
                             cx.notify();
                         }))
                         .into_any_element(),
@@ -270,6 +331,47 @@ impl OutlookView {
     }
 }
 
+fn day_of(message: &MailMessage, today: NaiveDate, first_day: Weekday) -> DayGroup {
+    message.received_at().map_or(DayGroup::Older, |time| {
+        DayGroup::of(Zone::Local.at(time).date_naive(), today, first_day)
+    })
+}
+
+/// Mail of a collapsed day has no row.
+fn tops_of(
+    days: impl Iterator<Item = (String, DayGroup)>,
+    collapsed: &HashSet<DayGroup>,
+) -> Vec<RowTop> {
+    let mut tops = Vec::new();
+    let (mut top, mut current) = (0., None);
+    for (id, day) in days {
+        if current != Some(day) {
+            current = Some(day);
+            top += DAY_HEIGHT;
+        }
+        if !collapsed.contains(&day) {
+            tops.push((id, top));
+            top += ROW_HEIGHT;
+        }
+    }
+    tops
+}
+
+/// How much further a list that is scrolled by `scrolled` must scroll so that its first visible
+/// mail stays in place. At its start it does not: there the new mail is what the user wants to see.
+fn list_shift(before: &[RowTop], after: &[RowTop], scrolled: f32) -> f32 {
+    let first = before
+        .iter()
+        .find(|(_, top)| top + ROW_HEIGHT > scrolled)
+        .filter(|_| scrolled > 0.);
+    first
+        .and_then(|(id, top)| {
+            let moved = after.iter().find(|(other, _)| other == id)?;
+            Some(moved.1 - top)
+        })
+        .unwrap_or_default()
+}
+
 fn day_heading(group: DayGroup, collapsed: bool) -> Stateful<Div> {
     let skin = skin();
     h_flex()
@@ -314,5 +416,50 @@ fn time_label(time: DateTime<Utc>, today: NaiveDate) -> String {
         )
     } else {
         format::list_time_label(time, today, Zone::Local)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DAY_HEIGHT, DayGroup, ROW_HEIGHT, RowTop, list_shift, tops_of};
+
+    fn tops(mails: &[(&str, DayGroup)], collapsed: &[DayGroup]) -> Vec<RowTop> {
+        let days = mails.iter().map(|(id, day)| ((*id).to_owned(), *day));
+        tops_of(days, &collapsed.iter().copied().collect())
+    }
+
+    #[test]
+    fn rows_start_below_the_headings_and_rows_before_them() {
+        let mails = [
+            ("a", DayGroup::Today),
+            ("b", DayGroup::Today),
+            ("c", DayGroup::Older),
+        ];
+        let expected = [("a", 37.), ("b", 114.), ("c", 228.)];
+        assert_eq!(
+            tops(&mails, &[]),
+            expected.map(|(id, top)| (id.to_owned(), top))
+        );
+        assert_eq!(
+            tops(&mails, &[DayGroup::Today]),
+            [("c".to_owned(), DAY_HEIGHT * 2.)]
+        );
+    }
+
+    #[test]
+    fn new_mail_moves_only_a_list_that_is_scrolled() {
+        let before = tops(&[("a", DayGroup::Older), ("b", DayGroup::Older)], &[]);
+        let after = tops(
+            &[
+                ("new", DayGroup::Today),
+                ("a", DayGroup::Older),
+                ("b", DayGroup::Older),
+            ],
+            &[],
+        );
+        assert_eq!(list_shift(&before, &after, 0.), 0.);
+        assert_eq!(list_shift(&before, &after, 120.), DAY_HEIGHT + ROW_HEIGHT);
+        assert_eq!(list_shift(&before, &after[..1], 120.), 0.);
+        assert_eq!(list_shift(&[], &after, 120.), 0.);
     }
 }

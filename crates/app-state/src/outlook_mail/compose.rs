@@ -11,6 +11,7 @@ use tokio::sync::Mutex;
 
 use super::actions::Writer;
 use super::draft::{self, ComposeText, DraftPlace, DraftSource, Saved, SavedDraft, SendFailure};
+use super::files::ComposeFiles;
 use super::reply::{addresses, reply_recipients, reply_subject};
 use super::{SessionMailbox, draft_body};
 use crate::app_state::AppState;
@@ -61,8 +62,7 @@ pub struct OutlookCompose {
     pub text: ComposeText,
     /// The mail below the typed text of a draft.
     pub quoted: Option<MailBody>,
-    /// Files that go out with it: those of a forwarded mail, or added in Outlook.
-    pub has_attachments: bool,
+    pub files: ComposeFiles,
     pub step: ComposeStep,
     pub error: Option<String>,
     unsaved: bool,
@@ -87,7 +87,7 @@ impl OutlookCompose {
             kind,
             text,
             quoted: None,
-            has_attachments: false,
+            files: ComposeFiles::default(),
             step: ComposeStep::Writing,
             error: None,
             unsaved: false,
@@ -116,15 +116,29 @@ impl OutlookCompose {
         place.base = base.clone();
         Some(OutlookCompose {
             quoted: Some(base),
-            has_attachments: message.has_attachments,
+            files: if message.has_attachments {
+                ComposeFiles::unlisted()
+            } else {
+                ComposeFiles::default()
+            },
             in_mailbox: true,
             place: Arc::new(Mutex::new(place)),
             ..OutlookCompose::new(id, kind, text)
         })
     }
 
+    /// Not while a file is on its way or did not get there: the mail would go out without it.
     pub fn can_send(&self) -> bool {
-        self.step == ComposeStep::Writing && self.text.has_recipients()
+        self.step == ComposeStep::Writing && self.text.has_recipients() && self.files.are_settled()
+    }
+
+    /// Before a change that saves the pane. `true` when Drafts gets one mail more.
+    pub(super) fn enter_mailbox(&mut self) -> bool {
+        !std::mem::replace(&mut self.in_mailbox, true)
+    }
+
+    pub(super) fn place(&self) -> Arc<Mutex<DraftPlace>> {
+        self.place.clone()
     }
 
     pub fn reply(&self) -> Option<MailReply> {
@@ -171,8 +185,9 @@ impl AppState {
             ..ComposeText::default()
         };
         self.open_outlook_compose(kind, text, cx);
-        if let Some(compose) = &mut self.outlook.compose {
-            compose.has_attachments = has_attachments;
+        if has_attachments && let Some(compose) = &mut self.outlook.compose {
+            compose.files = ComposeFiles::unlisted();
+            self.list_outlook_files(message_id, cx);
         }
     }
 
@@ -208,6 +223,9 @@ impl AppState {
         };
         let id = self.outlook.next_compose_id();
         self.outlook.compose = OutlookCompose::of_draft(id, &draft);
+        if draft.has_attachments {
+            self.list_outlook_files(&draft.id, cx);
+        }
         self.outlook_changed(cx);
     }
 
@@ -258,7 +276,7 @@ impl AppState {
             return false;
         };
         compose.unsaved = false;
-        let first = !std::mem::replace(&mut compose.in_mailbox, true);
+        let first = compose.enter_mailbox();
         let compose = compose.clone();
         self.store_outlook_draft(compose, first, writer, cx);
         true
@@ -373,12 +391,14 @@ impl AppState {
         };
         let written = compose.unsaved && !compose.text.is_blank();
         if compose.sent_before || (!compose.in_mailbox && !written) {
+            compose.files.stop();
             self.drop_outlook_compose(cx);
             return;
         }
         let Some(writer) = self.outlook_writer(cx) else {
             return;
         };
+        compose.files.stop();
         self.drop_outlook_compose(cx);
         match writer {
             Writer::Demo => {
@@ -447,11 +467,12 @@ impl AppState {
             }
             Writer::Mailbox(engine) => {
                 let (place, text) = (compose.place.clone(), compose.text.clone());
+                let files = compose.files.expected();
                 let mailbox = SessionMailbox(engine.remote().session().clone());
                 self.queue_mail_write(
                     async move {
                         let mut place = place.lock().await;
-                        draft::send(&mut place, &mailbox, &text).await?;
+                        draft::send(&mut place, &mailbox, &text, files.as_deref()).await?;
                         Ok(place.saved.clone().map(|saved| saved.id))
                     },
                     move |state, sent, cx| match sent {
@@ -460,6 +481,12 @@ impl AppState {
                         Err(SendFailure::NotSent(reason)) => {
                             let error = tr_with("outlook.not_sent", &[("reason", &reason)]);
                             state.outlook_drafts_changed(true, cx);
+                            state.bring_back_outlook_compose(compose, error, cx);
+                        }
+                        Err(SendFailure::OtherFiles(held)) => {
+                            compose.files.set_attached(held);
+                            state.outlook_drafts_changed(true, cx);
+                            let error = tr("outlook.other_files");
                             state.bring_back_outlook_compose(compose, error, cx);
                         }
                         Err(SendFailure::Unclear) => {
@@ -489,7 +516,7 @@ impl AppState {
         self.raise_notice(tr("outlook.sent"), None, cx);
     }
 
-    /// For what the pane cannot do, such as attaching files.
+    /// For what the pane cannot do, such as formatting.
     pub fn open_outlook_compose_in_web(&mut self, cx: &mut Context<Self>) {
         let Some(writer) = self.outlook_writer(cx) else {
             return;
@@ -507,7 +534,7 @@ impl AppState {
             external_browser::open_url(cx, &self.store.clone(), teams_core::OUTLOOK_COMPOSE);
             return;
         }
-        let first = !std::mem::replace(&mut compose.in_mailbox, true);
+        let first = compose.enter_mailbox();
         compose.step = ComposeStep::Leaving;
         compose.error = None;
         let compose = compose.clone();
@@ -599,7 +626,7 @@ impl AppState {
     }
 
     /// Shows a change of Drafts, and reads the folder counts again when a mail came or went.
-    fn outlook_drafts_changed(&mut self, count_changed: bool, cx: &mut Context<Self>) {
+    pub(super) fn outlook_drafts_changed(&mut self, count_changed: bool, cx: &mut Context<Self>) {
         if self.mode.demo {
             self.outlook.folders = self.outlook.demo_mailbox().folders();
         } else if count_changed {
@@ -645,11 +672,13 @@ impl super::OutlookMailState {
     }
 
     /// The id of the draft.
-    fn save_demo_draft(&mut self, compose: &OutlookCompose) -> Option<String> {
+    pub(super) fn save_demo_draft(&mut self, compose: &OutlookCompose) -> Option<String> {
         let mut place = compose.place.try_lock().ok()?;
+        let mut forwarded = None;
         if place.saved.is_none()
-            && let DraftSource::Reply { message_id, .. } = &place.source
+            && let DraftSource::Reply { message_id, reply } = &place.source
         {
+            forwarded = (*reply == MailReply::Forward).then(|| message_id.clone());
             let base = self.demo_mailbox().quote(message_id);
             place.base = base;
         }
@@ -658,6 +687,9 @@ impl super::OutlookMailState {
             place.saved.as_ref().map(|saved| saved.id.as_str()),
             &content,
         );
+        if let Some(original) = forwarded {
+            self.demo_mailbox().copy_files(&original, &id);
+        }
         place.saved = Some(SavedDraft {
             id: id.clone(),
             web_link: None,
@@ -667,4 +699,4 @@ impl super::OutlookMailState {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -1,7 +1,11 @@
 //! The demo mailbox. It lives in memory, so commands change it until the app closes.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Utc};
-use graph::{MailAddress, MailBody, MailContent, MailFolder, MailMessage, MailRecipient};
+use graph::{
+    MailAddress, MailAttachment, MailBody, MailContent, MailFolder, MailMessage, MailRecipient,
+};
 
 use super::DefaultFolders;
 
@@ -12,7 +16,9 @@ const PREVIEW_LENGTH: usize = 120;
 #[derive(Debug)]
 pub(super) struct DemoMailbox {
     folders: Vec<(MailFolder, Vec<MailMessage>)>,
+    files: HashMap<String, Vec<MailAttachment>>,
     drafts_made: usize,
+    files_made: usize,
 }
 
 impl DemoMailbox {
@@ -25,7 +31,12 @@ impl DemoMailbox {
                     (folder, messages)
                 })
                 .collect(),
+            files: HashMap::from([(
+                "demo-mail-2".to_owned(),
+                vec![demo_file("demo-file", "Dashboard.png", 482_300)],
+            )]),
             drafts_made: 0,
+            files_made: 0,
         }
     }
 
@@ -111,6 +122,32 @@ impl DemoMailbox {
         id
     }
 
+    pub(super) fn files(&self, message_id: &str) -> Vec<MailAttachment> {
+        self.files.get(message_id).cloned().unwrap_or_default()
+    }
+
+    pub(super) fn attach(&mut self, message_id: &str, name: &str, size: u64) {
+        self.files_made += 1;
+        let file = demo_file(&format!("demo-file-{}", self.files_made), name, size);
+        let files = self.files(message_id).into_iter().chain([file]);
+        self.set_files(message_id, files.collect());
+    }
+
+    pub(super) fn detach(&mut self, message_id: &str, gone: &MailAttachment) {
+        let files = self.files(message_id).into_iter();
+        self.set_files(message_id, files.filter(|file| file != gone).collect());
+    }
+
+    pub(super) fn copy_files(&mut self, from: &str, to: &str) {
+        self.set_files(to, self.files(from));
+    }
+
+    fn set_files(&mut self, message_id: &str, files: Vec<MailAttachment>) {
+        let any = !files.is_empty();
+        self.edit(message_id, |message| message.has_attachments = any);
+        self.files.insert(message_id.to_owned(), files);
+    }
+
     pub(super) fn send(&mut self, draft_id: &str) {
         if let Some(draft) = self.take(draft_id) {
             let sent = MailMessage {
@@ -150,6 +187,15 @@ fn recipients(addresses: &[MailAddress]) -> Vec<MailRecipient> {
             email_address: Some(address.clone()),
         })
         .collect()
+}
+
+fn demo_file(id: &str, name: &str, size: u64) -> MailAttachment {
+    MailAttachment {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        size,
+        is_inline: false,
+    }
 }
 
 fn demo_folder(id: &str, name: &str) -> MailFolder {

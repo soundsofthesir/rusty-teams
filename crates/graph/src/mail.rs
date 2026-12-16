@@ -12,8 +12,8 @@ use crate::client::Graph;
 use crate::error::Result;
 use crate::urls;
 
-const MAIL_SCOPE: &str = "Mail.Read";
-const MAIL_WRITE_SCOPE: &str = "Mail.ReadWrite";
+pub(crate) const MAIL_SCOPE: &str = "Mail.Read";
+pub(crate) const MAIL_WRITE_SCOPE: &str = "Mail.ReadWrite";
 const FLAGGED: &str = "flagged";
 const NOT_FLAGGED: &str = "notFlagged";
 
@@ -396,7 +396,12 @@ impl Graph {
         }
     }
 
-    async fn write_mail(&self, method: Method, url: &str, body: Option<Value>) -> Result<Value> {
+    pub(crate) async fn write_mail(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<Value>,
+    ) -> Result<Value> {
         let answer = self
             .session()
             .request(method, url, &Scope::graph(MAIL_WRITE_SCOPE), body)

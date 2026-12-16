@@ -440,6 +440,7 @@ outlook:
   last_month: Last month
   older: Older
   has_attachments: Has attachments
+  attach: Attach file
   open_in_outlook: Open in Outlook
   move: Move
   delete: Delete
@@ -461,6 +462,8 @@ outlook:
   not_saved: "Draft not saved: %{reason}"
   send_unclear: Could not confirm that this was sent. Check Sent Items.
   sent_before: Already sent, but without your last changes.
+  not_attached: "%{name} was not attached: %{reason}"
+  other_files: The attachments have changed. Check them, then send again.
   not_an_address: "Not an email address: %{text}"
   read_only: "Read-only mode: mail not changed"
   to: To

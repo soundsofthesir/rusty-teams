@@ -117,6 +117,26 @@ pub fn mail_message_action(message_id: &str, action: &str) -> String {
     format!("{}/{action}", mail_message_item(message_id))
 }
 
+pub fn mail_files(message_id: &str) -> String {
+    mail_message_action(message_id, "attachments")
+}
+
+/// Without `$select` Graph sends every file's contents along.
+pub fn mail_files_listed(message_id: &str) -> String {
+    format!(
+        "{}?$select=id,name,size,isInline&$top=100",
+        mail_files(message_id)
+    )
+}
+
+pub fn mail_file(message_id: &str, file_id: &str) -> String {
+    format!("{}/{}", mail_files(message_id), segment(file_id))
+}
+
+pub fn mail_upload_session(message_id: &str) -> String {
+    format!("{}/createUploadSession", mail_files(message_id))
+}
+
 pub fn get_schedule() -> String {
     format!("{GRAPH}/v1.0/me/calendar/getSchedule")
 }
@@ -475,5 +495,12 @@ mod tests {
             mail_message_action("AAMk+/==", "createReplyAll"),
             "https://graph.microsoft.com/v1.0/me/messages/AAMk%2B%2F%3D%3D/createReplyAll"
         );
+        let files = "https://graph.microsoft.com/v1.0/me/messages/a%2Fb/attachments";
+        assert_eq!(mail_file("a/b", "c/d"), format!("{files}/c%2Fd"));
+        assert_eq!(
+            mail_upload_session("a/b"),
+            format!("{files}/createUploadSession")
+        );
+        assert!(mail_files_listed("a/b").starts_with(&format!("{files}?$select=id,name,size")));
     }
 }

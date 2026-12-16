@@ -10,7 +10,7 @@ use gpui_kit::*;
 use graph::{MailMessage, MailReply};
 
 use super::skin::{Skin, skin};
-use super::{OUTLOOK_COMMANDS_TAG, OUTLOOK_REFRESH_TAG, OutlookView, folders};
+use super::{OUTLOOK_COMMANDS_TAG, OUTLOOK_LAST_COMMAND_TAG, OutlookView, folders};
 use crate::app_state::AppState;
 use crate::i18n::tr;
 use crate::outlook_mail::OutlookMailState;
@@ -135,7 +135,6 @@ impl OutlookView {
         let outlook = &self.state.read(cx).outlook;
         let message = outlook.selected_message();
         let compose_state = self.state.clone();
-        let refresh_state = self.state.clone();
         let button = |command: MailCommand| {
             command_button(
                 "outlook-bar",
@@ -188,20 +187,9 @@ impl OutlookView {
             .child(button(MailCommand::ToggleRead))
             .child(button(MailCommand::ToggleFlag))
             .child(divider())
-            .child(self.open_web_button(message, outlook))
             .child(
-                bar_button(
-                    "outlook-refresh",
-                    menu_icon(IconName::RefreshCw),
-                    skin.icon_neutral,
-                    None,
-                    tr("outlook.refresh"),
-                    true,
-                )
-                .debug_selector(|| OUTLOOK_REFRESH_TAG.into())
-                .on_click(move |_, _, cx| {
-                    refresh_state.update(cx, |state, cx| state.refresh_outlook_mail(cx));
-                }),
+                self.open_web_button(message, outlook)
+                    .debug_selector(|| OUTLOOK_LAST_COMMAND_TAG.into()),
             )
     }
 

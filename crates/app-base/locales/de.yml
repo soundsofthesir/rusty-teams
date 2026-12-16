@@ -440,6 +440,7 @@ outlook:
   last_month: Letzter Monat
   older: Älter
   has_attachments: Enthält Anlagen
+  attach: Datei anfügen
   open_in_outlook: In Outlook öffnen
   move: Verschieben
   delete: Löschen
@@ -461,6 +462,8 @@ outlook:
   not_saved: "Entwurf nicht gespeichert: %{reason}"
   send_unclear: Unklar, ob die E-Mail gesendet wurde. Prüfen Sie die gesendeten Elemente.
   sent_before: Bereits gesendet, aber ohne Ihre letzten Änderungen.
+  not_attached: "%{name} wurde nicht angefügt: %{reason}"
+  other_files: Die Anlagen haben sich geändert. Prüfen Sie sie und senden Sie dann erneut.
   not_an_address: "Keine E-Mail-Adresse: %{text}"
   read_only: "Schreibgeschützter Modus: E-Mail nicht geändert"
   to: An

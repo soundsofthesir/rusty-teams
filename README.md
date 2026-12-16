@@ -68,7 +68,9 @@ Nightly builds of `main` are pre-releases tagged `v<next version>-nightly.<date>
 - Uses the existing Teams session; guest orgs and personal Teams Free hide it
 - Delete, archive, move, mark as read or unread and flag, with Undo after a move
 - Write, reply, reply to all, forward and send; what you type is kept in Drafts
-- Text only: attachments, formatting and your signature need `Open in Outlook`
+- Attach files by picker, drop or paste, up to 150 MB each
+- New mail shows up by itself while the tab is open
+- Plain text only: formatting, your signature and opening received attachments need `Open in Outlook`
 
 **Agents (MCP)**
 

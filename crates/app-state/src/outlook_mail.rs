@@ -1,12 +1,17 @@
 //! The Outlook mailbox tab, through Microsoft Graph with the Teams web session's own sign-in.
-//! Loading is here, the commands that change the mailbox are in `actions`, writing mail is in
-//! `compose`.
+//! Loading is here, new mail comes in through `arrivals`, the commands that change the mailbox are
+//! in `actions`, writing mail is in `compose` and its files in `files`.
 
 mod actions;
+mod arrivals;
 mod compose;
 mod demo;
 mod draft;
 mod draft_body;
+mod draft_files;
+#[cfg(test)]
+mod fake_mailbox;
+mod files;
 mod reply;
 mod writes;
 
@@ -15,10 +20,12 @@ use std::collections::HashSet;
 use gpui_kit::Context;
 use graph::{MailFlag, MailFolder, MailMessage};
 
+use self::arrivals::Arrivals;
 pub use self::compose::{ComposeKind, ComposeStep, OutlookCompose};
 use self::demo::{DemoMailbox, demo_default_folders};
 pub use self::draft::ComposeText;
 use self::draft::SessionMailbox;
+pub use self::files::{ComposeFiles, FileSource, PendingFile};
 use self::writes::{Field, Writes};
 use crate::app_state::{AppEvent, AppState};
 
@@ -84,6 +91,7 @@ pub struct OutlookMailState {
     /// Ids of moved mail: a list that was already on its way must not bring them back.
     moved_away: HashSet<String>,
     writes: Writes,
+    arrivals: Arrivals,
     demo: Option<DemoMailbox>,
     pending: bool,
     folders_request: u64,
@@ -222,13 +230,35 @@ impl OutlookMailState {
         self.adjust_counts(&taken.to, unread, direction);
     }
 
+    /// Shows the list as Graph has it. An open mail that is not in the folder any more closes.
     fn show_messages(&mut self, messages: Vec<MailMessage>) {
+        let pushed_out = self.pushed_out(&messages);
         self.messages = messages
             .into_iter()
+            .chain(pushed_out)
             .filter(|message| !self.moved_away.contains(&message.id))
             .collect();
         for (message_id, field, value) in self.writes.shown_edits() {
             self.apply(&message_id, field, value);
+        }
+        let Some(selected) = self.selected_message_id.as_deref() else {
+            return;
+        };
+        match self.messages.iter().find(|message| message.id == selected) {
+            Some(listed) => {
+                if let Some(open) = self
+                    .open_message
+                    .as_mut()
+                    .filter(|open| open.id == selected)
+                {
+                    open.is_read = listed.is_read;
+                    open.flag = listed.flag.clone();
+                }
+            }
+            None => {
+                self.selected_message_id = None;
+                self.open_message = None;
+            }
         }
     }
 
@@ -286,7 +316,8 @@ impl AppState {
         self.orgs.active_guest().is_none() && self.mode.capabilities().calendar()
     }
 
-    /// Show the Outlook tab. Loads the folder list once; opening it again keeps the view.
+    /// Show the Outlook tab. Loads the folder list once; opening it again keeps the view and
+    /// looks for new mail.
     pub fn open_outlook_mail(&mut self, cx: &mut Context<Self>) {
         if !self.outlook_available() {
             return;
@@ -298,6 +329,8 @@ impl AppState {
         {
             self.load_outlook_folders(cx);
         }
+        self.check_outlook_mail(cx);
+        self.watch_outlook_mail(cx);
         // It may have loaded while another tab was open.
         self.read_open_outlook_message(cx);
         cx.emit(AppEvent::Outlook);
@@ -306,6 +339,7 @@ impl AppState {
 
     pub fn close_outlook_mail(&mut self) {
         self.outlook.visible = false;
+        self.outlook.arrivals.stop();
     }
 
     pub fn refresh_outlook_mail(&mut self, cx: &mut Context<Self>) {
@@ -585,17 +619,6 @@ impl AppState {
                         }
                         state.outlook.show_messages(messages);
                         state.outlook.messages_error = None;
-                        if let Some(message_id) = state.outlook.selected_message_id.clone() {
-                            let present = state
-                                .outlook
-                                .messages
-                                .iter()
-                                .any(|message| message.id == message_id);
-                            if !present {
-                                state.outlook.selected_message_id = None;
-                                state.outlook.open_message = None;
-                            }
-                        }
                         if state.outlook.writes.outdated(mark) {
                             state.load_outlook_messages(cx);
                         }
@@ -697,7 +720,7 @@ impl AppState {
 mod tests {
     use super::*;
 
-    fn mail(id: &str, minute: u32, read: bool) -> MailMessage {
+    pub(super) fn mail(id: &str, minute: u32, read: bool) -> MailMessage {
         MailMessage {
             id: id.to_owned(),
             received_date_time: Some(format!("2026-12-15T10:{minute:02}:00Z").parse().unwrap()),
@@ -706,7 +729,7 @@ mod tests {
         }
     }
 
-    fn folder(id: &str, unread: u32, total: u32) -> MailFolder {
+    pub(super) fn folder(id: &str, unread: u32, total: u32) -> MailFolder {
         MailFolder {
             id: id.to_owned(),
             display_name: id.to_owned(),
@@ -717,7 +740,7 @@ mod tests {
         }
     }
 
-    fn mailbox() -> OutlookMailState {
+    pub(super) fn mailbox() -> OutlookMailState {
         OutlookMailState {
             folders: vec![folder("inbox", 2, 3), folder("deleted", 0, 5)],
             default_folders: DefaultFolders {
@@ -734,7 +757,7 @@ mod tests {
         }
     }
 
-    fn ids(outlook: &OutlookMailState) -> Vec<&str> {
+    pub(super) fn ids(outlook: &OutlookMailState) -> Vec<&str> {
         outlook
             .messages
             .iter()

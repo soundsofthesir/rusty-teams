@@ -9,16 +9,18 @@ use gpui_kit::*;
 use graph::MailReply;
 
 use super::body_text::html_text;
-use super::reader::attachments_label;
+use super::compose_files::file_row;
 use super::recipients::{RecipientEvent, RecipientField};
 use super::skin::skin;
 use crate::app_state::{AppEvent, AppState};
 use crate::i18n::{tr, tr_with};
-use crate::outlook_mail::{ComposeStep, ComposeText, OutlookCompose};
+use crate::outlook_mail::{ComposeFiles, ComposeStep, ComposeText, FileSource, OutlookCompose};
+use crate::views::attachment_tray::{Destination, PasteAction, paste_action, prepare_pasted_image};
 use crate::views::widgets::icon;
 
 pub const OUTLOOK_COMPOSE_TAG: &str = "shell/islands/outlook/compose";
 pub const OUTLOOK_SEND_TAG: &str = "outlook-compose/send";
+pub const OUTLOOK_ATTACH_TAG: &str = "outlook-compose/attach";
 /// The message field when the mail it answers is below it.
 const ANSWER_HEIGHT: f32 = 220.;
 const MIN_TEXT_HEIGHT: f32 = 120.;
@@ -37,7 +39,6 @@ pub(super) struct ComposePane {
     text: Entity<TextareaState>,
     /// The mail that a saved draft answers.
     quoted: Option<String>,
-    has_attachments: bool,
     /// Why Send did nothing.
     problem: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -114,7 +115,6 @@ impl ComposePane {
                     }
                 })
                 .filter(|text| !text.is_empty()),
-            has_attachments: compose.has_attachments,
             problem: None,
             _subscriptions: subscriptions,
         }
@@ -164,6 +164,53 @@ impl ComposePane {
             .update(cx, |state, cx| state.send_outlook_compose(id, cx));
     }
 
+    fn attach(&mut self, files: Vec<FileSource>, cx: &mut Context<Self>) {
+        self.problem = None;
+        let id = self.id;
+        self.state
+            .update(cx, |state, cx| state.attach_outlook_files(id, files, cx));
+        cx.notify();
+    }
+
+    fn pick_files(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let files = paths.into_iter().map(FileSource::Path).collect();
+                this.update(cx, |this, cx| this.attach(files, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Answers whether the clipboard held files. Text is left to the text field.
+    fn paste(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
+        match paste_action(item) {
+            PasteAction::Text => return false,
+            PasteAction::Files(paths) => {
+                self.attach(paths.into_iter().map(FileSource::Path).collect(), cx);
+            }
+            // As it was copied: only a chat shrinks large pictures.
+            PasteAction::Image(image) => match prepare_pasted_image(image, Destination::Channel) {
+                Ok(picture) => {
+                    let name = picture.file_name.unwrap_or_default();
+                    let bytes = picture.bytes;
+                    self.attach(vec![FileSource::Bytes { name, bytes }], cx);
+                }
+                Err(reason) => {
+                    self.problem = Some(reason);
+                    cx.notify();
+                }
+            },
+        }
+        true
+    }
+
     fn has_recipients(&self, cx: &App) -> bool {
         [&self.to, &self.cc, &self.bcc].iter().any(|field| {
             let field = field.read(cx);
@@ -171,10 +218,10 @@ impl ComposePane {
         })
     }
 
-    fn actions(&self, step: ComposeStep, cx: &mut Context<Self>) -> Div {
+    fn actions(&self, step: ComposeStep, files_ready: bool, cx: &mut Context<Self>) -> Div {
         let skin = skin();
         let writing = step == ComposeStep::Writing;
-        let can_send = writing && self.has_recipients(cx);
+        let can_send = writing && files_ready && self.has_recipients(cx);
         let (fill, color) = if can_send {
             (skin.button, skin.on_button)
         } else {
@@ -238,6 +285,13 @@ impl ComposePane {
                     .child(icon(IconName::Send, 16., color))
                     .child(label),
             )
+            .child(
+                command("outlook-attach", IconName::Paperclip, "outlook.attach")
+                    .debug_selector(|| OUTLOOK_ATTACH_TAG.into())
+                    .when(writing, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.pick_files(cx)))
+                    }),
+            )
             .child(div().flex_1())
             .child(
                 command(
@@ -292,11 +346,13 @@ impl ComposePane {
         &self,
         step: ComposeStep,
         error: Option<String>,
+        files: &ComposeFiles,
         fill: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let skin = skin();
         let locked = step != ComposeStep::Writing;
+        let pane = cx.weak_entity();
         let error = self.problem.clone().or(error);
         v_flex()
             .debug_selector(|| OUTLOOK_COMPOSE_TAG.into())
@@ -316,7 +372,18 @@ impl ComposePane {
             .border_color(skin.card_stroke)
             .bg(skin.panel)
             .shadow_sm()
-            .child(self.actions(step, cx))
+            .drag_over::<ExternalPaths>(move |card, _, _, _| {
+                if locked {
+                    card
+                } else {
+                    card.bg(skin.message_selected)
+                }
+            })
+            .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
+                let files = dropped.paths().iter().cloned();
+                this.attach(files.map(FileSource::Path).collect(), cx);
+            }))
+            .child(self.actions(step, files.are_settled(), cx))
             .children(error.map(|error| {
                 div()
                     .flex_none()
@@ -346,9 +413,7 @@ impl ComposePane {
                     ),
                 ),
             )
-            .when(self.has_attachments, |card| {
-                card.child(attachments_label().pt(px(8.)))
-            })
+            .children(file_row(&self.state, self.id, files, !locked))
             .child(
                 div()
                     .debug_selector(|| "outlook-compose/text".into())
@@ -367,6 +432,10 @@ impl ComposePane {
                             .appearance(false)
                             .bordered(false)
                             .disabled(locked)
+                            .on_paste(move |item, _, cx| {
+                                pane.update(cx, |this, cx| this.paste(item, cx))
+                                    .unwrap_or(false)
+                            })
                             .text_size(px(TEXT_SIZE))
                             .h(relative(1.)),
                     ),
@@ -395,13 +464,14 @@ impl Render for ComposePane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let outlook = &self.state.read(cx).outlook;
         let answers_open_mail = outlook.answers_open_mail();
-        let (step, error) = outlook
+        let (step, error, files) = outlook
             .compose
             .as_ref()
             .filter(|compose| compose.id == self.id)
-            .map_or((ComposeStep::Sending, None), |compose| {
-                (compose.step, compose.error.clone())
-            });
+            .map_or(
+                (ComposeStep::Sending, None, ComposeFiles::default()),
+                |compose| (compose.step, compose.error.clone(), compose.files.clone()),
+            );
         let locked = step != ComposeStep::Writing;
         for field in [&self.to, &self.cc, &self.bcc] {
             if field.read(cx).disabled != locked {
@@ -422,7 +492,7 @@ impl Render for ComposePane {
                     cx.stop_propagation();
                 }
             }))
-            .child(self.card(step, error, fill, cx))
+            .child(self.card(step, error, &files, fill, cx))
             .children(self.quoted_card())
     }
 }

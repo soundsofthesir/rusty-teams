@@ -49,6 +49,20 @@ missing draft counts as sent and is never created again. When an answer is lost,
 the app asks Graph whether the draft is still there before it says "Sent" or
 "Not sent".
 
+Files go on the draft in Graph (`/me/messages/{id}/attachments`). A file under
+3 MB goes up in one request, a larger one, up to 150 MB, in parts through an
+upload session. The session's signed address is on `outlook.office.com` and gets
+no token. Uploads wait in the same queue as every other change to the mailbox.
+Send is off until every file is on the draft. Before a send the app lists the
+draft's files: when they are not the ones in the pane, nothing goes out and the
+pane shows what the draft holds.
+
+Graph announces new mail only to a public web address, which a desktop app does
+not have. So the tab reads the open folder and the folder counts again every 30
+seconds while it is open, and when the user comes back to the tab or the window.
+An answer that is older than a change by the user is dropped. The message list
+has a button that loads everything again.
+
 The tab copies the layout, sizes and colours of Outlook on the web instead of
 the app theme (`outlook_view/skin.rs`), in dark and light. High contrast keeps
 the app's palette. The command bar holds only commands that work.
@@ -76,5 +90,9 @@ the app's palette. The command bar holds only commands that work.
   for reading, with `Open in Outlook` to edit it, so nothing in it is lost.
 - Mail from the tab has no signature: Outlook on the web adds it in its own
   editor, and the Teams session cannot read it.
-- Files cannot be attached. Forward keeps the original's attachments.
+- The check for new mail pauses while a file uploads, and the changes made
+  meanwhile wait for it.
+- The organization sets the largest mail it accepts, 35 MB by default in Exchange
+  Online. Graph takes a larger file, and the send is then refused.
+- Received attachments open in Outlook on the web.
 - Only work orgs see the tab; guest orgs keep no Outlook tab as before.
