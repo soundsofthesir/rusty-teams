@@ -30,6 +30,7 @@ mod mask;
 pub mod members;
 pub mod messages;
 pub mod messaging_policy;
+pub mod outlook_mail;
 pub mod personal;
 pub mod pins;
 pub mod post_follow;
