@@ -63,7 +63,12 @@ the app's palette. The command bar holds only commands that work.
 - The link that opens a draft for editing
   (`outlook.office.com/mail/deeplink/compose/{ItemID}`) comes from Microsoft
   staff in forum answers, not from the Graph documentation. It can change.
-- Opening a mail does not mark it as read; that is a command.
+- Opening a mail marks it as read once it shows, also when deleting or archiving
+  opens the next one. `Mark as unread` on the open mail stands until it is opened
+  again.
+- A mail whose sender asked for a read receipt stays unread until the user marks
+  it. The Graph documentation does not say whether `PATCH isRead` sends the
+  receipt, and `GUARDRAILS.md` lets nothing be sent automatically.
 - Microsoft retired the Outlook REST API v2.0 and can switch it off. The pane
   then says "Not sent" and keeps the draft, and `Open in Outlook` still opens it
   on the web, where it can be sent.

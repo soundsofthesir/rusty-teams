@@ -237,6 +237,7 @@ fn demo_message(
         received_date_time: Some(when),
         sent_date_time: Some(when),
         is_read: !unread,
+        is_read_receipt_requested: None,
         has_attachments,
         importance: Some("normal".to_owned()),
         web_link: Some(format!(

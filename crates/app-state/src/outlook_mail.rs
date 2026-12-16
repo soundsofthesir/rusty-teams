@@ -67,6 +67,8 @@ pub struct OutlookMailState {
     pub messages: Vec<MailMessage>,
     pub selected_message_id: Option<String>,
     pub open_message: Option<MailMessage>,
+    /// The selected mail counts as read once it shows. Off when the user set its read state first.
+    read_once_shown: bool,
     pub folders_loading: bool,
     pub messages_loading: bool,
     pub message_loading: bool,
@@ -238,6 +240,17 @@ impl OutlookMailState {
         }
         self.open_message = Some(open);
     }
+
+    /// The mail that opening has just read. One that asks for a read receipt stays unread:
+    /// Graph does not say whether marking it sends the receipt, and only the user may send one.
+    fn take_read_by_opening(&mut self) -> Option<String> {
+        let open = self.open_message.as_ref().filter(|_| self.visible)?;
+        (std::mem::take(&mut self.read_once_shown)
+            && !open.is_read
+            && !open.is_draft
+            && !open.wants_read_receipt())
+        .then(|| open.id.clone())
+    }
 }
 
 /// Returns whether the mail changed.
@@ -285,6 +298,8 @@ impl AppState {
         {
             self.load_outlook_folders(cx);
         }
+        // It may have loaded while another tab was open.
+        self.read_open_outlook_message(cx);
         cx.emit(AppEvent::Outlook);
         cx.notify();
     }
@@ -344,6 +359,7 @@ impl AppState {
         }
         self.leave_outlook_compose(None, cx);
         self.outlook.selected_message_id = Some(message_id.to_owned());
+        self.outlook.read_once_shown = true;
         self.outlook.message_error = None;
         self.outlook.open_message = None;
         self.load_outlook_message(message_id, cx);
@@ -611,6 +627,7 @@ impl AppState {
                 .cloned();
             self.outlook.message_loading = false;
             self.outlook.message_error = None;
+            self.read_open_outlook_message(cx);
             self.edit_open_outlook_draft(cx);
             cx.emit(AppEvent::Outlook);
             return;
@@ -659,6 +676,7 @@ impl AppState {
                         }
                         state.outlook.show_open_message(message);
                         state.outlook.message_error = None;
+                        state.read_open_outlook_message(cx);
                         state.edit_open_outlook_draft(cx);
                     }
                     Err(()) => {
@@ -793,6 +811,28 @@ mod tests {
         assert!(open.is_read && open.is_flagged());
         assert!(outlook.messages[0].is_read && outlook.messages[0].is_flagged());
         assert!(!outlook.change("unknown", Field::Read, true));
+    }
+
+    #[test]
+    fn opening_reads_an_unread_mail_once() {
+        let opened = |change: fn(&mut MailMessage)| {
+            let mut outlook = mailbox();
+            change(&mut outlook.messages[0]);
+            outlook.visible = true;
+            outlook.read_once_shown = true;
+            assert_eq!(outlook.take_read_by_opening(), None);
+            outlook.open_message = Some(outlook.messages[0].clone());
+            let first = outlook.take_read_by_opening();
+            assert_eq!(outlook.take_read_by_opening(), None);
+            first
+        };
+        assert_eq!(opened(|_| {}).as_deref(), Some("new"));
+        assert_eq!(opened(|mail| mail.is_read = true), None);
+        assert_eq!(opened(|mail| mail.is_draft = true), None);
+        assert_eq!(
+            opened(|mail| mail.is_read_receipt_requested = Some(true)),
+            None
+        );
     }
 
     #[test]

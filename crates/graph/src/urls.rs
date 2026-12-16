@@ -71,7 +71,8 @@ const MAIL_FOLDER_FIELDS: &str =
 const MAIL_LIST_FIELDS: &str = "id,conversationId,subject,bodyPreview,from,replyTo,toRecipients,\
     ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,importance,webLink,isDraft,flag";
 const MAIL_MESSAGE_FIELDS: &str = "id,conversationId,subject,body,from,replyTo,toRecipients,\
-    ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,importance,webLink,isDraft,flag";
+    ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,isReadReceiptRequested,\
+    hasAttachments,importance,webLink,isDraft,flag";
 
 pub fn mail_folders() -> String {
     format!("{GRAPH}/v1.0/me/mailFolders?$top=100&$select={MAIL_FOLDER_FIELDS}")
@@ -469,6 +470,7 @@ mod tests {
         assert!(detail.contains("/me/messages/AAMk%2B%2F%3D%3D?"));
         assert!(detail.contains("body,"));
         assert!(detail.contains("isDraft,flag"));
+        assert!(detail.contains("isRead,isReadReceiptRequested,hasAttachments"));
         assert_eq!(
             mail_message_action("AAMk+/==", "createReplyAll"),
             "https://graph.microsoft.com/v1.0/me/messages/AAMk%2B%2F%3D%3D/createReplyAll"

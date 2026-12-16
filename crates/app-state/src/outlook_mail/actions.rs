@@ -33,7 +33,20 @@ fn graph_of(engine: &Engine) -> Graph {
 
 impl AppState {
     pub fn set_outlook_read(&mut self, message_id: &str, read: bool, cx: &mut Context<Self>) {
+        if self.outlook.selected_message_id.as_deref() == Some(message_id) {
+            // The mail may still be loading. What the user says now stands when it shows.
+            self.outlook.read_once_shown = false;
+        }
         self.edit_outlook_message(message_id, Field::Read, read, cx);
+    }
+
+    pub(super) fn read_open_outlook_message(&mut self, cx: &mut Context<Self>) {
+        // Checked here because a command would say that the mailbox is read-only.
+        if let Some(message_id) = self.outlook.take_read_by_opening()
+            && !self.mode.read_only
+        {
+            self.edit_outlook_message(&message_id, Field::Read, true, cx);
+        }
     }
 
     pub fn set_outlook_flagged(&mut self, message_id: &str, flagged: bool, cx: &mut Context<Self>) {
@@ -315,15 +328,15 @@ mod tests {
                     state.outlook.selected_message_id.as_deref(),
                     Some("demo-mail-2")
                 );
-                assert_eq!(unread_and_total(state, "demo-inbox"), (1, 3));
-                assert_eq!(unread_and_total(state, "demo-deleted"), (1, 1));
+                assert_eq!(unread_and_total(state, "demo-inbox"), (0, 3));
+                assert_eq!(unread_and_total(state, "demo-deleted"), (0, 1));
 
                 state.refresh_outlook_mail(cx);
                 assert_eq!(state.outlook.messages.len(), 3);
 
                 state.run_notice_action(cx);
                 assert_eq!(state.outlook.messages[0].id, "demo-mail-1");
-                assert_eq!(unread_and_total(state, "demo-inbox"), (2, 4));
+                assert_eq!(unread_and_total(state, "demo-inbox"), (0, 4));
                 assert_eq!(unread_and_total(state, "demo-deleted"), (0, 0));
             })
         });
@@ -356,6 +369,92 @@ mod tests {
                 let mail = &state.outlook.messages[0];
                 assert!(mail.is_read && mail.is_flagged());
                 assert_eq!(unread_and_total(state, "demo-inbox"), (1, 4));
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn opening_a_mail_reads_it_until_the_user_says_otherwise(cx: &mut TestAppContext) {
+        let app = demo_app(false, cx);
+        cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.select_outlook_message("demo-mail-1", cx);
+                assert!(state.outlook.messages[0].is_read);
+                assert!(state.outlook.open_message.as_ref().unwrap().is_read);
+                assert!(!state.outlook.messages[1].is_read);
+                assert_eq!(unread_and_total(state, "demo-inbox"), (1, 4));
+
+                state.set_outlook_read("demo-mail-1", false, cx);
+                state.select_outlook_message("demo-mail-1", cx);
+                state.refresh_outlook_mail(cx);
+                assert!(!state.outlook.messages[0].is_read);
+                assert!(!state.outlook.open_message.as_ref().unwrap().is_read);
+                assert_eq!(unread_and_total(state, "demo-inbox"), (2, 4));
+
+                state.select_outlook_message("demo-mail-3", cx);
+                assert_eq!(unread_and_total(state, "demo-inbox"), (2, 4));
+                state.select_outlook_message("demo-mail-1", cx);
+                assert!(state.outlook.messages[0].is_read);
+                assert!(state.notice.is_none());
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_mail_that_wants_a_read_receipt_waits_for_the_command(cx: &mut TestAppContext) {
+        let app = demo_app(false, cx);
+        cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.outlook.messages[0].is_read_receipt_requested = Some(true);
+                state.select_outlook_message("demo-mail-1", cx);
+                assert!(!state.outlook.messages[0].is_read);
+                state.set_outlook_read("demo-mail-1", true, cx);
+                assert!(state.outlook.messages[0].is_read);
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_read_state_set_while_the_mail_loads_stands(cx: &mut TestAppContext) {
+        let app = demo_app(false, cx);
+        cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                // As a mailbox leaves it until the mail has loaded.
+                state.outlook.selected_message_id = Some("demo-mail-1".to_owned());
+                state.outlook.read_once_shown = true;
+                state.set_outlook_read("demo-mail-1", true, cx);
+                state.set_outlook_read("demo-mail-1", false, cx);
+                state.outlook.open_message = Some(state.outlook.messages[0].clone());
+                state.read_open_outlook_message(cx);
+                assert!(!state.outlook.messages[0].is_read);
+                assert_eq!(unread_and_total(state, "demo-inbox"), (2, 4));
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_mail_that_loads_behind_another_tab_is_read_when_the_user_is_back(cx: &mut TestAppContext) {
+        let app = demo_app(false, cx);
+        cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.close_outlook_mail();
+                state.select_outlook_message("demo-mail-1", cx);
+                assert!(!state.outlook.messages[0].is_read);
+                state.open_outlook_mail(cx);
+                assert!(state.outlook.messages[0].is_read);
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn opening_a_mail_in_read_only_mode_neither_reads_it_nor_complains(cx: &mut TestAppContext) {
+        let app = demo_app(true, cx);
+        cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.select_outlook_message("demo-mail-1", cx);
+                assert!(state.outlook.open_message.is_some());
+                assert!(!state.outlook.messages[0].is_read);
+                assert!(state.notice.is_none());
             })
         });
     }

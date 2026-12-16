@@ -225,6 +225,8 @@ pub struct MailMessage {
     #[serde(default)]
     pub is_read: bool,
     #[serde(default)]
+    pub is_read_receipt_requested: Option<bool>,
+    #[serde(default)]
     pub has_attachments: bool,
     #[serde(default)]
     pub importance: Option<String>,
@@ -252,6 +254,10 @@ impl MailMessage {
         self.importance
             .as_deref()
             .is_some_and(|importance| importance.eq_ignore_ascii_case("high"))
+    }
+
+    pub fn wants_read_receipt(&self) -> bool {
+        self.is_read_receipt_requested == Some(true)
     }
 
     pub fn is_flagged(&self) -> bool {
@@ -479,6 +485,20 @@ mod tests {
             flag_body(false),
             json!({"flag": {"flagStatus": "notFlagged"}})
         );
+    }
+
+    #[test]
+    fn a_read_receipt_is_wanted_only_when_graph_says_so() {
+        let wanted = |requested: Value| -> bool {
+            let message: MailMessage =
+                serde_json::from_value(json!({"id": "a", "isReadReceiptRequested": requested}))
+                    .unwrap();
+            message.wants_read_receipt()
+        };
+        assert!(wanted(json!(true)));
+        assert!(!wanted(json!(false)));
+        assert!(!wanted(Value::Null));
+        assert!(!MailMessage::default().wants_read_receipt());
     }
 
     #[test]
