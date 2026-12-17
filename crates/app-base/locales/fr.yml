@@ -426,6 +426,56 @@ settings:
     call_group: "Appels transférés"
     call_queue: "Appels de la file d'attente"
     delegate: "Appels délégués"
+outlook:
+  refresh: Actualiser
+  loading: Chargement…
+  no_subject: (Sans objet)
+  unknown_sender: Expéditeur inconnu
+  unnamed_folder: Dossier sans nom
+  empty_folders: Aucun dossier de courrier trouvé.
+  empty_messages: Aucun message dans ce dossier.
+  select_message: Sélectionnez un élément à lire
+  nothing_selected: Aucun élément sélectionné
+  new_email: Nouveau message
+  favourites: Favoris
+  this_month: Ce mois-ci
+  last_week: La semaine dernière
+  last_month: Le mois dernier
+  older: Plus ancien
+  has_attachments: Avec pièces jointes
+  attach: Joindre un fichier
+  open_in_outlook: Ouvrir dans Outlook
+  move: Déplacer
+  delete: Supprimer
+  archive: Archiver
+  move_to: Déplacer vers
+  reply: Répondre
+  reply_all: Répondre à tous
+  forward: Transférer
+  read_unread: Lu / Non lu
+  mark_read: Marquer comme lu
+  mark_unread: Marquer comme non lu
+  flag: Marquer d'un indicateur
+  clear_flag: Supprimer l'indicateur
+  moved: "Déplacé vers %{folder}"
+  sent: Envoyé
+  discard: Abandonner
+  subject: Ajouter un objet
+  not_sent: "Non envoyé : %{reason}"
+  not_saved: "Brouillon non enregistré : %{reason}"
+  send_unclear: Impossible de confirmer l'envoi. Vérifiez les éléments envoyés.
+  sent_before: Déjà envoyé, mais sans vos dernières modifications.
+  not_attached: "%{name} n'a pas été joint : %{reason}"
+  other_files: Les pièces jointes ont changé. Vérifiez-les, puis envoyez à nouveau.
+  not_an_address: "Adresse e-mail non valide : %{text}"
+  read_only: "Mode lecture seule : courrier non modifié"
+  to: À
+  cc: Cc
+  bcc: Cci
+  error_folders: Le courrier Outlook n'a pas pu être chargé. Vérifiez votre connexion et réessayez.
+  error_messages: Les messages n'ont pas pu être chargés. Réessayez.
+  error_message: Ce message n'a pas pu être chargé. Réessayez.
+
 rail:
   activity: Activité
   chat: Conversation
