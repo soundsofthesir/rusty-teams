@@ -62,6 +62,8 @@ pub(super) struct DriveState {
     pub(super) leave_at: Option<Instant>,
     pub(super) restart_requested: bool,
     pub(super) restart_attempted: bool,
+    /// When the next ICE restart is due.
+    pub(super) restart_at: Option<Instant>,
     pub(super) reconnect_deadline: Option<Instant>,
     pub(super) next: Option<NextPeer>,
     pub(super) roster: Roster,
@@ -218,7 +220,9 @@ pub(super) async fn prepare(
         format!("relay grant, expires in {} s", grant.expires_in_seconds),
     );
 
-    let factory = devices::shared_factory();
+    let factory = control
+        .until_hangup(devices::shared_factory_async())
+        .await?;
     let mut input = options.input.clone();
     let mut output = options.output.clone();
     let audio = AudioSetup::start(&factory, options.audio, options.tone_hz, &input, &output);
@@ -802,6 +806,7 @@ pub(super) async fn prepare(
         leave_at,
         restart_requested: false,
         restart_attempted: false,
+        restart_at: None,
         reconnect_deadline,
         next,
         roster,
