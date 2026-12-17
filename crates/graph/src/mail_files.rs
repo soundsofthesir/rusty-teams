@@ -13,6 +13,7 @@ use crate::client::Graph;
 use crate::error::{Error, Result};
 use crate::files::{SessionGuard, content_range, next_expected_start, percent_done, resume_offset};
 use crate::mail::{MAIL_SCOPE, MAIL_WRITE_SCOPE};
+use crate::people::decode_binary;
 use crate::urls;
 
 /// Graph takes files "under 3 MB" in one request.
@@ -35,6 +36,23 @@ pub struct MailAttachment {
     /// A picture inside the text.
     #[serde(default)]
     pub is_inline: bool,
+    #[serde(rename = "@odata.type", default)]
+    pub kind: MailFileKind,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
+pub enum MailFileKind {
+    #[default]
+    #[serde(rename = "#microsoft.graph.fileAttachment")]
+    File,
+    /// A mail, contact or event; its contents are a MIME message.
+    #[serde(rename = "#microsoft.graph.itemAttachment")]
+    Item,
+    /// A link to a file in OneDrive or SharePoint. Graph has no contents for it.
+    #[serde(rename = "#microsoft.graph.referenceAttachment")]
+    Link,
+    #[serde(other)]
+    Other,
 }
 
 /// Hears the percentage that is done and answers whether to go on.
@@ -175,6 +193,16 @@ impl Graph {
         ))
     }
 
+    /// The contents of a received file. A mail that is attached comes as a MIME message.
+    pub async fn mail_file_bytes(&self, message_id: &str, file_id: &str) -> Result<Vec<u8>> {
+        let url = urls::mail_file_value(message_id, file_id);
+        let answer = self
+            .session()
+            .send(Request::binary_get(url.clone()), &Scope::graph(MAIL_SCOPE))
+            .await?;
+        Ok(decode_binary(&url, answer)?.bytes)
+    }
+
     pub async fn remove_mail_file(&self, message_id: &str, file_id: &str) -> Result<()> {
         self.write_mail(Method::Delete, &urls::mail_file(message_id, file_id), None)
             .await?;
@@ -198,6 +226,24 @@ mod tests {
         .unwrap();
         assert_eq!((file.name.as_str(), file.size), ("plan.pdf", 2048));
         assert!(!file.is_inline);
+        assert_eq!(file.kind, MailFileKind::File);
+    }
+
+    #[test]
+    fn an_attached_mail_and_a_cloud_link_are_told_apart() {
+        let kind = |odata: &str| -> MailFileKind {
+            let file: MailAttachment =
+                serde_json::from_value(json!({"id": "a", "@odata.type": odata})).unwrap();
+            file.kind
+        };
+        assert_eq!(kind("#microsoft.graph.itemAttachment"), MailFileKind::Item);
+        assert_eq!(
+            kind("#microsoft.graph.referenceAttachment"),
+            MailFileKind::Link
+        );
+        assert_eq!(kind("#microsoft.graph.somethingNew"), MailFileKind::Other);
+        let plain: MailAttachment = serde_json::from_value(json!({"id": "a"})).unwrap();
+        assert_eq!(plain.kind, MailFileKind::File);
     }
 
     #[test]

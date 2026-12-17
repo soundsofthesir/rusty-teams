@@ -194,7 +194,7 @@ fn demo_file(id: &str, name: &str, size: u64) -> MailAttachment {
         id: id.to_owned(),
         name: name.to_owned(),
         size,
-        is_inline: false,
+        ..MailAttachment::default()
     }
 }
 

@@ -146,7 +146,7 @@ impl DraftMailbox for FakeMailbox {
                 id: self.next_file_id(),
                 name: name.to_owned(),
                 size: bytes.len() as u64,
-                is_inline: false,
+                ..MailAttachment::default()
             };
             let mut files = self.files.borrow_mut();
             files.entry(message_id.to_owned()).or_default().push(file);

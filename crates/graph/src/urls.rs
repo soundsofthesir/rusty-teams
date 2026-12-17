@@ -133,6 +133,10 @@ pub fn mail_file(message_id: &str, file_id: &str) -> String {
     format!("{}/{}", mail_files(message_id), segment(file_id))
 }
 
+pub fn mail_file_value(message_id: &str, file_id: &str) -> String {
+    format!("{}/$value", mail_file(message_id, file_id))
+}
+
 pub fn mail_upload_session(message_id: &str) -> String {
     format!("{}/createUploadSession", mail_files(message_id))
 }
@@ -502,5 +506,9 @@ mod tests {
             format!("{files}/createUploadSession")
         );
         assert!(mail_files_listed("a/b").starts_with(&format!("{files}?$select=id,name,size")));
+        assert_eq!(
+            mail_file_value("a/b", "c/d"),
+            format!("{files}/c%2Fd/$value")
+        );
     }
 }

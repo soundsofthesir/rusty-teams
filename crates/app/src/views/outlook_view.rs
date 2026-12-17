@@ -9,6 +9,7 @@ mod day_group;
 mod folders;
 mod messages;
 mod reader;
+mod reader_files;
 mod recipients;
 mod skin;
 
@@ -23,6 +24,7 @@ pub use self::compose::{OUTLOOK_ATTACH_TAG, OUTLOOK_COMPOSE_TAG, OUTLOOK_SEND_TA
 pub use self::compose_files::OUTLOOK_FILES_TAG;
 use self::day_group::DayGroup;
 use self::messages::RowTop;
+pub use self::reader_files::OUTLOOK_RECEIVED_TAG;
 use self::skin::{avatar_colors, skin};
 use super::avatar::person_avatar;
 use crate::app_state::{AppEvent, AppState};
@@ -54,6 +56,8 @@ pub struct OutlookView {
     reader_scroll: ScrollHandle,
     collapsed_days: HashSet<DayGroup>,
     favourites_collapsed: bool,
+    /// The open folder was chosen in Favourites, so it shows as selected there.
+    favourite_open: bool,
     mailbox_collapsed: bool,
     compose: Option<Entity<ComposePane>>,
     _observation: Subscription,
@@ -91,6 +95,7 @@ impl OutlookView {
             reader_scroll: ScrollHandle::new(),
             collapsed_days: HashSet::new(),
             favourites_collapsed: false,
+            favourite_open: true,
             mailbox_collapsed: false,
             compose: None,
             _observation: observation,

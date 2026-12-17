@@ -188,9 +188,7 @@ impl OutlookView {
                                     .map(|time| div().flex_none().child(full_time_label(time))),
                             ),
                     )
-                    .when(message.has_attachments, |card| {
-                        card.child(attachments_label())
-                    })
+                    .children(self.received_files(message, cx))
                     .child(
                         div()
                             .pt(px(20.))

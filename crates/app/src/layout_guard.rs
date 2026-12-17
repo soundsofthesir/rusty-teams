@@ -227,7 +227,7 @@ mod frames {
     use crate::views::outlook_view::{
         OUTLOOK_ATTACH_TAG, OUTLOOK_COMMANDS_TAG, OUTLOOK_COMPOSE_TAG, OUTLOOK_FILES_TAG,
         OUTLOOK_FOLDERS_TAG, OUTLOOK_LAST_COMMAND_TAG, OUTLOOK_LIST_TAG, OUTLOOK_READER_TAG,
-        OUTLOOK_REFRESH_TAG, OUTLOOK_SEND_TAG, OUTLOOK_TAG,
+        OUTLOOK_RECEIVED_TAG, OUTLOOK_REFRESH_TAG, OUTLOOK_SEND_TAG, OUTLOOK_TAG,
     };
     use crate::views::pin_banner::{BANNER_INSET, PIN_BANNER_TAG};
     use crate::views::post_card::{
@@ -3902,6 +3902,53 @@ mod frames {
         });
         visual.update(|_, cx| {
             assert!(state.read(cx).outlook.messages[0].is_flagged());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_favourite_folder_opens_on_click(cx: &mut TestAppContext) {
+        const SENT: &str = "outlook-favourite-demo-sent";
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenOutlook);
+        collect(&mut visual, Some(SENT));
+        let sent = visual.debug_bounds(SENT).unwrap().center();
+        visual.simulate_click(sent, Default::default());
+        visual.update(|_, cx| {
+            let outlook = &state.read(cx).outlook;
+            assert_eq!(outlook.selected_folder_id.as_deref(), Some("demo-sent"));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_received_file_is_listed_and_saved_on_click(cx: &mut TestAppContext) {
+        const FILE: &str = "outlook-received-demo-file";
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenOutlook);
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.select_outlook_message("demo-mail-2", cx)
+            })
+        });
+        collect(&mut visual, Some(FILE));
+        let reader = visual.debug_bounds(OUTLOOK_READER_TAG).unwrap();
+        let files = visual.debug_bounds(OUTLOOK_RECEIVED_TAG).unwrap();
+        assert!(
+            files.left() >= reader.left() && files.right() <= reader.right(),
+            "the files {files:?} leave the reader {reader:?}"
+        );
+        let file = visual.debug_bounds(FILE).unwrap().center();
+        visual.simulate_click(file, Default::default());
+        visual.update(|_, cx| {
+            let received = &state.read(cx).outlook.received;
+            let saved = received.save_state("demo-mail-2", "demo-file");
+            assert!(
+                matches!(saved, Some(crate::downloads::DownloadState::Saved(path)) if path.exists()),
+                "{saved:?}"
+            );
         });
     }
 

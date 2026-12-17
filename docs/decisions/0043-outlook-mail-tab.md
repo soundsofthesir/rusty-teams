@@ -94,5 +94,12 @@ the app's palette. The command bar holds only commands that work.
   meanwhile wait for it.
 - The organization sets the largest mail it accepts, 35 MB by default in Exchange
   Online. Graph takes a larger file, and the send is then refused.
-- Received attachments open in Outlook on the web.
+- Received attachments are listed under the recipients and saved into Downloads
+  with a click (`/attachments/{id}/$value`), then shown in their folder, as
+  files in chats are. An attached mail is saved as `.eml`. A cloud file link has
+  no contents in Graph, so it opens the mail in Outlook on the web. Pictures
+  inside the text are not listed, as in Outlook, and the plain text does not
+  show them.
+- The open folder shows as selected in Favourites or in the folder list,
+  wherever the user chose it, as in Outlook on the web.
 - Only work orgs see the tab; guest orgs keep no Outlook tab as before.

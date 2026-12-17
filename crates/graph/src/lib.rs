@@ -29,7 +29,7 @@ pub use library::DriveEntry;
 pub use mail::{
     MailAddress, MailBody, MailContent, MailFlag, MailFolder, MailMessage, MailRecipient, MailReply,
 };
-pub use mail_files::{MAX_MAIL_FILE_BYTES, MailAttachment, UploadProgress};
+pub use mail_files::{MAX_MAIL_FILE_BYTES, MailAttachment, MailFileKind, UploadProgress};
 pub use mailbox::{MailboxWorkingHours, parse_working_hours, working_hours_body};
 pub use models::{
     Attachment, Body, Channel, Chat, ChatViewpoint, Identity, Member, Mention, Message,

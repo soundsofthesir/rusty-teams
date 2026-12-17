@@ -260,7 +260,7 @@ impl OutlookView {
 }
 
 /// The mail in Outlook on the web. A draft opens there for writing.
-fn web_link(message: &MailMessage) -> Option<String> {
+pub(super) fn web_link(message: &MailMessage) -> Option<String> {
     let link = message
         .web_link
         .as_deref()
