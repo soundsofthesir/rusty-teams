@@ -1444,6 +1444,7 @@ shortcuts:
     open_activity: "Ouvrir Activité"
     open_agents: "Ouvrir Agents"
     open_calendar: "Ouvrir Calendrier"
+    open_outlook: "Ouvrir Outlook"
     open_filter: "Ouvrir le filtre"
     open_saved: "Ouvrir Enregistrés"
     open_the_lobby_list: "Ouvrir la liste de la salle d'attente"

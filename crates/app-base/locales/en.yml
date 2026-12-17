@@ -1493,6 +1493,7 @@ shortcuts:
     open_activity: "Open Activity"
     open_agents: "Open Agents"
     open_calendar: "Open Calendar"
+    open_outlook: "Open Outlook"
     open_filter: "Open filter"
     open_saved: "Open Saved"
     open_the_lobby_list: "Open the lobby list"

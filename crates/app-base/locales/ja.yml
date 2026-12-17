@@ -1397,6 +1397,7 @@ shortcuts:
     open_activity: "アクティビティを開く"
     open_agents: "エージェントを開く"
     open_calendar: "予定表を開く"
+    open_outlook: "Outlookを開く"
     open_filter: "フィルターを開く"
     open_saved: "保存済みを開く"
     open_the_lobby_list: "ロビーの一覧を開く"
