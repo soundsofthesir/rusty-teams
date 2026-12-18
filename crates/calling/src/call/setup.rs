@@ -105,6 +105,7 @@ pub(super) struct DriveState {
     pub(super) send_requests: RequestFilter,
     pub(super) send_capabilities: SendCapabilityReporter,
     pub(super) bitrate_governor: BitrateGovernor,
+    pub(super) last_bitrate_cap_error: Option<String>,
     pub(super) same_peer_deadline: Option<Instant>,
     pub(super) same_peer_grace_until: Option<Instant>,
     pub(super) meeting_chat: Option<String>,
@@ -230,6 +231,8 @@ pub(super) async fn prepare(
     let mic = match warm_microphone {
         _ if !audio.microphone_pending => MicStart::settled(),
         Some(warm) => MicStart::opening(warm),
+        // The unmute of the join dialog can arrive during the requests above.
+        None if control.unmute_waits() => MicStart::opening(WarmMicrophone::start(&options.input)),
         None => MicStart::released(),
     };
     control.send(CallUpdate::ListenOnly(audio.listen_only));
@@ -848,6 +851,7 @@ pub(super) async fn prepare(
         send_requests,
         send_capabilities,
         bitrate_governor,
+        last_bitrate_cap_error: None,
         same_peer_deadline,
         same_peer_grace_until,
         meeting_chat,
