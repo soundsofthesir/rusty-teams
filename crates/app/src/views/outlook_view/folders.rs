@@ -58,12 +58,22 @@ impl OutlookView {
                     cx.notify();
                 })),
             );
+            let open = outlook.selected_folder_id.as_deref();
+            let favourites = favourites(outlook);
+            let open_place = open.map(|open| {
+                let is_favourite = favourites.iter().any(|folder| folder.id == open);
+                shown_in(
+                    self.favourite_open,
+                    !self.favourites_collapsed,
+                    is_favourite,
+                )
+            });
             if !self.favourites_collapsed {
-                list = list.children(
-                    favourites(outlook)
-                        .into_iter()
-                        .map(|folder| self.folder_row("favourite", folder, false, outlook)),
-                );
+                list = list.children(favourites.into_iter().map(|folder| {
+                    let selected =
+                        open == Some(folder.id.as_str()) && open_place == Some(Place::Favourites);
+                    self.folder_row(Place::Favourites, folder, selected, outlook, cx)
+                }));
             }
             list = list.child(div().flex_none().h(px(20.))).child(
                 section("outlook-mailbox", mailbox, self.mailbox_collapsed).on_click(cx.listener(
@@ -75,8 +85,9 @@ impl OutlookView {
             );
             if !self.mailbox_collapsed {
                 list = list.children(outlook.folders.iter().map(|folder| {
-                    let selected = outlook.selected_folder_id.as_deref() == Some(&folder.id);
-                    self.folder_row("folder", folder, selected, outlook)
+                    let selected =
+                        open == Some(folder.id.as_str()) && open_place == Some(Place::Mailbox);
+                    self.folder_row(Place::Mailbox, folder, selected, outlook, cx)
                 }));
             }
         }
@@ -91,17 +102,23 @@ impl OutlookView {
 
     fn folder_row(
         &self,
-        kind: &str,
+        place: Place,
         folder: &MailFolder,
         selected: bool,
         outlook: &OutlookMailState,
+        cx: &Context<Self>,
     ) -> AnyElement {
         let skin = skin();
-        let state = self.state.clone();
         let folder_id = folder.id.clone();
         let count = folder_count(folder, outlook);
+        let kind = match place {
+            Place::Favourites => "favourite",
+            Place::Mailbox => "folder",
+        };
+        let id = format!("outlook-{kind}-{}", folder.id);
         h_flex()
-            .id(SharedString::from(format!("outlook-{kind}-{}", folder.id)))
+            .id(SharedString::from(id.clone()))
+            .debug_selector(move || id)
             .h(px(ROW_HEIGHT))
             .flex_none()
             .w_full()
@@ -132,9 +149,12 @@ impl OutlookView {
                     .text_color(color)
                     .child(text)
             }))
-            .on_click(move |_, _, cx| {
-                state.update(cx, |state, cx| state.select_outlook_folder(&folder_id, cx));
-            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.favourite_open = place == Place::Favourites;
+                cx.notify();
+                this.state
+                    .update(cx, |state, cx| state.select_outlook_folder(&folder_id, cx));
+            }))
             .into_any_element()
     }
 }
@@ -179,6 +199,23 @@ pub(super) fn name(folder: &MailFolder) -> String {
         tr("outlook.unnamed_folder")
     } else {
         folder.name().to_owned()
+    }
+}
+
+/// The two lists a folder can be in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Favourites,
+    Mailbox,
+}
+
+/// Where the open folder shows as selected: where the user chose it, as in Outlook on the web.
+/// Outlook starts in Favourites. Collapsed Favourites leave it to the mailbox list.
+fn shown_in(chosen_in_favourites: bool, favourites_shown: bool, is_favourite: bool) -> Place {
+    if chosen_in_favourites && favourites_shown && is_favourite {
+        Place::Favourites
+    } else {
+        Place::Mailbox
     }
 }
 
@@ -237,7 +274,7 @@ fn folder_icon(folder: &MailFolder, selected: bool, outlook: &OutlookMailState) 
 mod tests {
     use graph::MailFolder;
 
-    use super::{FolderCount, favourites, folder_count};
+    use super::{FolderCount, Place, favourites, folder_count, shown_in};
     use crate::outlook_mail::OutlookMailState;
 
     fn folder(id: &str, unread: u32, total: u32) -> MailFolder {
@@ -278,6 +315,14 @@ mod tests {
         assert_eq!(ids(&outlook), ["inbox", "sent", "deleted"]);
         outlook.default_folders.sent = None;
         assert_eq!(ids(&outlook), ["inbox", "deleted"]);
+    }
+
+    #[test]
+    fn the_open_folder_shows_as_selected_where_it_was_chosen() {
+        assert_eq!(shown_in(true, true, true), Place::Favourites);
+        assert_eq!(shown_in(false, true, true), Place::Mailbox);
+        assert_eq!(shown_in(true, false, true), Place::Mailbox);
+        assert_eq!(shown_in(true, true, false), Place::Mailbox);
     }
 
     #[test]

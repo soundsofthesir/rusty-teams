@@ -491,6 +491,8 @@ outlook:
   error_folders: Outlook-E-Mails konnten nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.
   error_messages: Nachrichten konnten nicht geladen werden. Versuchen Sie es erneut.
   error_message: Diese Nachricht konnte nicht geladen werden. Versuchen Sie es erneut.
+  files_error: Anlagen konnten nicht geladen werden.
+  offline: Noch nicht verbunden
 app_menu:
   about: "Über %{app}"
   settings: Einstellungen…

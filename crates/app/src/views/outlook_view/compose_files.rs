@@ -100,6 +100,34 @@ fn chip(
         None => (detail, skin.text_muted),
     };
     let button_id = SharedString::from(format!("{id}-remove"));
+    file_chip(id, name, detail, detail_color, tooltip)
+        .pr(px(4.))
+        .when(writing, |chip| {
+            chip.child(
+                div()
+                    .id(button_id.clone())
+                    .debug_selector(|| button_id.to_string())
+                    .flex_none()
+                    .p(px(5.))
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .hover(move |button| button.bg(skin.stroke))
+                    .tooltip(|window, cx| Tooltip::new(tr("common.remove")).build(window, cx))
+                    .child(icon(IconName::Close, 14., skin.icon_neutral))
+                    .on_click(move |_, _, cx| remove(cx)),
+            )
+        })
+}
+
+/// A file as a chip: its kind, name and one line below the name.
+pub(super) fn file_chip(
+    id: String,
+    name: String,
+    detail: String,
+    detail_color: Hsla,
+    tooltip: String,
+) -> Stateful<Div> {
+    let skin = skin();
     h_flex()
         .id(SharedString::from(id))
         .flex_none()
@@ -109,7 +137,6 @@ fn chip(
         .items_center()
         .gap(px(8.))
         .pl(px(8.))
-        .pr(px(4.))
         .rounded(px(4.))
         .bg(skin.hover)
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
@@ -135,19 +162,4 @@ fn chip(
                         .child(detail),
                 ),
         )
-        .when(writing, |chip| {
-            chip.child(
-                div()
-                    .id(button_id.clone())
-                    .debug_selector(|| button_id.to_string())
-                    .flex_none()
-                    .p(px(5.))
-                    .rounded(px(4.))
-                    .cursor_pointer()
-                    .hover(move |button| button.bg(skin.stroke))
-                    .tooltip(|window, cx| Tooltip::new(tr("common.remove")).build(window, cx))
-                    .child(icon(IconName::Close, 14., skin.icon_neutral))
-                    .on_click(move |_, _, cx| remove(cx)),
-            )
-        })
 }

@@ -491,6 +491,8 @@ outlook:
   error_folders: Outlook mail could not be loaded. Check your connection and try again.
   error_messages: Messages could not be loaded. Try again.
   error_message: This message could not be loaded. Try again.
+  files_error: Attachments could not be loaded.
+  offline: Not connected yet
 app_menu:
   about: "About %{app}"
   settings: Settings…

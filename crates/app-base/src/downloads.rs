@@ -104,7 +104,7 @@ impl DownloadKey {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Downloads {
     states: HashMap<DownloadKey, DownloadState>,
 }

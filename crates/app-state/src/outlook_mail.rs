@@ -12,6 +12,7 @@ mod draft_files;
 #[cfg(test)]
 mod fake_mailbox;
 mod files;
+mod received_files;
 mod reply;
 mod writes;
 
@@ -26,6 +27,7 @@ use self::demo::{DemoMailbox, demo_default_folders};
 pub use self::draft::ComposeText;
 use self::draft::SessionMailbox;
 pub use self::files::{ComposeFiles, FileSource, PendingFile};
+pub use self::received_files::{MailFiles, ReceivedFiles};
 use self::writes::{Field, Writes};
 use crate::app_state::{AppEvent, AppState};
 
@@ -83,6 +85,8 @@ pub struct OutlookMailState {
     pub messages_error: Option<String>,
     pub message_error: Option<String>,
     pub visible: bool,
+    /// The files of the open mail.
+    pub received: ReceivedFiles,
     pub compose: Option<OutlookCompose>,
     /// Closed panes whose text did not reach Drafts. They open again one by one.
     unsaved: Vec<OutlookCompose>,
@@ -652,6 +656,7 @@ impl AppState {
             self.outlook.message_error = None;
             self.read_open_outlook_message(cx);
             self.edit_open_outlook_draft(cx);
+            self.load_outlook_files(cx);
             cx.emit(AppEvent::Outlook);
             return;
         }
@@ -701,6 +706,7 @@ impl AppState {
                         state.outlook.message_error = None;
                         state.read_open_outlook_message(cx);
                         state.edit_open_outlook_draft(cx);
+                        state.load_outlook_files(cx);
                     }
                     Err(()) => {
                         state.outlook.message_error =
