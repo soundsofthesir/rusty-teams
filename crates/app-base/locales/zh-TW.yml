@@ -487,6 +487,7 @@ quit:
   always_ask: 結束前一律詢問
   hang_up_and_quit: 掛斷並結束
 tray:
+  back_to_meeting: 返回會議
   open: 開啟
   quit: 結束
   do_not_disturb: 請勿打擾
@@ -639,6 +640,7 @@ calls:
     moving_main: "正在將您移回主會議"
     moving_room: "正在將您移至 %{room}"
     service_unreachable: "無法連線至 Teams 通話服務。請檢查網路連線並再試一次。"
+    sign_in_needed: "Microsoft 要求您重新登入，才能使用通話和會議。"
     captions_no_chat: "此通話沒有可用於字幕和錄製的聊天"
     mic_default_fallback: "分享系統音效時無法擷取所選麥克風，改用預設麥克風"
     mic_unavailable_sharing: "分享系統音效時無法擷取麥克風，其他人暫時聽不到您的聲音"
@@ -1632,6 +1634,8 @@ conversation:
     load_post_failed: "無法載入貼文：%{error}"
     load_replies_failed: "無法載入所有回覆：%{error}"
     message_not_found: "找不到該訊息"
+    link_unreadable: "此連結不會開啟 Teams 訊息"
+    link_other_org: "該訊息位於 %{name}。請切換至 %{name} 後再次開啟連結"
     no_access: "沒有存取此聊天的權限"
     not_connected: "未連線"
     posted_without_banner: "已發佈，但 Teams 未接受橫幅圖片。"

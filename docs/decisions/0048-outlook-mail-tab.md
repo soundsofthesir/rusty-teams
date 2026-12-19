@@ -4,7 +4,7 @@ date: 2026-12-15
 superseded-by:
 ---
 
-# ADR 0046: Outlook mail is a native Graph tab
+# ADR 0048: Outlook mail is a native Graph tab
 
 ## Context
 

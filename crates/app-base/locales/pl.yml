@@ -488,6 +488,7 @@ quit:
   always_ask: Zawsze pytaj przed zakończeniem
   hang_up_and_quit: Rozłącz i zakończ
 tray:
+  back_to_meeting: Wróć do spotkania
   open: Otwórz
   quit: Zakończ
   do_not_disturb: Nie przeszkadzać
@@ -640,6 +641,7 @@ calls:
     moving_main: "Przenoszenie z powrotem do głównego spotkania"
     moving_room: "Przenoszenie do: %{room}"
     service_unreachable: "Nie udało się połączyć z usługą połączeń Teams. Sprawdź połączenie i spróbuj ponownie."
+    sign_in_needed: "Microsoft wymaga ponownego zalogowania, aby można było korzystać z połączeń i spotkań."
     captions_no_chat: "To połączenie nie ma czatu na napisy i nagranie"
     mic_default_fallback: "Nie udało się przechwycić wybranego mikrofonu podczas udostępniania dźwięku, używany jest domyślny"
     mic_unavailable_sharing: "Nie udało się przechwycić mikrofonu podczas udostępniania dźwięku, inni Cię nie słyszą"
@@ -1633,6 +1635,8 @@ conversation:
     load_post_failed: "Nie udało się wczytać wpisu: %{error}"
     load_replies_failed: "Nie udało się wczytać wszystkich odpowiedzi: %{error}"
     message_not_found: "Nie znaleziono wiadomości"
+    link_unreadable: "Ten link nie otwiera wiadomości Teams"
+    link_other_org: "Ta wiadomość jest w %{name}. Przełącz na %{name} i otwórz link ponownie"
     no_access: "Brak dostępu do tego czatu"
     not_connected: "brak połączenia"
     posted_without_banner: "Opublikowano, ale Teams nie przyjął banera."

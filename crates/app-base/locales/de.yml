@@ -539,6 +539,7 @@ quit:
   always_ask: Vor dem Beenden immer fragen
   hang_up_and_quit: Auflegen und beenden
 tray:
+  back_to_meeting: Zurück zur Besprechung
   open: Öffnen
   quit: Beenden
   do_not_disturb: Nicht stören
@@ -691,6 +692,7 @@ calls:
     moving_main: "Sie werden zur Hauptbesprechung zurückgeleitet"
     moving_room: "Sie werden zu %{room} verschoben"
     service_unreachable: "Der Teams-Anrufdienst ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+    sign_in_needed: "Microsoft verlangt eine erneute Anmeldung, bevor Sie Anrufe und Besprechungen nutzen können."
     captions_no_chat: "Dieser Anruf hat keinen Chat für die Untertitel und die Aufzeichnung"
     mic_default_fallback: "Das gewählte Mikrofon konnte beim Teilen des Tons nicht erfasst werden, das Standardmikrofon wird verwendet"
     mic_unavailable_sharing: "Das Mikrofon konnte beim Teilen des Tons nicht erfasst werden, die anderen können Sie nicht hören"
@@ -1685,6 +1687,8 @@ conversation:
     load_post_failed: "Beitrag konnte nicht geladen werden: %{error}"
     load_replies_failed: "Nicht alle Antworten konnten geladen werden: %{error}"
     message_not_found: "Nachricht nicht gefunden"
+    link_unreadable: "Dieser Link öffnet keine Teams-Nachricht"
+    link_other_org: "Diese Nachricht ist in %{name}. Wechseln Sie zu %{name} und öffnen Sie den Link erneut"
     no_access: "Kein Zugriff auf diesen Chat"
     not_connected: "nicht verbunden"
     posted_without_banner: "Veröffentlicht, aber Teams hat das Banner nicht übernommen."

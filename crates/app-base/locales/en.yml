@@ -539,6 +539,7 @@ quit:
   always_ask: Always ask before quitting
   hang_up_and_quit: Hang up and quit
 tray:
+  back_to_meeting: Back to meeting
   open: Open
   quit: Quit
   do_not_disturb: Do not disturb
@@ -691,6 +692,7 @@ calls:
     moving_main: "Moving you back to the main meeting"
     moving_room: "Moving you to %{room}"
     service_unreachable: "Could not reach the Teams calling service. Check your connection and try again."
+    sign_in_needed: "Microsoft asks you to sign in again before you can use calls and meetings."
     captions_no_chat: "This call has no chat for the captions and the recording"
     mic_default_fallback: "The picked microphone could not be captured while sharing sound, using the default one"
     mic_unavailable_sharing: "The microphone could not be captured while sharing sound, others cannot hear you"
@@ -1685,6 +1687,8 @@ conversation:
     load_post_failed: "Could not load the post: %{error}"
     load_replies_failed: "Could not load all replies: %{error}"
     message_not_found: "Could not find the message"
+    link_unreadable: "This link does not open a Teams message"
+    link_other_org: "That message is in %{name}. Switch to %{name} and open the link again"
     no_access: "No access to this chat"
     not_connected: "not connected"
     posted_without_banner: "Posted, but Teams did not take the banner."

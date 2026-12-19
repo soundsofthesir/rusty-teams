@@ -3,6 +3,8 @@ use gpui_kit::*;
 
 use crate::i18n::tr;
 
+use crate::keyboard_layout::{self, LayoutBinding};
+
 use super::actions::{
     COMPOSER_KEY_CONTEXT as COMPOSER_CONTEXT, EditLastMessage, EditLink, InsertTableLine, NewChat,
     OpenSwitcher, PastePlainText, RemoveTableLine, ReplyToHovered, ScheduleSend, SetHeading1,
@@ -129,7 +131,7 @@ pub struct Shortcut {
     pub keys: &'static str,
     pub mac_keys: Option<&'static str>,
     pub scope: Scope,
-    bind: fn(&str, Option<&str>) -> KeyBinding,
+    action: fn() -> Box<dyn Action>,
 }
 
 macro_rules! shortcut {
@@ -140,7 +142,7 @@ macro_rules! shortcut {
             keys: $keys,
             mac_keys: $mac_keys,
             scope: Scope::$scope,
-            bind: |keys, context| KeyBinding::new(keys, $action, context),
+            action: || Box::new($action),
         }
     };
 }
@@ -242,8 +244,9 @@ impl Shortcut {
         display_keys(self.keys_for_platform())
     }
 
-    fn bindings(&self) -> Vec<KeyBinding> {
-        let contexts: &[Option<&str>] = match self.scope {
+    /// Every key and context this shortcut is bound to, in binding order.
+    fn sources(&self) -> Vec<LayoutBinding> {
+        let contexts: &[Option<&'static str>] = match self.scope {
             Scope::Global => &[None],
             Scope::OutsideComposer => &[Some(OUTSIDE_COMPOSER_CONTEXT)],
             Scope::GlobalOverTextFields => &[None, Some(TEXT_FIELD_CONTEXT)],
@@ -259,7 +262,13 @@ impl Shortcut {
         );
         keys.extend(self.mac_keys.filter(|_| cfg!(target_os = "macos")));
         keys.iter()
-            .flat_map(|keys| contexts.iter().map(|context| (self.bind)(keys, *context)))
+            .flat_map(|keys| {
+                contexts.iter().map(|context| LayoutBinding {
+                    keys,
+                    context: *context,
+                    action: self.action,
+                })
+            })
             .collect()
     }
 }
@@ -330,12 +339,12 @@ fn format_keys(keys: &str, localized: bool) -> String {
 }
 
 pub fn bind_scopes(cx: &mut App, scopes: &[Scope]) {
-    cx.bind_keys(
-        SHORTCUTS
-            .iter()
-            .filter(|shortcut| scopes.contains(&shortcut.scope))
-            .flat_map(Shortcut::bindings),
-    );
+    let sources = SHORTCUTS
+        .iter()
+        .filter(|shortcut| scopes.contains(&shortcut.scope))
+        .flat_map(Shortcut::sources)
+        .collect();
+    keyboard_layout::bind(cx, sources);
 }
 
 /// Only these keys, not every key bound to the same caret movements (Cmd+Left on
@@ -386,7 +395,7 @@ mod tests {
     }
 
     fn action_name(shortcut: &Shortcut) -> String {
-        shortcut.bindings()[0].action().name().to_owned()
+        (shortcut.action)().name().to_owned()
     }
 
     #[test]

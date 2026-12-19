@@ -487,6 +487,7 @@ quit:
   always_ask: Çıkmadan önce her zaman sor
   hang_up_and_quit: Aramayı bitir ve çık
 tray:
+  back_to_meeting: Toplantıya geri dön
   open: Aç
   quit: Çık
   do_not_disturb: Rahatsız etmeyin
@@ -639,6 +640,7 @@ calls:
     moving_main: Ana toplantıya geri taşınıyorsunuz
     moving_room: "Şu odaya taşınıyorsunuz: %{room}"
     service_unreachable: Teams arama hizmetine ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin.
+    sign_in_needed: "Aramaları ve toplantıları kullanabilmeniz için Microsoft yeniden oturum açmanızı istiyor."
     captions_no_chat: Bu aramada altyazılar ve kayıt için sohbet yok
     mic_default_fallback: Seçilen mikrofon ses paylaşılırken yakalanamadı, varsayılan mikrofon kullanılıyor
     mic_unavailable_sharing: Ses paylaşılırken mikrofon yakalanamadı, diğerleri sizi duyamıyor
@@ -1633,6 +1635,8 @@ conversation:
     load_post_failed: "Gönderi yüklenemedi: %{error}"
     load_replies_failed: "Tüm yanıtlar yüklenemedi: %{error}"
     message_not_found: İleti bulunamadı
+    link_unreadable: Bu bağlantı bir Teams iletisi açmaz
+    link_other_org: "Bu ileti %{name} içinde. %{name} kuruluşuna geçin ve bağlantıyı yeniden açın"
     no_access: Bu sohbete erişim yok
     not_connected: bağlı değil
     posted_without_banner: "Gönderi yayımlandı ancak Teams başlık resmini kabul etmedi."

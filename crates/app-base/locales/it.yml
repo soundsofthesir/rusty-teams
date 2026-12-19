@@ -488,6 +488,7 @@ quit:
   always_ask: Chiedi sempre prima di uscire
   hang_up_and_quit: Termina la chiamata ed esci
 tray:
+  back_to_meeting: Torna alla riunione
   open: Apri
   quit: Esci
   do_not_disturb: Non disturbare
@@ -640,6 +641,7 @@ calls:
     moving_main: Ritorno alla riunione principale in corso
     moving_room: "Spostamento in %{room} in corso"
     service_unreachable: Impossibile raggiungere il servizio di chiamata di Teams. Controlla la connessione e riprova.
+    sign_in_needed: "Microsoft chiede di accedere di nuovo per usare chiamate e riunioni."
     captions_no_chat: Questa chiamata non ha una chat per i sottotitoli e la registrazione
     mic_default_fallback: "Impossibile acquisire il microfono scelto durante la condivisione dell'audio; verrà usato quello predefinito"
     mic_unavailable_sharing: "Impossibile acquisire il microfono durante la condivisione dell'audio, gli altri non possono sentirti"
@@ -1633,6 +1635,8 @@ conversation:
     load_post_failed: "Impossibile caricare il post: %{error}"
     load_replies_failed: "Impossibile caricare tutte le risposte: %{error}"
     message_not_found: Impossibile trovare il messaggio
+    link_unreadable: Questo link non apre un messaggio di Teams
+    link_other_org: "Il messaggio è in %{name}. Passa a %{name} e apri di nuovo il link"
     no_access: Nessun accesso a questa chat
     not_connected: connessione assente
     posted_without_banner: "Pubblicato, ma Teams non ha accettato il banner."

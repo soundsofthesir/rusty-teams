@@ -487,6 +487,7 @@ quit:
   always_ask: "종료하기 전에 항상 확인"
   hang_up_and_quit: "전화 끊고 종료"
 tray:
+  back_to_meeting: 모임으로 돌아가기
   open: "열기"
   quit: "끝내기"
   do_not_disturb: "방해 금지"
@@ -639,6 +640,7 @@ calls:
     moving_main: "주 모임으로 돌아가는 중"
     moving_room: "%{room}(으)로 이동 중"
     service_unreachable: "Teams 통화 서비스에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요."
+    sign_in_needed: "통화와 모임을 사용하려면 Microsoft에 다시 로그인해야 합니다."
     captions_no_chat: "이 통화에는 캡션과 녹음/녹화에 사용할 채팅이 없습니다"
     mic_default_fallback: "소리를 공유하는 동안 선택한 마이크를 캡처할 수 없어 기본 마이크를 사용합니다"
     mic_unavailable_sharing: "소리를 공유하는 동안 마이크를 캡처할 수 없어 다른 사람에게 내 목소리가 들리지 않습니다"
@@ -1632,6 +1634,8 @@ conversation:
     load_post_failed: "게시물을 로드할 수 없습니다: %{error}"
     load_replies_failed: "모든 회신을 로드할 수 없습니다: %{error}"
     message_not_found: "메시지를 찾을 수 없습니다"
+    link_unreadable: "이 링크는 Teams 메시지를 열지 않습니다"
+    link_other_org: "해당 메시지는 %{name}에 있습니다. %{name}(으)로 전환한 다음 링크를 다시 여세요"
     no_access: "이 채팅에 대한 액세스 권한이 없습니다"
     not_connected: "연결되지 않음"
     posted_without_banner: "게시되었지만 Teams에서 배너가 적용되지 않았습니다."
