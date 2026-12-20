@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -164,7 +165,14 @@ pub enum TitleSearch {
     /// Opens the switcher for chats, people and channels.
     Switcher(Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>),
     /// The Outlook tab's box, typed into in place as in Outlook on the web.
-    Mail(Entity<InputState>),
+    Mail(MailSearchBox),
+}
+
+/// `shown` says whether the last frame had room for the box.
+#[derive(Clone)]
+pub struct MailSearchBox {
+    pub input: Entity<InputState>,
+    pub shown: Rc<Cell<bool>>,
 }
 
 impl TitleSearch {
@@ -258,9 +266,9 @@ fn search_box(span: SearchSpan, search: TitleSearch) -> impl IntoElement {
             )
             .children(shortcut)
             .on_click(move |event, window, cx| on_click(event, window, cx)),
-        TitleSearch::Mail(input) => field.cursor_text().child(
+        TitleSearch::Mail(mail) => field.cursor_text().child(
             div().flex_1().min_w_0().child(
-                Input::new(&input)
+                Input::new(&mail.input)
                     .appearance(false)
                     .bordered(false)
                     .cleanable(true)
@@ -350,6 +358,9 @@ impl RenderOnce for TitleBarRow {
             .bg(theme::background())
             .child(row);
         let search = self.search;
+        if let TitleSearch::Mail(mail) = &search {
+            mail.shown.set(span.is_some());
+        }
         div()
             .debug_selector(|| "shell/title-bar".into())
             .relative()

@@ -1712,7 +1712,7 @@ impl Render for AppShell {
             .into_iter()
             .flatten(),
             if outlook_open {
-                TitleSearch::Mail(self.outlook.read(cx).search_input())
+                TitleSearch::Mail(self.outlook.read(cx).search_box())
             } else {
                 TitleSearch::switcher(
                     cx.listener(|this, _, window, cx| this.toggle_switcher("", window, cx)),
@@ -1740,9 +1740,10 @@ impl Render for AppShell {
         ));
         self.team_keys(shell, cx)
             .on_action(cx.listener(|this, _: &OpenSwitcher, window, cx| {
-                if this.sidebar.read(cx).tab() == SidebarTab::Outlook {
-                    let search = this.outlook.read(cx).search_input();
-                    search.read(cx).focus_handle(cx).focus(window, cx);
+                let search = this.outlook.read(cx).search_box();
+                // A window too narrow for the box keeps the switcher.
+                if this.sidebar.read(cx).tab() == SidebarTab::Outlook && search.shown.get() {
+                    search.input.read(cx).focus_handle(cx).focus(window, cx);
                 } else {
                     this.toggle_switcher("", window, cx);
                 }

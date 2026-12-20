@@ -94,10 +94,15 @@ pub fn mail_messages(folder_id: &str, top: usize) -> String {
 }
 
 /// Mail in every folder that matches `query`, as Outlook's search box finds it. Graph orders the
-/// answer itself: `$search` takes no `$orderby`.
+/// answer itself: `$search` takes no `$orderby`. The query goes in one pair of quotes, so quotes
+/// and backslashes in it become spaces.
 pub fn mail_search(query: &str, top: usize) -> String {
     let top = top.clamp(1, 100);
-    let quoted = format!("\"{}\"", query.replace('\\', "\\\\").replace('"', "\\\""));
+    let words: Vec<&str> = query
+        .split(['"', '\\'])
+        .flat_map(str::split_whitespace)
+        .collect();
+    let quoted = format!("\"{}\"", words.join(" "));
     format!(
         "{GRAPH}/v1.0/me/messages?$search={}&$top={top}&$select={MAIL_LIST_FIELDS}",
         segment(&quoted)
@@ -505,9 +510,9 @@ mod tests {
         let messages = mail_messages("AAMk+/==", 500);
         assert!(messages.contains("/mailFolders/AAMk%2B%2F%3D%3D/messages?$top=100"));
         assert!(messages.contains("bodyPreview"));
-        let search = mail_search("budget \"Q3\"", 500);
+        let search = mail_search("budget \"Q3\" a\\b", 500);
         assert!(search.starts_with(
-            "https://graph.microsoft.com/v1.0/me/messages?$search=%22budget%20%5C%22Q3%5C%22%22&$top=100&"
+            "https://graph.microsoft.com/v1.0/me/messages?$search=%22budget%20Q3%20a%20b%22&$top=100&"
         ));
         assert!(search.contains("parentFolderId"));
         let detail = mail_message("AAMk+/==");

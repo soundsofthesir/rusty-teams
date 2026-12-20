@@ -52,7 +52,7 @@ impl OutlookMailState {
 
     /// The folder to look at, unless a load or a change is under way that shows its own result.
     /// Search results stay as they were found.
-    fn folder_to_check(&self) -> Option<String> {
+    pub(super) fn folder_to_check(&self) -> Option<String> {
         let occupied = self.search.is_some()
             || self.arrivals.checking
             || self.folders_loading
@@ -125,6 +125,13 @@ impl AppState {
         let outlook = &self.outlook;
         if outlook.visible && outlook.folders.is_empty() && outlook.folders_error.is_some() {
             self.load_outlook_folders(cx);
+            return;
+        }
+        if self.outlook.search.is_some() {
+            // Results stay as they were found, but the folder counts keep up.
+            if self.outlook.visible && !self.outlook.writes.busy() {
+                self.refresh_outlook_counts(cx);
+            }
             return;
         }
         let Some(folder_id) = self.outlook.folder_to_check() else {

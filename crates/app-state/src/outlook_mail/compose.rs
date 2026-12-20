@@ -640,7 +640,8 @@ impl AppState {
         }
         let folders = &self.outlook.default_folders;
         let touched = [&folders.drafts, &folders.sent, &folders.deleted];
-        if self.outlook.selected_folder_id.is_some()
+        if self.outlook.search.is_none()
+            && self.outlook.selected_folder_id.is_some()
             && touched.contains(&&self.outlook.selected_folder_id)
         {
             self.load_outlook_messages(cx);

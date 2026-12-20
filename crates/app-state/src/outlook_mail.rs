@@ -251,6 +251,7 @@ impl OutlookMailState {
             .map(|message| message.id.clone());
         let taken = TakenMail {
             message,
+            list: self.list_source(),
             from,
             to: to.to_owned(),
             next,
@@ -267,9 +268,7 @@ impl OutlookMailState {
             .messages
             .iter()
             .any(|message| message.id == taken.message.id);
-        let shows_from = self.search.is_some()
-            || self.selected_folder_id.as_deref() == Some(taken.from.as_str());
-        if !listed && shows_from {
+        if !listed && taken.list.is_some() && taken.list == self.list_source() {
             insert_by_date(&mut self.messages, taken.message);
         }
     }
@@ -349,6 +348,8 @@ fn set_field(message: &mut MailMessage, field: Field, value: bool) -> bool {
 #[derive(Debug, Clone)]
 struct TakenMail {
     message: MailMessage,
+    /// The list it was taken from: it goes back only into that one.
+    list: Option<ListSource>,
     from: String,
     to: String,
     /// The mail to open instead.
@@ -819,7 +820,7 @@ mod tests {
             .collect()
     }
 
-    fn counts(outlook: &OutlookMailState, folder_id: &str) -> (u32, u32) {
+    pub(super) fn counts(outlook: &OutlookMailState, folder_id: &str) -> (u32, u32) {
         let folder = outlook.folder(folder_id).unwrap();
         (folder.unread_item_count, folder.total_item_count)
     }

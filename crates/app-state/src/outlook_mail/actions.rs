@@ -148,7 +148,9 @@ impl AppState {
                     async move { graph_of(&engine).move_mail(&id, &destination).await },
                     move |state, moved, cx| match moved {
                         Some(new_id) => {
-                            if state.outlook.selected_folder_id.as_ref() == Some(&folder_id) {
+                            if state.outlook.search.is_none()
+                                && state.outlook.selected_folder_id.as_ref() == Some(&folder_id)
+                            {
                                 state.load_outlook_messages(cx);
                             }
                             state.confirm_outlook_move(new_id, taken.from, &folder_id, cx);

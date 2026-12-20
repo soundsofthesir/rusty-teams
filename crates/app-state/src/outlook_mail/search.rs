@@ -35,7 +35,11 @@ impl AppState {
     /// An empty query goes back to the open folder.
     pub fn search_outlook_mail(&mut self, query: &str, cx: &mut Context<Self>) {
         let query = query.trim();
-        if query.is_empty() {
+        // Graph gets the words only, without quotes or backslashes.
+        if !query
+            .chars()
+            .any(|c| !matches!(c, '"' | '\\') && !c.is_whitespace())
+        {
             self.clear_outlook_search(cx);
             return;
         }
@@ -64,8 +68,9 @@ impl AppState {
 mod tests {
     use gpui_kit::TestAppContext;
 
-    use super::super::tests::{ids, mail, mailbox};
+    use super::newest_first;
     use crate::app_state::AppState;
+    use crate::outlook_mail::tests::{counts, ids, mail, mailbox};
 
     #[test]
     fn a_result_counts_in_its_own_folder() {
@@ -93,6 +98,39 @@ mod tests {
         assert!(outlook.can_delete(&found));
         found.parent_folder_id = Some("deleted".to_owned());
         assert!(!outlook.can_delete(&found));
+    }
+
+    #[test]
+    fn a_failed_move_goes_back_only_into_the_list_it_left() {
+        let mut outlook = mailbox();
+        outlook.search = Some("budget".to_owned());
+        let mut found = mail("found", 1, false);
+        found.parent_folder_id = Some("inbox".to_owned());
+        outlook.messages = vec![found];
+        let taken = outlook.take_message("found", "deleted").expect("taken");
+        assert_eq!(counts(&outlook, "inbox"), (1, 2));
+        outlook.search = Some("other".to_owned());
+        outlook.put_back(taken);
+        assert!(ids(&outlook).is_empty());
+        assert_eq!(counts(&outlook, "inbox"), (2, 3));
+
+        let mut found = mail("found", 1, false);
+        found.parent_folder_id = Some("inbox".to_owned());
+        outlook.messages = vec![found];
+        let taken = outlook.take_message("found", "deleted").expect("taken");
+        outlook.put_back(taken);
+        assert_eq!(ids(&outlook), ["found"]);
+    }
+
+    #[test]
+    fn results_are_newest_first_and_new_mail_checks_leave_them() {
+        let ordered = newest_first(vec![mail("old", 1, true), mail("new", 9, true)]);
+        assert_eq!(ordered[0].id, "new");
+        let mut outlook = mailbox();
+        outlook.visible = true;
+        assert_eq!(outlook.folder_to_check().as_deref(), Some("inbox"));
+        outlook.search = Some("budget".to_owned());
+        assert_eq!(outlook.folder_to_check(), None);
     }
 
     #[gpui_kit::test]

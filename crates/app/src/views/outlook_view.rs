@@ -13,7 +13,9 @@ mod reader_files;
 mod recipients;
 mod skin;
 
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
@@ -28,6 +30,7 @@ use self::messages::RowTop;
 pub use self::reader_files::OUTLOOK_RECEIVED_TAG;
 use self::skin::{avatar_colors, skin};
 use super::avatar::person_avatar;
+use super::title_bar::MailSearchBox;
 use crate::app_state::{AppEvent, AppState};
 use crate::data::AvatarState;
 use crate::format;
@@ -62,7 +65,7 @@ pub struct OutlookView {
     mailbox_collapsed: bool,
     compose: Option<Entity<ComposePane>>,
     /// The title bar's search box while this tab is open.
-    search: Entity<InputState>,
+    search: MailSearchBox,
     /// The search the list showed when the box was last in step with it.
     shown_search: Option<String>,
     _observation: Subscription,
@@ -94,9 +97,12 @@ impl OutlookView {
                     cx.notify();
                 }
             });
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(tr("outlook.search_hint")));
-        let search_events = cx.subscribe_in(&search, window, Self::on_search_event);
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("outlook.search_hint")));
+        let search_events = cx.subscribe_in(&input, window, Self::on_search_event);
+        let search = MailSearchBox {
+            input,
+            shown: Rc::new(Cell::new(false)),
+        };
         OutlookView {
             state,
             folders_scroll: ScrollHandle::new(),
@@ -115,7 +121,7 @@ impl OutlookView {
         }
     }
 
-    pub fn search_input(&self) -> Entity<InputState> {
+    pub fn search_box(&self) -> MailSearchBox {
         self.search.clone()
     }
 
@@ -144,6 +150,7 @@ impl OutlookView {
         let search = self.state.read(cx).outlook.search.clone();
         if search.is_none() && self.shown_search.is_some() {
             self.search
+                .input
                 .update(cx, |input, cx| input.set_value("", window, cx));
         }
         self.shown_search = search;
