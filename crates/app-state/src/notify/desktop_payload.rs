@@ -117,13 +117,13 @@ pub fn message_payload(
         Urgency::Normal
     };
     let mut actions = Vec::new();
-    if !model.watched() {
+    if !model.watched() && !model.mail {
         actions.push(DesktopAction {
             id: action::MARK_READ,
             label: labels.mark_read.clone(),
         });
     }
-    if model.agent.is_none() && !model.status_change && !model.watched() {
+    if model.agent.is_none() && !model.status_change && !model.mail && !model.watched() {
         actions.push(DesktopAction {
             id: action::REPLY,
             label: labels.reply.clone(),
@@ -137,7 +137,9 @@ pub fn message_payload(
         actions,
         timeout_ms,
         urgency,
-        category: if model.agent.is_some() {
+        category: if model.mail {
+            "email.arrived"
+        } else if model.agent.is_some() {
             "im"
         } else {
             "im.received"
@@ -150,6 +152,8 @@ fn message_replace_key(model: &ToastModel) -> String {
         format!("agent:{}", model.id)
     } else if model.status_change {
         format!("status:{}", model.id)
+    } else if model.mail {
+        "mail".to_owned()
     } else {
         format!("conversation:{}", model.conversation_id)
     }
@@ -291,6 +295,7 @@ mod tests {
             fade: Fade::shown(Instant::now()),
             agent: None,
             status_change: false,
+            mail: false,
             urgent,
             org: None,
             source: None,
@@ -349,6 +354,22 @@ mod tests {
         later.id = 9;
         later.dismissed = true;
         assert_eq!(published_ids(&[chat, status, later]), [7, 8]);
+    }
+
+    #[test]
+    fn new_mail_has_one_notification_without_chat_actions() {
+        let mut mail = toast(false, false, Preview::Text("Budget".into()));
+        mail.mail = true;
+        mail.conversation_id = String::new();
+        mail.sender_id = None;
+        let payload = message_payload(&mail, true, &message_labels());
+        assert!(payload.actions.is_empty());
+        assert_eq!(payload.category, "email.arrived");
+        assert_eq!(payload.body, "Budget");
+        let mut chat = toast(false, false, Preview::Text("Hi".into()));
+        chat.id = 8;
+        chat.conversation_id = String::new();
+        assert_eq!(published_ids(&[mail, chat]), [7, 8]);
     }
 
     #[test]

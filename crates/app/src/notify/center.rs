@@ -57,6 +57,7 @@ use crate::call::DemoScene;
 use crate::data::{self, Directory, PresenceKind};
 use crate::i18n::{tr, tr_with};
 use crate::org_watch::OrgMessage;
+use crate::outlook_mail::NewMail;
 use crate::own_status;
 use crate::runtime;
 use crate::settings_section::SettingsSection;
@@ -76,6 +77,8 @@ const DEMO_RING_KIND_ENV: &str = "TEAMS_DEMO_RING_KIND";
 const DEMO_CALL_ENV: &str = "TEAMS_DEMO_CALL";
 const DEMO_SCENE_DELAY: Duration = Duration::from_millis(1500);
 const AGENT_BODY_LINES: usize = 2;
+/// New mail plays the sound at most this often, as one chat does.
+const MAIL_THROTTLE_KEY: &str = "outlook-mail";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum CallToast {
@@ -590,6 +593,8 @@ impl NotificationCenter {
             AppEvent::Ring if *source == self.home => self.on_rings_changed(cx),
             AppEvent::MeetingReminder if *source == self.home => self.on_meeting_reminder(cx),
             AppEvent::MeetingChime if *source == self.home => self.on_meeting_chime(cx),
+            // The mailbox is the home org's, also while the window shows a guest org.
+            AppEvent::NewMail(mails) if *source == self.home => self.present_new_mail(mails, cx),
             AppEvent::CallTone(tone) if *source == self.calls => self.on_call_tone(*tone, cx),
             AppEvent::Call if *source == self.calls => self.sync_call_sounds(cx),
             _ if *source != self.app => {}
@@ -832,6 +837,56 @@ impl NotificationCenter {
         self.app
             .update(cx, |state, cx| state.request_avatars(vec![user_id], cx));
         self.sync_windows(cx);
+    }
+
+    /// Quiet while the Outlook tab is in front: the mail shows there.
+    fn present_new_mail(&mut self, mails: &[NewMail], cx: &mut Context<Self>) {
+        let decision = self.own_feature_decision(cx);
+        let in_front = self.app == self.home
+            && self.home.read(cx).outlook.visible
+            && self.main_window_active(cx);
+        if !decision.toast || in_front {
+            return;
+        }
+        let now = Instant::now();
+        // Oldest first, so that the toast ends on the newest mail.
+        let Some(outcome) = mails
+            .iter()
+            .rev()
+            .map(|mail| self.stack.push_mail(mail, now))
+            .last()
+        else {
+            return;
+        };
+        if let Some(model) = self.stack.get_mut(outcome.id) {
+            model.time = crate::format::clock_label(&chrono::Local::now());
+        }
+        if decision.sound && self.throttle.allow(MAIL_THROTTLE_KEY, now) {
+            self.play_notification_sound(cx);
+        }
+        self.sync_windows(cx);
+    }
+
+    /// The home org's window opens the mail while it may still be hidden, then shows.
+    fn open_mail(&mut self, message_id: &str, cx: &mut Context<Self>) {
+        self.raise_main_window(cx);
+        self.home
+            .update(cx, |state, cx| state.show_new_outlook_mail(message_id, cx));
+        if self.app == self.home {
+            return;
+        }
+        let home_org = self
+            .home
+            .read(cx)
+            .orgs
+            .list
+            .iter()
+            .find(|org| !org.guest)
+            .cloned();
+        if let Some(org) = home_org {
+            self.app
+                .update(cx, |state, cx| state.switch_org(&org, None, cx));
+        }
     }
 
     pub fn present_agent_run(&mut self, run: &AgentRun, cx: &mut Context<Self>) {
@@ -1888,7 +1943,7 @@ impl NotificationCenter {
             self.withdraw_desktop(withdraw);
         }
         for toast in desktop_payload::one_per_replace_key(&message_toasts) {
-            if !toast.conversation_id.is_empty() {
+            if !toast.conversation_id.is_empty() || toast.mail {
                 self.desktop_targets.remember(
                     toast.id,
                     super::desktop_targets::DesktopTarget {
@@ -1897,6 +1952,7 @@ impl NotificationCenter {
                         org: toast.org.clone(),
                         source: toast.source.clone(),
                         is_channel: matches!(toast.kind, ChatKind::Channel { .. }),
+                        mail: toast.mail,
                         proposal_id: toast
                             .agent
                             .as_ref()
@@ -2393,6 +2449,16 @@ impl NotificationCenter {
         if self.is_dismissed(id) {
             return;
         }
+        if let Some(message_id) = self
+            .stack
+            .get(id)
+            .filter(|toast| toast.mail)
+            .map(|toast| toast.message_id.clone())
+        {
+            self.drop_toast(id, cx);
+            self.open_mail(&message_id, cx);
+            return;
+        }
         if let Some((org, conversation_id)) = self
             .stack
             .get(id)
@@ -2471,6 +2537,10 @@ impl NotificationCenter {
     ) {
         if let Some(proposal_id) = &target.proposal_id {
             agent_api::mark_proposal_seen(proposal_id, cx);
+        }
+        if target.mail {
+            self.open_mail(&target.message_id, cx);
+            return;
         }
         if let Some(org) = target.org {
             self.app.update(cx, |state, cx| {

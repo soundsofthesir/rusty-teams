@@ -94,6 +94,7 @@ Expect dropped audio or video, failed joins and crashes. For an important call, 
 - Attach files by picker, drop or paste, up to 150 MB each
 - Received attachments are listed on the mail and saved into Downloads with a click
 - New mail shows up by itself while the tab is open
+- New mail in the Inbox brings a notification, also while another tab is open
 - Plain text only: formatting and your signature need `Open in Outlook`
 
 </details>

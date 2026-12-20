@@ -197,6 +197,8 @@ pub struct ToastModel {
     pub fade: Fade,
     pub agent: Option<AgentToast>,
     pub status_change: bool,
+    /// New mail in the Outlook Inbox: `message_id` is the newest mail's Graph id.
+    pub mail: bool,
     pub urgent: bool,
     /// Set for a message of an org the window does not show; clicking switches to that org.
     pub org: Option<app_base::orgs::Org>,
@@ -225,6 +227,7 @@ impl ToastModel {
     pub fn takes_new_messages(&self) -> bool {
         self.agent.is_none()
             && !self.status_change
+            && !self.mail
             && !self.watched()
             && !self.dismissed
             && !self.is_leaving()
@@ -311,6 +314,7 @@ impl ToastStack {
             fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
             agent: None,
             status_change: false,
+            mail: false,
             urgent: incoming.is_urgent(),
             org: None,
             source: None,
@@ -352,6 +356,7 @@ impl ToastStack {
             fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
             agent: Some(agent),
             status_change: false,
+            mail: false,
             urgent: false,
             org: None,
             source: None,
@@ -390,6 +395,7 @@ impl ToastStack {
             fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
             agent: None,
             status_change: true,
+            mail: false,
             urgent: false,
             org: None,
             source: None,
@@ -430,11 +436,65 @@ impl ToastStack {
             fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
             agent: None,
             status_change: false,
+            mail: false,
             urgent: false,
             org: Some(message.org.clone()),
             source: None,
         });
         self.next_id
+    }
+
+    /// New mail joins the mail toast on screen, as new messages of one chat do.
+    pub fn push_mail(&mut self, mail: &crate::outlook_mail::NewMail, now: Instant) -> PushOutcome {
+        if let Some(existing) = self
+            .toasts
+            .iter_mut()
+            .find(|toast| toast.mail && !toast.dismissed && !toast.is_leaving())
+        {
+            existing.count += 1;
+            existing.message_id = mail.message_id.clone();
+            existing.sender_name = mail.sender.clone();
+            existing.preview = Preview::Text(mail.subject.clone());
+            existing.timer.restart(now, false);
+            return PushOutcome {
+                id: existing.id,
+                bundled: true,
+                became_mention: false,
+            };
+        }
+        self.next_id += 1;
+        let queued = self.toasts.len() >= MAX_VISIBLE;
+        self.add(ToastModel {
+            id: self.next_id,
+            conversation_id: String::new(),
+            message_id: mail.message_id.clone(),
+            kind: ChatKind::Direct,
+            chat_title: String::new(),
+            sender_id: None,
+            sender_name: mail.sender.clone(),
+            preview: Preview::Text(mail.subject.clone()),
+            mentions_me: false,
+            count: 1,
+            timer: ToastTimer::new(now, false),
+            reply: ReplyState::Closed,
+            reply_text: String::new(),
+            hovered: false,
+            time: String::new(),
+            queued,
+            dismissed: false,
+            fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
+            agent: None,
+            status_change: false,
+            mail: true,
+            urgent: false,
+            org: None,
+            source: None,
+        });
+        PushOutcome {
+            id: self.next_id,
+            bundled: false,
+            became_mention: false,
+        }
     }
 
     pub fn get(&self, id: u64) -> Option<&ToastModel> {
@@ -451,8 +511,9 @@ impl ToastStack {
     }
 
     pub fn remove_conversation(&mut self, conversation_id: &str) -> Vec<u64> {
-        let matches =
-            |toast: &ToastModel| toast.agent.is_none() && toast.conversation_id == conversation_id;
+        let matches = |toast: &ToastModel| {
+            toast.agent.is_none() && !toast.mail && toast.conversation_id == conversation_id
+        };
         let ids: Vec<u64> = self
             .toasts
             .iter()
@@ -574,6 +635,51 @@ mod tests {
             created_at: chrono::Utc::now(),
             importance: Default::default(),
         }
+    }
+
+    fn new_mail(id: &str, sender: &str) -> crate::outlook_mail::NewMail {
+        crate::outlook_mail::NewMail {
+            message_id: id.into(),
+            sender: sender.into(),
+            subject: format!("About {id}"),
+        }
+    }
+
+    #[test]
+    fn new_mail_joins_the_mail_toast_and_never_a_chat_toast() {
+        let mut stack = ToastStack::default();
+        let now = Instant::now();
+        let chat = stack.push(&incoming("", false), now).id;
+        let first = stack.push_mail(&new_mail("m1", "Ana"), now);
+        let second = stack.push_mail(&new_mail("m2", "Ben"), now);
+        assert!(!first.bundled && second.bundled);
+        assert_eq!(first.id, second.id);
+        assert_ne!(first.id, chat);
+        let toast = stack.get(first.id).unwrap();
+        assert!(toast.mail && toast.count == 2);
+        assert_eq!(toast.message_id, "m2");
+        assert_eq!(toast.sender_name, "Ben");
+        assert_eq!(toast.preview, Preview::Text("About m2".into()));
+        assert_eq!(stack.get(chat).unwrap().count, 1);
+        assert_eq!(stack.push(&incoming("", false), now).id, chat);
+        assert_eq!(stack.get(first.id).unwrap().count, 2);
+        assert!(
+            stack
+                .remove_conversation("")
+                .iter()
+                .all(|id| *id != first.id)
+        );
+    }
+
+    #[test]
+    fn mail_after_a_dismissed_mail_toast_gets_a_new_one() {
+        let mut stack = ToastStack::default();
+        let now = Instant::now();
+        let first = stack.push_mail(&new_mail("m1", "Ana"), now).id;
+        stack.dismiss(first, now, Duration::from_millis(1));
+        let next = stack.push_mail(&new_mail("m2", "Ben"), now);
+        assert!(!next.bundled);
+        assert_ne!(next.id, first);
     }
 
     #[test]
