@@ -439,6 +439,7 @@ rail:
   chat_short: 聊天
   teams: 團隊
   calendar: 行事曆
+  outlook: Outlook
   calendar_short: 行事曆
   calls: 通話
   agents: 代理程式
@@ -448,6 +449,57 @@ rail:
   shortcut_calendar: 開啟行事曆
   shortcut_calls: 顯示通話
   shortcut_agents: 開啟代理程式
+outlook:
+  refresh: "重新整理"
+  loading: "正在載入…"
+  no_subject: "(無主旨)"
+  unknown_sender: "不明的寄件者"
+  unnamed_folder: "未命名的資料夾"
+  empty_folders: "找不到郵件資料夾。"
+  empty_messages: "此資料夾中沒有郵件。"
+  select_message: "選取要閱讀的項目"
+  nothing_selected: "未選取任何項目"
+  new_email: "新增郵件"
+  favourites: "我的最愛"
+  this_month: "本月"
+  last_week: "上週"
+  last_month: "上個月"
+  older: "較舊"
+  has_attachments: "有附件"
+  attach: "附加檔案"
+  open_in_outlook: "在 Outlook 中開啟"
+  move: "移動"
+  delete: "刪除"
+  archive: "封存"
+  move_to: "移至"
+  reply: "回覆"
+  reply_all: "全部回覆"
+  forward: "轉寄"
+  read_unread: "已讀 / 未讀"
+  mark_read: "標示為已讀"
+  mark_unread: "標示為未讀"
+  flag: "標幟"
+  clear_flag: "清除標幟"
+  moved: "已移至 %{folder}"
+  sent: "已傳送"
+  discard: "捨棄"
+  subject: "新增主旨"
+  not_sent: "未傳送：%{reason}"
+  not_saved: "草稿未儲存：%{reason}"
+  send_unclear: "無法確認是否已傳送。請檢查「寄件備份」。"
+  sent_before: "已傳送，但不含您最後的變更。"
+  not_attached: "%{name} 未附加：%{reason}"
+  other_files: "附件已變更。請檢查後再傳送一次。"
+  not_an_address: "不是電子郵件地址：%{text}"
+  read_only: "唯讀模式：郵件未變更"
+  to: "收件者"
+  cc: "副本"
+  bcc: "密件副本"
+  error_folders: "無法載入 Outlook 郵件。請檢查連線後再試一次。"
+  error_messages: "無法載入郵件。請再試一次。"
+  error_message: "無法載入此郵件。請再試一次。"
+  files_error: "無法載入附件。"
+  offline: "尚未連線"
 app_menu:
   about: "關於 %{app}"
   settings: 設定…
@@ -1458,6 +1510,7 @@ shortcuts:
     open_activity: "開啟最新動態"
     open_agents: "開啟代理程式"
     open_calendar: "開啟行事曆"
+    open_outlook: "開啟 Outlook"
     open_filter: "開啟篩選"
     open_saved: "開啟已儲存項目"
     open_the_lobby_list: "開啟大廳清單"

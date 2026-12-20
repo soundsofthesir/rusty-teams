@@ -439,6 +439,7 @@ rail:
   chat_short: "Sohbet"
   teams: Ekipler
   calendar: Takvim
+  outlook: Outlook
   calendar_short: "Takvim"
   calls: Aramalar
   agents: Agent'lar
@@ -448,6 +449,57 @@ rail:
   shortcut_calendar: Takvim'i aç
   shortcut_calls: Aramaları göster
   shortcut_agents: Agent'ları aç
+outlook:
+  refresh: "Yenile"
+  loading: "Yükleniyor…"
+  no_subject: "(Konu yok)"
+  unknown_sender: "Bilinmeyen gönderen"
+  unnamed_folder: "Adsız klasör"
+  empty_folders: "Posta klasörü bulunamadı."
+  empty_messages: "Bu klasörde ileti yok."
+  select_message: "Okumak için bir öğe seçin"
+  nothing_selected: "Hiçbir şey seçili değil"
+  new_email: "Yeni e-posta"
+  favourites: "Sık Kullanılanlar"
+  this_month: "Bu ay"
+  last_week: "Geçen hafta"
+  last_month: "Geçen ay"
+  older: "Daha eski"
+  has_attachments: "Ek içeriyor"
+  attach: "Dosya ekle"
+  open_in_outlook: "Outlook'ta aç"
+  move: "Taşı"
+  delete: "Sil"
+  archive: "Arşivle"
+  move_to: "Şuraya taşı"
+  reply: "Yanıtla"
+  reply_all: "Tümünü yanıtla"
+  forward: "İlet"
+  read_unread: "Okundu / Okunmadı"
+  mark_read: "Okundu olarak işaretle"
+  mark_unread: "Okunmadı olarak işaretle"
+  flag: "Bayrak koy"
+  clear_flag: "Bayrağı kaldır"
+  moved: "%{folder} klasörüne taşındı"
+  sent: "Gönderildi"
+  discard: "Vazgeç"
+  subject: "Konu ekleyin"
+  not_sent: "Gönderilmedi: %{reason}"
+  not_saved: "Taslak kaydedilmedi: %{reason}"
+  send_unclear: "Gönderildiği doğrulanamadı. Gönderilmiş Öğeler'i kontrol edin."
+  sent_before: "Zaten gönderildi, ancak son değişiklikleriniz olmadan."
+  not_attached: "%{name} eklenmedi: %{reason}"
+  other_files: "Ekler değişti. Kontrol edip yeniden gönderin."
+  not_an_address: "E-posta adresi değil: %{text}"
+  read_only: "Salt okunur mod: posta değiştirilmedi"
+  to: "Kime"
+  cc: "Bilgi"
+  bcc: "Gizli"
+  error_folders: "Outlook postası yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin."
+  error_messages: "İletiler yüklenemedi. Yeniden deneyin."
+  error_message: "Bu ileti yüklenemedi. Yeniden deneyin."
+  files_error: "Ekler yüklenemedi."
+  offline: "Henüz bağlanmadı"
 app_menu:
   about: "%{app} hakkında"
   settings: Ayarlar…

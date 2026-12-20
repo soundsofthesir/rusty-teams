@@ -439,6 +439,7 @@ rail:
   chat_short: "Чат"
   teams: Команди
   calendar: Календар
+  outlook: Outlook
   calendar_short: "Календар"
   calls: Виклики
   agents: Агенти
@@ -448,6 +449,57 @@ rail:
   shortcut_calendar: Відкрити «Календар»
   shortcut_calls: Показати виклики
   shortcut_agents: Відкрити «Агенти»
+outlook:
+  refresh: "Оновити"
+  loading: "Завантаження…"
+  no_subject: "(Без теми)"
+  unknown_sender: "Невідомий відправник"
+  unnamed_folder: "Папка без назви"
+  empty_folders: "Поштових папок не знайдено."
+  empty_messages: "У цій папці немає повідомлень."
+  select_message: "Виберіть елемент для читання"
+  nothing_selected: "Нічого не вибрано"
+  new_email: "Новий лист"
+  favourites: "Вибране"
+  this_month: "Цього місяця"
+  last_week: "Минулого тижня"
+  last_month: "Минулого місяця"
+  older: "Старіші"
+  has_attachments: "Є вкладення"
+  attach: "Вкласти файл"
+  open_in_outlook: "Відкрити в Outlook"
+  move: "Перемістити"
+  delete: "Видалити"
+  archive: "Архівувати"
+  move_to: "Перемістити до"
+  reply: "Відповісти"
+  reply_all: "Відповісти всім"
+  forward: "Переслати"
+  read_unread: "Прочитано / Непрочитано"
+  mark_read: "Позначити як прочитане"
+  mark_unread: "Позначити як непрочитане"
+  flag: "Позначити прапорцем"
+  clear_flag: "Зняти прапорець"
+  moved: "Переміщено до «%{folder}»"
+  sent: "Надіслано"
+  discard: "Відхилити"
+  subject: "Додайте тему"
+  not_sent: "Не надіслано: %{reason}"
+  not_saved: "Чернетку не збережено: %{reason}"
+  send_unclear: "Не вдалося підтвердити надсилання. Перевірте папку «Надіслані»."
+  sent_before: "Уже надіслано, але без ваших останніх змін."
+  not_attached: "%{name} не вкладено: %{reason}"
+  other_files: "Вкладення змінилися. Перевірте їх і надішліть знову."
+  not_an_address: "Це не адреса електронної пошти: %{text}"
+  read_only: "Режим лише для читання: пошту не змінено"
+  to: "Кому"
+  cc: "Копія"
+  bcc: "Прихована копія"
+  error_folders: "Не вдалося завантажити пошту Outlook. Перевірте підключення та повторіть спробу."
+  error_messages: "Не вдалося завантажити повідомлення. Повторіть спробу."
+  error_message: "Не вдалося завантажити це повідомлення. Повторіть спробу."
+  files_error: "Не вдалося завантажити вкладення."
+  offline: "Ще не підключено"
 app_menu:
   about: "Про %{app}"
   settings: Параметри…

@@ -449,6 +449,57 @@ rail:
   shortcut_calendar: Apri Calendario
   shortcut_calls: Mostra Chiamate
   shortcut_agents: Apri Agenti
+outlook:
+  refresh: "Aggiorna"
+  loading: "Caricamento…"
+  no_subject: "(Nessun oggetto)"
+  unknown_sender: "Mittente sconosciuto"
+  unnamed_folder: "Cartella senza nome"
+  empty_folders: "Nessuna cartella di posta trovata."
+  empty_messages: "Nessun messaggio in questa cartella."
+  select_message: "Seleziona un elemento da leggere"
+  nothing_selected: "Nessun elemento selezionato"
+  new_email: "Nuovo messaggio"
+  favourites: "Preferiti"
+  this_month: "Questo mese"
+  last_week: "Settimana scorsa"
+  last_month: "Mese scorso"
+  older: "Meno recenti"
+  has_attachments: "Con allegati"
+  attach: "Allega file"
+  open_in_outlook: "Apri in Outlook"
+  move: "Sposta"
+  delete: "Elimina"
+  archive: "Archivia"
+  move_to: "Sposta in"
+  reply: "Rispondi"
+  reply_all: "Rispondi a tutti"
+  forward: "Inoltra"
+  read_unread: "Letto / Non letto"
+  mark_read: "Segna come letto"
+  mark_unread: "Segna come da leggere"
+  flag: "Contrassegna"
+  clear_flag: "Cancella contrassegno"
+  moved: "Spostato in %{folder}"
+  sent: "Inviato"
+  discard: "Rimuovi"
+  subject: "Aggiungi un oggetto"
+  not_sent: "Non inviato: %{reason}"
+  not_saved: "Bozza non salvata: %{reason}"
+  send_unclear: "Impossibile confermare l'invio. Controlla Posta inviata."
+  sent_before: "Già inviato, ma senza le ultime modifiche."
+  not_attached: "%{name} non è stato allegato: %{reason}"
+  other_files: "Gli allegati sono cambiati. Controllali, quindi invia di nuovo."
+  not_an_address: "Indirizzo e-mail non valido: %{text}"
+  read_only: "Modalità sola lettura: posta non modificata"
+  to: "A"
+  cc: "Cc"
+  bcc: "Ccn"
+  error_folders: "La posta di Outlook non è stata caricata. Controlla la connessione e riprova."
+  error_messages: "Impossibile caricare i messaggi. Riprova."
+  error_message: "Impossibile caricare questo messaggio. Riprova."
+  files_error: "Impossibile caricare gli allegati."
+  offline: "Non ancora connesso"
 app_menu:
   about: "Informazioni su %{app}"
   settings: Impostazioni…
@@ -1459,6 +1510,7 @@ shortcuts:
     open_activity: Apri Attività
     open_agents: Apri Agenti
     open_calendar: Apri Calendario
+    open_outlook: "Apri Outlook"
     open_filter: Apri filtro
     open_saved: Apri Salvati
     open_the_lobby_list: "Apri l'elenco della sala d'attesa"

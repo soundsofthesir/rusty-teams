@@ -439,6 +439,7 @@ rail:
   chat_short: 聊天
   teams: 团队
   calendar: 日历
+  outlook: Outlook
   calendar_short: 日历
   calls: 通话
   agents: 智能体
@@ -448,6 +449,57 @@ rail:
   shortcut_calendar: 打开“日历”
   shortcut_calls: 显示“通话”
   shortcut_agents: 打开“智能体”
+outlook:
+  refresh: "刷新"
+  loading: "正在加载…"
+  no_subject: "(无主题)"
+  unknown_sender: "未知发件人"
+  unnamed_folder: "未命名文件夹"
+  empty_folders: "未找到邮件文件夹。"
+  empty_messages: "此文件夹中没有邮件。"
+  select_message: "选择要阅读的项目"
+  nothing_selected: "未选择任何内容"
+  new_email: "新邮件"
+  favourites: "收藏夹"
+  this_month: "本月"
+  last_week: "上周"
+  last_month: "上月"
+  older: "更早"
+  has_attachments: "有附件"
+  attach: "附加文件"
+  open_in_outlook: "在 Outlook 中打开"
+  move: "移动"
+  delete: "删除"
+  archive: "存档"
+  move_to: "移动到"
+  reply: "答复"
+  reply_all: "全部答复"
+  forward: "转发"
+  read_unread: "已读 / 未读"
+  mark_read: "标记为已读"
+  mark_unread: "标记为未读"
+  flag: "标记"
+  clear_flag: "清除标记"
+  moved: "已移动到 %{folder}"
+  sent: "已发送"
+  discard: "放弃"
+  subject: "添加主题"
+  not_sent: "未发送：%{reason}"
+  not_saved: "草稿未保存：%{reason}"
+  send_unclear: "无法确认是否已发送。请检查“已发送邮件”。"
+  sent_before: "已发送，但不含你最后的更改。"
+  not_attached: "%{name} 未附加：%{reason}"
+  other_files: "附件已更改。请检查后重新发送。"
+  not_an_address: "不是电子邮件地址：%{text}"
+  read_only: "只读模式：邮件未更改"
+  to: "收件人"
+  cc: "抄送"
+  bcc: "密件抄送"
+  error_folders: "无法加载 Outlook 邮件。请检查连接后重试。"
+  error_messages: "无法加载邮件。请重试。"
+  error_message: "无法加载此邮件。请重试。"
+  files_error: "无法加载附件。"
+  offline: "尚未连接"
 app_menu:
   about: "关于 %{app}"
   settings: 设置…
@@ -1458,6 +1510,7 @@ shortcuts:
     open_activity: "打开“活动”"
     open_agents: "打开“智能体”"
     open_calendar: "打开“日历”"
+    open_outlook: "打开 Outlook"
     open_filter: "打开筛选器"
     open_saved: "打开“已保存”"
     open_the_lobby_list: "打开大厅列表"

@@ -439,6 +439,7 @@ rail:
   chat_short: Chat
   teams: Tímy
   calendar: Kalendár
+  outlook: Outlook
   calendar_short: Kalendár
   calls: Hovory
   agents: Agenti
@@ -448,6 +449,57 @@ rail:
   shortcut_calendar: Otvoriť kalendár
   shortcut_calls: Zobraziť hovory
   shortcut_agents: Otvoriť agentov
+outlook:
+  refresh: "Obnoviť"
+  loading: "Načítava sa…"
+  no_subject: "(Bez predmetu)"
+  unknown_sender: "Neznámy odosielateľ"
+  unnamed_folder: "Priečinok bez názvu"
+  empty_folders: "Nenašli sa žiadne poštové priečinky."
+  empty_messages: "V tomto priečinku nie sú žiadne správy."
+  select_message: "Vyberte položku na čítanie"
+  nothing_selected: "Nič nie je vybraté"
+  new_email: "Nová správa"
+  favourites: "Obľúbené"
+  this_month: "Tento mesiac"
+  last_week: "Minulý týždeň"
+  last_month: "Minulý mesiac"
+  older: "Staršie"
+  has_attachments: "Obsahuje prílohy"
+  attach: "Priložiť súbor"
+  open_in_outlook: "Otvoriť v Outlooku"
+  move: "Presunúť"
+  delete: "Odstrániť"
+  archive: "Archivovať"
+  move_to: "Presunúť do"
+  reply: "Odpovedať"
+  reply_all: "Odpovedať všetkým"
+  forward: "Poslať ďalej"
+  read_unread: "Prečítané / Neprečítané"
+  mark_read: "Označiť ako prečítané"
+  mark_unread: "Označiť ako neprečítané"
+  flag: "Označiť príznakom"
+  clear_flag: "Vymazať príznak"
+  moved: "Presunuté do priečinka %{folder}"
+  sent: "Odoslané"
+  discard: "Zahodiť"
+  subject: "Pridajte predmet"
+  not_sent: "Neodoslané: %{reason}"
+  not_saved: "Koncept sa neuložil: %{reason}"
+  send_unclear: "Nepodarilo sa potvrdiť odoslanie. Skontrolujte Odoslanú poštu."
+  sent_before: "Už odoslané, ale bez vašich posledných zmien."
+  not_attached: "Súbor %{name} sa nepriložil: %{reason}"
+  other_files: "Prílohy sa zmenili. Skontrolujte ich a potom odošlite znova."
+  not_an_address: "Nie je e-mailová adresa: %{text}"
+  read_only: "Režim iba na čítanie: pošta sa nezmenila"
+  to: "Komu"
+  cc: "Kópia"
+  bcc: "Skrytá kópia"
+  error_folders: "Poštu Outlook sa nepodarilo načítať. Skontrolujte pripojenie a skúste to znova."
+  error_messages: "Správy sa nepodarilo načítať. Skúste to znova."
+  error_message: "Túto správu sa nepodarilo načítať. Skúste to znova."
+  files_error: "Prílohy sa nepodarilo načítať."
+  offline: "Zatiaľ nepripojené"
 app_menu:
   about: "O aplikácii %{app}"
   settings: Nastavenia…
@@ -1458,6 +1510,7 @@ shortcuts:
     open_activity: "Otvoriť Aktivitu"
     open_agents: "Otvoriť Agentov"
     open_calendar: "Otvoriť Kalendár"
+    open_outlook: "Otvoriť Outlook"
     open_filter: "Otvoriť filter"
     open_saved: "Otvoriť Uložené"
     open_the_lobby_list: "Otvoriť zoznam čakárne"

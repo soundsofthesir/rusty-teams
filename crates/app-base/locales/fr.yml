@@ -482,6 +482,8 @@ outlook:
   error_folders: Le courrier Outlook n'a pas pu être chargé. Vérifiez votre connexion et réessayez.
   error_messages: Les messages n'ont pas pu être chargés. Réessayez.
   error_message: Ce message n'a pas pu être chargé. Réessayez.
+  files_error: Les pièces jointes n'ont pas pu être chargées.
+  offline: Pas encore connecté
 
 rail:
   activity: Activité
