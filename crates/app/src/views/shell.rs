@@ -588,6 +588,11 @@ impl AppShell {
                 if matches!(event, AppEvent::CalendarEventPeek) {
                     this.open_calendar_event_peek(window, cx);
                 }
+                if matches!(event, AppEvent::OpenOutlook) {
+                    this.close_lightbox(window, cx);
+                    this.sidebar
+                        .update(cx, |sidebar, cx| sidebar.show_outlook(cx));
+                }
                 if let AppEvent::Settings(section) = event {
                     this.open_settings(*section, window, cx);
                 }

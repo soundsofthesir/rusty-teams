@@ -1191,6 +1191,8 @@ impl ConversationView {
             | AppEvent::Spellcheck
             | AppEvent::Org(_)
             | AppEvent::Outlook
+            | AppEvent::NewMail(_)
+            | AppEvent::OpenOutlook
             | AppEvent::Call => {}
             AppEvent::Refresh | AppEvent::LiveMeeting => cx.notify(),
             AppEvent::Saved => cx.notify(),

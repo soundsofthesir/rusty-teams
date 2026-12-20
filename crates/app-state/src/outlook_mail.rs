@@ -1,6 +1,7 @@
 //! The Outlook mailbox tab, through Microsoft Graph with the Teams web session's own sign-in.
 //! Loading is here, new mail comes in through `arrivals`, the commands that change the mailbox are
-//! in `actions`, writing mail is in `compose` and its files in `files`.
+//! in `actions`, writing mail is in `compose` and its files in `files`. `new_mail` notifies about
+//! new mail in the Inbox, also while another tab is open.
 
 mod actions;
 mod arrivals;
@@ -12,6 +13,7 @@ mod draft_files;
 #[cfg(test)]
 mod fake_mailbox;
 mod files;
+mod new_mail;
 mod received_files;
 mod reply;
 mod writes;
@@ -27,6 +29,8 @@ use self::demo::{DemoMailbox, demo_default_folders};
 pub use self::draft::ComposeText;
 use self::draft::SessionMailbox;
 pub use self::files::{ComposeFiles, FileSource, PendingFile};
+pub use self::new_mail::NewMail;
+use self::new_mail::NewMailWatch;
 pub use self::received_files::{MailFiles, ReceivedFiles};
 use self::writes::{Field, Writes};
 use crate::app_state::{AppEvent, AppState};
@@ -96,6 +100,7 @@ pub struct OutlookMailState {
     moved_away: HashSet<String>,
     writes: Writes,
     arrivals: Arrivals,
+    new_mail: NewMailWatch,
     demo: Option<DemoMailbox>,
     pending: bool,
     folders_request: u64,

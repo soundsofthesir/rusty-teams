@@ -100,6 +100,10 @@ pub enum AppEvent {
     Downloads,
     CallHistory,
     Outlook,
+    /// Mail that came into the Inbox since the last check.
+    NewMail(Vec<crate::outlook_mail::NewMail>),
+    /// For the window: show the Outlook tab.
+    OpenOutlook,
     Translation,
     Spellcheck,
     Forward,
@@ -2111,6 +2115,7 @@ impl AppState {
                 }
                 self.run_pending_calendar_load(cx);
                 self.run_pending_outlook_load(cx);
+                self.watch_new_outlook_mail(cx);
                 self.load_work_hours(cx);
                 self.load_shorten_events(cx);
                 self.load_categories(cx);

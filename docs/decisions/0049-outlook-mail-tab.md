@@ -103,3 +103,13 @@ the app's palette. The command bar holds only commands that work.
 - The open folder shows as selected in Favourites or in the folder list,
   wherever the user chose it, as in Outlook on the web.
 - Only work orgs see the tab; guest orgs keep no Outlook tab as before.
+- New mail in the Inbox brings a notification, as new chat messages do, also while
+  another tab is open (`outlook_mail/new_mail.rs`). The ten newest Inbox mails are read
+  every 30 seconds from the start of the app. Unread mail that came in since the last
+  check notifies once; mail from before the start, mail read elsewhere and mail moved
+  back into the Inbox do not. It follows the app's notification settings: Do not
+  disturb, quiet times, paused notifications, banners and sound, and the message preview
+  setting, which hides the subject. One toast collects the new mail and opens the newest
+  one in the Inbox. It stays quiet while the Outlook tab is in front, and while the window
+  shows a guest org. Mail in other folders, such as one an Outlook rule sorts into, does
+  not notify.

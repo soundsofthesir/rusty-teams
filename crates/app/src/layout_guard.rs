@@ -4556,6 +4556,30 @@ pub(crate) mod frames {
     }
 
     #[gpui_kit::test]
+    fn a_new_mail_notice_opens_the_mail_in_the_outlook_tab(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.show_new_outlook_mail("demo-mail-1", cx)
+            });
+        });
+        collect(&mut visual, Some(OUTLOOK_COMMANDS_TAG));
+        assert!(visual.debug_bounds(OUTLOOK_COMMANDS_TAG).is_some());
+        let (inbox, folder, message) = visual.update(|_, cx| {
+            let outlook = &state.read(cx).outlook;
+            (
+                outlook.inbox_id.clone(),
+                outlook.selected_folder_id.clone(),
+                outlook.selected_message_id.clone(),
+            )
+        });
+        assert!(inbox.is_some());
+        assert_eq!(folder, inbox);
+        assert_eq!(message.as_deref(), Some("demo-mail-1"));
+    }
+
+    #[gpui_kit::test]
     fn the_outlook_commands_fit_every_window_width(cx: &mut TestAppContext) {
         let (handle, state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);

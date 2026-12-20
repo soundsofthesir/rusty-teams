@@ -18,6 +18,9 @@ impl ToastText {
 }
 
 pub fn describe(model: &ToastModel, preview_on: bool) -> ToastText {
+    if model.mail {
+        return describe_mail(model, preview_on);
+    }
     let unknown_sender = app_base::ui_locale::tr("state.message.unknown_author");
     let sender = if model.sender_name.trim().is_empty() {
         unknown_sender.as_str()
@@ -50,6 +53,26 @@ pub fn describe(model: &ToastModel, preview_on: bool) -> ToastText {
         subtitle,
         preview,
         image_only: preview_on && model.preview == Preview::Image,
+    }
+}
+
+/// The sender, Outlook, and the subject, as Outlook's own notification has them.
+fn describe_mail(model: &ToastModel, preview_on: bool) -> ToastText {
+    let tr = app_base::ui_locale::tr;
+    let title = match model.sender_name.trim() {
+        "" => tr("outlook.unknown_sender"),
+        sender => sender.to_owned(),
+    };
+    let preview = match &model.preview {
+        _ if !preview_on => tr("outlook.new_email"),
+        Preview::Text(subject) if !subject.trim().is_empty() => subject.clone(),
+        _ => tr("outlook.no_subject"),
+    };
+    ToastText {
+        title,
+        subtitle: tr("rail.outlook"),
+        preview,
+        image_only: false,
     }
 }
 
@@ -111,10 +134,41 @@ mod tests {
             fade: Fade::shown(Instant::now()),
             agent: None,
             status_change: false,
+            mail: false,
             urgent: false,
             org: None,
             source: None,
         }
+    }
+
+    fn mail(sender: &str, subject: &str) -> ToastModel {
+        ToastModel {
+            conversation_id: String::new(),
+            sender_name: sender.into(),
+            mail: true,
+            ..model(ChatKind::Direct, Preview::Text(subject.into()))
+        }
+    }
+
+    #[test]
+    fn mail_shows_sender_outlook_and_subject() {
+        let text = describe(&mail("Ana Silva", "Budget"), true);
+        assert_eq!(text.title, "Ana Silva");
+        assert_eq!(text.subtitle, app_base::ui_locale::tr("rail.outlook"));
+        assert_eq!(text.preview, "Budget");
+    }
+
+    #[test]
+    fn mail_without_preview_hides_the_subject_and_names_a_missing_one() {
+        let hidden = describe(&mail("Ana Silva", "Budget"), false);
+        assert_eq!(hidden.preview, app_base::ui_locale::tr("outlook.new_email"));
+        assert_eq!(hidden.title, "Ana Silva");
+        let empty = describe(&mail(" ", " "), true);
+        assert_eq!(
+            empty.title,
+            app_base::ui_locale::tr("outlook.unknown_sender")
+        );
+        assert_eq!(empty.preview, app_base::ui_locale::tr("outlook.no_subject"));
     }
 
     #[test]

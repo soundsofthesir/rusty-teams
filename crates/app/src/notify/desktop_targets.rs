@@ -14,6 +14,8 @@ pub struct DesktopTarget {
     pub org: Option<Org>,
     pub source: Option<Entity<AppState>>,
     pub is_channel: bool,
+    /// New mail: `message_id` is the newest mail's Graph id.
+    pub mail: bool,
     pub proposal_id: Option<String>,
 }
 
@@ -53,6 +55,7 @@ mod tests {
             org: None,
             source: None,
             is_channel: false,
+            mail: false,
             proposal_id: None,
         }
     }

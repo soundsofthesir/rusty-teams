@@ -45,6 +45,8 @@ pub fn toast_height(model: &ToastModel, preview_lines: usize) -> f32 {
     match model.reply {
         ReplyState::Sent | ReplyState::Failed => CONFIRM_HEIGHT,
         ReplyState::Open => base + REPLY_SPACING + SEND_BUTTON + REPLY_FIELD_FRAME + REPLY_HINT_ROW,
+        // Mail has no reply or mark-read row.
+        ReplyState::Closed if model.mail => base,
         ReplyState::Closed => base + ACTION_ROW_SPACING + ACTION_BUTTON,
     }
 }
@@ -201,6 +203,7 @@ mod tests {
             fade: super::super::stack::Fade::shown(std::time::Instant::now()),
             agent: None,
             status_change: false,
+            mail: false,
             urgent: false,
             org: None,
             source: None,
