@@ -16,6 +16,7 @@ mod files;
 mod new_mail;
 mod received_files;
 mod reply;
+mod search;
 mod writes;
 
 use std::collections::HashSet;
@@ -32,6 +33,7 @@ pub use self::files::{ComposeFiles, FileSource, PendingFile};
 pub use self::new_mail::NewMail;
 use self::new_mail::NewMailWatch;
 pub use self::received_files::{MailFiles, ReceivedFiles};
+use self::search::ListSource;
 use self::writes::{Field, Writes};
 use crate::app_state::{AppEvent, AppState};
 
@@ -77,6 +79,9 @@ pub struct OutlookMailState {
     pub inbox_id: Option<String>,
     pub default_folders: DefaultFolders,
     pub selected_folder_id: Option<String>,
+    /// What the search box looked for. While set, the list holds the mail it found in every
+    /// folder instead of the open folder's.
+    pub search: Option<String>,
     pub messages: Vec<MailMessage>,
     pub selected_message_id: Option<String>,
     pub open_message: Option<MailMessage>,
@@ -123,17 +128,51 @@ impl OutlookMailState {
         self.folders.iter().find(|folder| folder.id == folder_id)
     }
 
+    /// The folder a mail is in. Graph names it for each mail; a mail without one is in the open
+    /// folder, unless the list holds search results from every folder.
+    pub fn folder_of_message<'a>(&'a self, message: &'a MailMessage) -> Option<&'a str> {
+        message.parent_folder_id.as_deref().or(self
+            .selected_folder_id
+            .as_deref()
+            .filter(|_| self.search.is_none()))
+    }
+
+    fn folder_of(&self, message_id: &str) -> Option<String> {
+        self.messages
+            .iter()
+            .chain(self.open_message.iter())
+            .find(|message| message.id == message_id)
+            .and_then(|message| self.folder_of_message(message))
+            .or(self
+                .selected_folder_id
+                .as_deref()
+                .filter(|_| self.search.is_none()))
+            .map(str::to_owned)
+    }
+
     /// Not in Deleted Items, where Outlook would delete for good.
-    pub fn can_delete(&self) -> bool {
-        self.can_move_to(self.default_folders.deleted.as_deref())
+    pub fn can_delete(&self, message: &MailMessage) -> bool {
+        self.can_move_to(message, self.default_folders.deleted.as_deref())
     }
 
-    pub fn can_archive(&self) -> bool {
-        self.can_move_to(self.default_folders.archive.as_deref())
+    pub fn can_archive(&self, message: &MailMessage) -> bool {
+        self.can_move_to(message, self.default_folders.archive.as_deref())
     }
 
-    fn can_move_to(&self, folder_id: Option<&str>) -> bool {
-        folder_id.is_some() && folder_id != self.selected_folder_id.as_deref()
+    fn can_move_to(&self, message: &MailMessage, folder_id: Option<&str>) -> bool {
+        folder_id.is_some() && folder_id != self.folder_of_message(message)
+    }
+
+    /// An empty list, with nothing open, for a folder or a search to fill.
+    fn clear_list(&mut self) {
+        self.message_request += 1;
+        self.selected_message_id = None;
+        self.open_message = None;
+        self.messages.clear();
+        self.messages_error = None;
+        self.message_error = None;
+        self.messages_loading = false;
+        self.message_loading = false;
     }
 
     fn demo_mailbox(&mut self) -> &mut DemoMailbox {
@@ -143,14 +182,14 @@ impl OutlookMailState {
     /// Returns whether the mail is listed and was not already so.
     fn change(&mut self, message_id: &str, field: Field, value: bool) -> bool {
         let changed = self.apply(message_id, field, value);
-        if changed && let Some(folder_id) = self.selected_folder_id.clone() {
+        if changed && let Some(folder_id) = self.folder_of(message_id) {
             self.count_change(&folder_id, field, value);
         }
         changed
     }
 
     fn begin_edit(&mut self, message_id: &str, field: Field, value: bool) {
-        let folder_id = self.selected_folder_id.clone().unwrap_or_default();
+        let folder_id = self.folder_of(message_id).unwrap_or_default();
         self.writes.begin_edit(message_id, field, &folder_id, value);
     }
 
@@ -197,9 +236,9 @@ impl OutlookMailState {
         }
     }
 
-    /// Takes a mail out of the open folder and counts it in `to`.
+    /// Takes a mail out of the list and its folder, and counts it in `to`.
     fn take_message(&mut self, message_id: &str, to: &str) -> Option<TakenMail> {
-        let from = self.selected_folder_id.clone()?;
+        let from = self.folder_of(message_id)?;
         let index = self
             .messages
             .iter()
@@ -228,7 +267,9 @@ impl OutlookMailState {
             .messages
             .iter()
             .any(|message| message.id == taken.message.id);
-        if !listed && self.selected_folder_id.as_deref() == Some(taken.from.as_str()) {
+        let shows_from = self.search.is_some()
+            || self.selected_folder_id.as_deref() == Some(taken.from.as_str());
+        if !listed && shows_from {
             insert_by_date(&mut self.messages, taken.message);
         }
     }
@@ -373,19 +414,14 @@ impl AppState {
 
     pub fn select_outlook_folder(&mut self, folder_id: &str, cx: &mut Context<Self>) {
         if self.outlook.selected_folder_id.as_deref() == Some(folder_id)
+            && self.outlook.search.is_none()
             && !self.outlook.messages.is_empty()
         {
             return;
         }
-        self.outlook.message_request += 1;
+        self.outlook.search = None;
         self.outlook.selected_folder_id = Some(folder_id.to_owned());
-        self.outlook.selected_message_id = None;
-        self.outlook.open_message = None;
-        self.outlook.messages.clear();
-        self.outlook.messages_error = None;
-        self.outlook.message_error = None;
-        self.outlook.messages_loading = false;
-        self.outlook.message_loading = false;
+        self.outlook.clear_list();
         self.load_outlook_messages(cx);
         cx.emit(AppEvent::Outlook);
         cx.notify();
@@ -572,11 +608,14 @@ impl AppState {
         if !self.outlook_available() {
             return;
         }
-        let Some(folder_id) = self.outlook.selected_folder_id.clone() else {
+        let Some(source) = self.outlook.list_source() else {
             return;
         };
         if self.mode.demo {
-            self.outlook.messages = self.outlook.demo_mailbox().messages(&folder_id);
+            self.outlook.messages = match &source {
+                ListSource::Folder(folder_id) => self.outlook.demo_mailbox().messages(folder_id),
+                ListSource::Search(query) => self.outlook.demo_mailbox().search(query),
+            };
             self.outlook.messages_loading = false;
             self.outlook.messages_error = None;
             self.outlook.message_loading = false;
@@ -606,13 +645,17 @@ impl AppState {
         self.outlook.messages_error = None;
         cx.emit(AppEvent::Outlook);
         cx.notify();
-        let requested_folder = folder_id.clone();
+        let requested = source.clone();
         let receiver = crate::runtime::spawn(async move {
             let graph = graph::Graph::new(engine.remote().session().clone());
-            let result = graph.mail_messages(&requested_folder, PAGE_SIZE).await;
-            result
-                .map(|messages| (requested_folder, messages))
-                .map_err(|_| ())
+            let result = match &requested {
+                ListSource::Folder(folder_id) => graph.mail_messages(folder_id, PAGE_SIZE).await,
+                ListSource::Search(query) => graph
+                    .search_mail(query, PAGE_SIZE)
+                    .await
+                    .map(search::newest_first),
+            };
+            result.map(|messages| (requested, messages)).map_err(|_| ())
         });
         cx.spawn(async move |this, cx| {
             let loaded = receiver.await.unwrap_or(Err(()));
@@ -622,8 +665,8 @@ impl AppState {
                 }
                 state.outlook.messages_loading = false;
                 match loaded {
-                    Ok((folder_id, messages)) => {
-                        if state.outlook.selected_folder_id.as_deref() != Some(folder_id.as_str()) {
+                    Ok((source, messages)) => {
+                        if state.outlook.list_source() != Some(source) {
                             return;
                         }
                         state.outlook.show_messages(messages);
@@ -677,7 +720,7 @@ impl AppState {
         cx.notify();
         let requested_id = message_id.clone();
         // A draft opens for writing, so it must not miss a save that is still on its way.
-        let in_drafts = self.outlook.selected_folder_id == self.outlook.default_folders.drafts;
+        let in_drafts = self.outlook.folder_of(&message_id) == self.outlook.default_folders.drafts;
         let mut turn =
             (in_drafts && self.outlook.writes.busy()).then(|| self.outlook.writes.queue());
         let waited = turn.is_some();
@@ -917,10 +960,11 @@ mod tests {
     #[test]
     fn deleting_needs_a_deleted_items_folder_that_is_not_open() {
         let mut outlook = mailbox();
-        assert!(outlook.can_delete());
-        assert!(!outlook.can_archive());
+        let listed = mail("new", 30, false);
+        assert!(outlook.can_delete(&listed));
+        assert!(!outlook.can_archive(&listed));
         outlook.selected_folder_id = Some("deleted".to_owned());
-        assert!(!outlook.can_delete());
+        assert!(!outlook.can_delete(&listed));
     }
 
     #[gpui_kit::test]

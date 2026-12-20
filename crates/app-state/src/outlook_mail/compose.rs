@@ -208,8 +208,14 @@ impl AppState {
 
     /// The Drafts folder opens its mail for writing, as Outlook does.
     pub(super) fn edit_open_outlook_draft(&mut self, cx: &mut Context<Self>) {
-        let in_drafts = self.outlook.selected_folder_id.is_some()
-            && self.outlook.selected_folder_id == self.outlook.default_folders.drafts;
+        let drafts = self.outlook.default_folders.drafts.as_deref();
+        let in_drafts = drafts.is_some()
+            && self
+                .outlook
+                .open_message
+                .as_ref()
+                .and_then(|open| self.outlook.folder_of_message(open))
+                == drafts;
         if !in_drafts || self.mode.read_only || self.outlook.compose.is_some() {
             return;
         }

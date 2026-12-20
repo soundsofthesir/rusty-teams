@@ -457,6 +457,9 @@ outlook:
   unnamed_folder: Unbenannter Ordner
   empty_folders: Keine E-Mail-Ordner gefunden.
   empty_messages: Keine Nachrichten in diesem Ordner.
+  search_hint: E-Mails durchsuchen
+  search_results: Ergebnisse
+  no_results: Keine Ergebnisse.
   select_message: Wählen Sie ein Element zum Lesen aus
   nothing_selected: Es wurde nichts ausgewählt
   new_email: Neue E-Mail

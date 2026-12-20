@@ -115,7 +115,7 @@ impl AppState {
         folder_id: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.outlook.selected_folder_id.as_deref() == Some(folder_id) {
+        if self.outlook.folder_of(message_id).as_deref() == Some(folder_id) {
             return;
         }
         let Some(writer) = self.outlook_writer(cx) else {

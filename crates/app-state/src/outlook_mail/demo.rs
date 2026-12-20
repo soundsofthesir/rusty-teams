@@ -53,11 +53,45 @@ impl DemoMailbox {
     }
 
     pub(super) fn messages(&self, folder_id: &str) -> Vec<MailMessage> {
-        self.folders
-            .iter()
-            .find(|(folder, _)| folder.id == folder_id)
-            .map(|(_, messages)| messages.clone())
-            .unwrap_or_default()
+        self.listed()
+            .filter(|message| message.parent_folder_id.as_deref() == Some(folder_id))
+            .collect()
+    }
+
+    /// Mail in any folder whose subject, preview or sender holds every word of `query`.
+    pub(super) fn search(&self, query: &str) -> Vec<MailMessage> {
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let mut found: Vec<MailMessage> = self
+            .listed()
+            .filter(|message| {
+                let text = [
+                    message.subject.clone().unwrap_or_default(),
+                    message.body_preview.clone().unwrap_or_default(),
+                    message.sender_label(),
+                    message
+                        .from
+                        .as_ref()
+                        .and_then(|from| from.address())
+                        .unwrap_or_default()
+                        .to_owned(),
+                ]
+                .join(" ")
+                .to_lowercase();
+                !words.is_empty() && words.iter().all(|word| text.contains(word.as_str()))
+            })
+            .collect();
+        found.sort_by_key(|message| std::cmp::Reverse(message.received_at()));
+        found
+    }
+
+    /// Every mail, each knowing its folder as Graph lists it.
+    fn listed(&self) -> impl Iterator<Item = MailMessage> + '_ {
+        self.folders.iter().flat_map(|(folder, messages)| {
+            messages.iter().map(|message| MailMessage {
+                parent_folder_id: Some(folder.id.clone()),
+                ..message.clone()
+            })
+        })
     }
 
     pub(super) fn edit(&mut self, message_id: &str, change: impl Fn(&mut MailMessage)) {
@@ -269,6 +303,7 @@ fn demo_message(
     MailMessage {
         id: id.to_owned(),
         conversation_id: Some(format!("demo-conv-{id}")),
+        parent_folder_id: None,
         subject: Some(subject.to_owned()),
         body_preview: Some(preview.to_owned()),
         body: Some(MailBody {
@@ -445,5 +480,33 @@ mod tests {
         let sent = mailbox.messages(SENT);
         assert_eq!(sent[0].subject.as_deref(), Some("Second"));
         assert!(!sent[0].is_draft);
+    }
+
+    #[test]
+    fn search_finds_every_word_in_any_folder_newest_first() {
+        let mailbox = DemoMailbox::new();
+        let ids = |query: &str| -> Vec<String> {
+            mailbox
+                .search(query)
+                .into_iter()
+                .map(|message| message.id)
+                .collect()
+        };
+        assert_eq!(
+            ids("release 42"),
+            ["demo-mail-sent-1", "demo-mail-1"].map(str::to_owned)
+        );
+        assert_eq!(
+            ids("MARA go/no-go"),
+            ["demo-mail-sent-1", "demo-mail-1"].map(str::to_owned)
+        );
+        assert_eq!(
+            ids("jonas.ortega@example.com"),
+            ["demo-mail-2"].map(str::to_owned)
+        );
+        assert!(ids("release nothing").is_empty());
+        assert!(ids("  ").is_empty());
+        let found = mailbox.search("offsite");
+        assert_eq!(found[0].parent_folder_id.as_deref(), Some(SENT));
     }
 }

@@ -44,7 +44,7 @@ use super::splash::{self, Phase, Splash, StartupFacts};
 use super::status_menu::{own_status_button, settings_more_button};
 use super::status_message_dialog::{StatusMessageDialog, StatusMessageDialogEvent};
 use super::switcher::{Switcher, SwitcherEvent, candidates_from};
-use super::title_bar::{mode_label, render_title_bar, update_button};
+use super::title_bar::{TitleSearch, mode_label, render_title_bar, update_button};
 use super::window_zoom::{WindowZoom, change_zoom};
 use crate::activity::ActivityCenter;
 use crate::agents::{AgentRunsEvent, StartDialog, StartDialogEvent, StartRequest};
@@ -1711,7 +1711,13 @@ impl Render for AppShell {
             ]
             .into_iter()
             .flatten(),
-            cx.listener(|this, _, window, cx| this.toggle_switcher("", window, cx)),
+            if outlook_open {
+                TitleSearch::Mail(self.outlook.read(cx).search_input())
+            } else {
+                TitleSearch::switcher(
+                    cx.listener(|this, _, window, cx| this.toggle_switcher("", window, cx)),
+                )
+            },
             cx.listener(|this, _, window, cx| {
                 if this.may_close(window, cx) {
                     window.remove_window();
@@ -1734,7 +1740,12 @@ impl Render for AppShell {
         ));
         self.team_keys(shell, cx)
             .on_action(cx.listener(|this, _: &OpenSwitcher, window, cx| {
-                this.toggle_switcher("", window, cx);
+                if this.sidebar.read(cx).tab() == SidebarTab::Outlook {
+                    let search = this.outlook.read(cx).search_input();
+                    search.read(cx).focus_handle(cx).focus(window, cx);
+                } else {
+                    this.toggle_switcher("", window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &NewChat, window, cx| {
                 this.close_lightbox(window, cx);

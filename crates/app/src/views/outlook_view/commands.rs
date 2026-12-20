@@ -109,8 +109,8 @@ impl MailCommand {
 
     pub(super) fn enabled(self, message: &MailMessage, outlook: &OutlookMailState) -> bool {
         match self {
-            MailCommand::Delete => outlook.can_delete(),
-            MailCommand::Archive => outlook.can_archive(),
+            MailCommand::Delete => outlook.can_delete(message),
+            MailCommand::Archive => outlook.can_archive(message),
             MailCommand::Reply(_) => !message.is_draft,
             MailCommand::ToggleRead | MailCommand::ToggleFlag => true,
         }
@@ -358,11 +358,12 @@ struct MoveMenu {
 
 impl MoveMenu {
     fn new(message: &MailMessage, outlook: &OutlookMailState, state: &Entity<AppState>) -> Self {
+        let current = outlook.folder_of_message(message);
         MoveMenu {
             folders: outlook
                 .folders
                 .iter()
-                .filter(|folder| outlook.selected_folder_id.as_ref() != Some(&folder.id))
+                .filter(|folder| current != Some(folder.id.as_str()))
                 .map(|folder| (folder.id.clone(), folders::name(folder)))
                 .collect(),
             message_id: message.id.clone(),

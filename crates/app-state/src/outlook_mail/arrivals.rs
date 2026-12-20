@@ -51,8 +51,10 @@ impl OutlookMailState {
     }
 
     /// The folder to look at, unless a load or a change is under way that shows its own result.
+    /// Search results stay as they were found.
     fn folder_to_check(&self) -> Option<String> {
-        let occupied = self.arrivals.checking
+        let occupied = self.search.is_some()
+            || self.arrivals.checking
             || self.folders_loading
             || self.messages_loading
             || self.writes.busy();
