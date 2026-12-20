@@ -1,7 +1,9 @@
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{TitleBar, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -158,6 +160,27 @@ struct Reserved {
     trailing_from_right: f32,
 }
 
+/// What the search box in the middle of the title bar does.
+pub enum TitleSearch {
+    /// Opens the switcher for chats, people and channels.
+    Switcher(Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>),
+    /// The Outlook tab's box, typed into in place as in Outlook on the web.
+    Mail(MailSearchBox),
+}
+
+/// `shown` says whether the last frame had room for the box.
+#[derive(Clone)]
+pub struct MailSearchBox {
+    pub input: Entity<InputState>,
+    pub shown: Rc<Cell<bool>>,
+}
+
+impl TitleSearch {
+    pub fn switcher(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        TitleSearch::Switcher(Box::new(on_click))
+    }
+}
+
 #[derive(IntoElement)]
 struct TitleBarRow {
     menu: Option<AnyElement>,
@@ -165,7 +188,7 @@ struct TitleBarRow {
     account: Option<SharedString>,
     mode_label: Option<String>,
     controls: Vec<AnyElement>,
-    on_search: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
+    search: TitleSearch,
     on_close: Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
 }
 
@@ -179,7 +202,7 @@ pub fn render_title_bar(
     account: Option<SharedString>,
     mode_label: Option<String>,
     controls: impl IntoIterator<Item = AnyElement>,
-    on_search: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    search: TitleSearch,
     on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     TitleBarRow {
@@ -188,7 +211,7 @@ pub fn render_title_bar(
         account,
         mode_label,
         controls: controls.into_iter().collect(),
-        on_search: Box::new(on_search),
+        search,
         on_close: Rc::new(on_close),
     }
 }
@@ -198,11 +221,18 @@ fn outside_caption(control: AnyElement) -> Div {
     div().flex_none().occlude().child(control)
 }
 
-fn search_box(
-    span: SearchSpan,
-    on_search: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
-) -> impl IntoElement {
-    h_flex()
+fn search_box(span: SearchSpan, search: TitleSearch) -> impl IntoElement {
+    let shortcut = (span.width >= SHORTCUT_MIN_WIDTH).then(|| {
+        div()
+            .flex_none()
+            .px(px(6.))
+            .py(px(1.))
+            .rounded(px(4.))
+            .bg(theme::surface_raised())
+            .text_size(px(11.))
+            .child(SHORTCUT_HINT)
+    });
+    let field = h_flex()
         .id("title-search")
         .debug_selector(|| "shell/title-bar/search".into())
         .occlude()
@@ -217,34 +247,35 @@ fn search_box(
         .overflow_hidden()
         .rounded(px(6.))
         .bg(theme::surface())
-        .cursor_pointer()
         .text_size(px(12.))
         .text_color(theme::text_muted())
         .child(
             div()
                 .flex_none()
                 .child(icon(IconName::Search, 14., theme::text_muted())),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(tr("shell.search_hint")),
-        )
-        .when(span.width >= SHORTCUT_MIN_WIDTH, |search| {
-            search.child(
+        );
+    match search {
+        TitleSearch::Switcher(on_click) => field
+            .cursor_pointer()
+            .child(
                 div()
-                    .flex_none()
-                    .px(px(6.))
-                    .py(px(1.))
-                    .rounded(px(4.))
-                    .bg(theme::surface_raised())
-                    .text_size(px(11.))
-                    .child(SHORTCUT_HINT),
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(tr("shell.search_hint")),
             )
-        })
-        .on_click(move |event, window, cx| on_search(event, window, cx))
+            .children(shortcut)
+            .on_click(move |event, window, cx| on_click(event, window, cx)),
+        TitleSearch::Mail(mail) => field.cursor_text().child(
+            div().flex_1().min_w_0().child(
+                Input::new(&mail.input)
+                    .appearance(false)
+                    .bordered(false)
+                    .cleanable(true)
+                    .text_size(px(12.)),
+            ),
+        ),
+    }
 }
 
 impl RenderOnce for TitleBarRow {
@@ -326,14 +357,17 @@ impl RenderOnce for TitleBarRow {
             .border_b_0()
             .bg(theme::background())
             .child(row);
-        let on_search = self.on_search;
+        let search = self.search;
+        if let TitleSearch::Mail(mail) = &search {
+            mail.shown.set(span.is_some());
+        }
         div()
             .debug_selector(|| "shell/title-bar".into())
             .relative()
             .flex_none()
             .w_full()
             .child(bar)
-            .children(span.map(|span| search_box(span, on_search)))
+            .children(span.map(|span| search_box(span, search)))
     }
 }
 
@@ -350,8 +384,8 @@ mod tests {
     };
 
     use super::{
-        AppIcon, SEARCH_MIN_WIDTH, SEARCH_WIDTH, UpdateStatus, render_title_bar, search_span,
-        update_button,
+        AppIcon, SEARCH_MIN_WIDTH, SEARCH_WIDTH, TitleSearch, UpdateStatus, render_title_bar,
+        search_span, update_button,
     };
 
     struct CaptionHarness {
@@ -391,7 +425,7 @@ mod tests {
                     ]
                     .into_iter()
                     .flatten(),
-                    |_, _, _| {},
+                    TitleSearch::switcher(|_, _, _| {}),
                     |_, _, _| {},
                 ))
         }

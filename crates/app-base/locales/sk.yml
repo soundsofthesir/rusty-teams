@@ -457,6 +457,9 @@ outlook:
   unnamed_folder: "Priečinok bez názvu"
   empty_folders: "Nenašli sa žiadne poštové priečinky."
   empty_messages: "V tomto priečinku nie sú žiadne správy."
+  search_hint: "Hľadať v pošte"
+  search_results: "Výsledky"
+  no_results: "Žiadne výsledky."
   select_message: "Vyberte položku na čítanie"
   nothing_selected: "Nič nie je vybraté"
   new_email: "Nová správa"
@@ -1869,7 +1872,10 @@ composer:
     style_heading_2: "Nadpis 2"
     style_heading_3: "Nadpis 3"
   mention:
+    add_someone: "Pridať niekoho do chatu"
     channel: "Kanál"
+    everyone: "Upozorniť všetkých v chate"
+    suggestions: "Návrhy"
     tag: "Značka"
     team: "Tím"
   plus:

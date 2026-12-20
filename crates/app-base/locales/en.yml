@@ -457,6 +457,9 @@ outlook:
   unnamed_folder: Untitled folder
   empty_folders: No mail folders found.
   empty_messages: No messages in this folder.
+  search_hint: Search mail
+  search_results: Results
+  no_results: No results.
   select_message: Select an item to read
   nothing_selected: Nothing is selected
   new_email: New email

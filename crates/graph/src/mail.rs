@@ -202,6 +202,8 @@ pub struct MailMessage {
     #[serde(default)]
     pub conversation_id: Option<String>,
     #[serde(default)]
+    pub parent_folder_id: Option<String>,
+    #[serde(default)]
     pub subject: Option<String>,
     #[serde(default)]
     pub body_preview: Option<String>,
@@ -304,6 +306,13 @@ impl Graph {
                 &urls::mail_messages(folder_id, top),
                 Scope::graph(MAIL_SCOPE),
             )
+            .await?;
+        Ok(page.items)
+    }
+
+    pub async fn search_mail(&self, query: &str, top: usize) -> Result<Vec<MailMessage>> {
+        let page = self
+            .get_page(&urls::mail_search(query, top), Scope::graph(MAIL_SCOPE))
             .await?;
         Ok(page.items)
     }

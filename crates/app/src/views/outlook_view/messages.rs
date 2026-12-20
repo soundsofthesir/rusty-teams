@@ -41,12 +41,17 @@ impl OutlookView {
     pub(super) fn message_list(&self, width: Option<f32>, cx: &mut Context<Self>) -> Div {
         let skin = skin();
         let outlook = &self.state.read(cx).outlook;
-        let title = outlook
-            .selected_folder_id
-            .as_deref()
-            .and_then(|id| outlook.folders.iter().find(|folder| folder.id == id))
-            .map(folders::name)
-            .unwrap_or_else(|| tr("rail.outlook"));
+        let searching = outlook.search.is_some();
+        let title = if searching {
+            tr("outlook.search_results")
+        } else {
+            outlook
+                .selected_folder_id
+                .as_deref()
+                .and_then(|id| outlook.folders.iter().find(|folder| folder.id == id))
+                .map(folders::name)
+                .unwrap_or_else(|| tr("rail.outlook"))
+        };
         let mut list = v_flex()
             .id("outlook-messages")
             .flex_1()
@@ -63,6 +68,8 @@ impl OutlookView {
             let loading = outlook.messages_loading || outlook.folders_loading;
             list = list.child(notice(tr(if loading {
                 "outlook.loading"
+            } else if searching {
+                "outlook.no_results"
             } else {
                 "outlook.empty_messages"
             })));

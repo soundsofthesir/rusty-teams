@@ -58,7 +58,11 @@ impl OutlookView {
                     cx.notify();
                 })),
             );
-            let open = outlook.selected_folder_id.as_deref();
+            // Search results come from every folder, so none shows as open.
+            let open = outlook
+                .selected_folder_id
+                .as_deref()
+                .filter(|_| outlook.search.is_none());
             let favourites = favourites(outlook);
             let open_place = open.map(|open| {
                 let is_favourite = favourites.iter().any(|folder| folder.id == open);

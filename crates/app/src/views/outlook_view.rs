@@ -13,8 +13,11 @@ mod reader_files;
 mod recipients;
 mod skin;
 
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use graph::MailMessage;
@@ -27,6 +30,7 @@ use self::messages::RowTop;
 pub use self::reader_files::OUTLOOK_RECEIVED_TAG;
 use self::skin::{avatar_colors, skin};
 use super::avatar::person_avatar;
+use super::title_bar::MailSearchBox;
 use crate::app_state::{AppEvent, AppState};
 use crate::data::AvatarState;
 use crate::format;
@@ -60,7 +64,12 @@ pub struct OutlookView {
     favourite_open: bool,
     mailbox_collapsed: bool,
     compose: Option<Entity<ComposePane>>,
+    /// The title bar's search box while this tab is open.
+    search: MailSearchBox,
+    /// The search the list showed when the box was last in step with it.
+    shown_search: Option<String>,
     _observation: Subscription,
+    _search_events: Subscription,
 }
 
 fn outlook_event(event: &AppEvent) -> bool {
@@ -79,6 +88,7 @@ impl OutlookView {
         let observation =
             cx.subscribe_in(&state, window, |this, _, event: &AppEvent, window, cx| {
                 if matches!(event, AppEvent::Outlook) {
+                    this.follow_search(window, cx);
                     this.keep_list_steady(cx);
                     this.follow_compose(window, cx);
                     this.request_sender_photos(cx);
@@ -87,6 +97,12 @@ impl OutlookView {
                     cx.notify();
                 }
             });
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("outlook.search_hint")));
+        let search_events = cx.subscribe_in(&input, window, Self::on_search_event);
+        let search = MailSearchBox {
+            input,
+            shown: Rc::new(Cell::new(false)),
+        };
         OutlookView {
             state,
             folders_scroll: ScrollHandle::new(),
@@ -98,8 +114,46 @@ impl OutlookView {
             favourite_open: true,
             mailbox_collapsed: false,
             compose: None,
+            search,
+            shown_search: None,
             _observation: observation,
+            _search_events: search_events,
         }
+    }
+
+    pub fn search_box(&self) -> MailSearchBox {
+        self.search.clone()
+    }
+
+    /// Enter searches; emptying the box goes back to the open folder.
+    fn on_search_event(
+        &mut self,
+        input: &Entity<InputState>,
+        event: &InputEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let query = input.read(cx).value().to_string();
+        match event {
+            InputEvent::PressEnter { .. } => self
+                .state
+                .update(cx, |state, cx| state.search_outlook_mail(&query, cx)),
+            InputEvent::Change if query.trim().is_empty() => self
+                .state
+                .update(cx, |state, cx| state.clear_outlook_search(cx)),
+            _ => {}
+        }
+    }
+
+    /// Picking a folder ends a search, and then the box empties too.
+    fn follow_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = self.state.read(cx).outlook.search.clone();
+        if search.is_none() && self.shown_search.is_some() {
+            self.search
+                .input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.shown_search = search;
     }
 
     /// One pane per mail that is being written.

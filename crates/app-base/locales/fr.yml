@@ -441,6 +441,9 @@ outlook:
   unnamed_folder: Dossier sans nom
   empty_folders: Aucun dossier de courrier trouvé.
   empty_messages: Aucun message dans ce dossier.
+  search_hint: Rechercher dans les e-mails
+  search_results: Résultats
+  no_results: Aucun résultat.
   select_message: Sélectionnez un élément à lire
   nothing_selected: Aucun élément sélectionné
   new_email: Nouveau message

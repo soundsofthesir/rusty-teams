@@ -115,7 +115,7 @@ impl AppState {
         folder_id: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.outlook.selected_folder_id.as_deref() == Some(folder_id) {
+        if self.outlook.folder_of(message_id).as_deref() == Some(folder_id) {
             return;
         }
         let Some(writer) = self.outlook_writer(cx) else {
@@ -148,7 +148,9 @@ impl AppState {
                     async move { graph_of(&engine).move_mail(&id, &destination).await },
                     move |state, moved, cx| match moved {
                         Some(new_id) => {
-                            if state.outlook.selected_folder_id.as_ref() == Some(&folder_id) {
+                            if state.outlook.search.is_none()
+                                && state.outlook.selected_folder_id.as_ref() == Some(&folder_id)
+                            {
                                 state.load_outlook_messages(cx);
                             }
                             state.confirm_outlook_move(new_id, taken.from, &folder_id, cx);
