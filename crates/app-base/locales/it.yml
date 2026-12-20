@@ -482,7 +482,7 @@ outlook:
   clear_flag: "Cancella contrassegno"
   moved: "Spostato in %{folder}"
   sent: "Inviato"
-  discard: "Rimuovi"
+  discard: "Scarta"
   subject: "Aggiungi un oggetto"
   not_sent: "Non inviato: %{reason}"
   not_saved: "Bozza non salvata: %{reason}"
