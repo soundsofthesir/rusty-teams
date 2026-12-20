@@ -457,6 +457,9 @@ outlook:
   unnamed_folder: "Folder bez nazwy"
   empty_folders: "Nie znaleziono folderów poczty."
   empty_messages: "Brak wiadomości w tym folderze."
+  search_hint: Szukaj poczty
+  search_results: Wyniki
+  no_results: Brak wyników.
   select_message: "Wybierz element do przeczytania"
   nothing_selected: "Nic nie wybrano"
   new_email: "Nowa wiadomość"
