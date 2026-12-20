@@ -1872,7 +1872,10 @@ composer:
     style_heading_2: Titolo 2
     style_heading_3: Titolo 3
   mention:
+    add_someone: Aggiungi qualcuno alla chat
     channel: Canale
+    everyone: Invia una notifica a tutti nella chat
+    suggestions: Suggerimenti
     tag: Tag
     team: Team
   plus:

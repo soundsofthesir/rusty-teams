@@ -457,6 +457,9 @@ outlook:
   unnamed_folder: "未命名文件夹"
   empty_folders: "未找到邮件文件夹。"
   empty_messages: "此文件夹中没有邮件。"
+  search_hint: "搜索邮件"
+  search_results: "结果"
+  no_results: "无结果。"
   select_message: "选择要阅读的项目"
   nothing_selected: "未选择任何内容"
   new_email: "新邮件"
@@ -1869,7 +1872,10 @@ composer:
     style_heading_2: "标题 2"
     style_heading_3: "标题 3"
   mention:
+    add_someone: "将某人添加到聊天"
     channel: "频道"
+    everyone: "通知聊天中的所有人"
+    suggestions: "建议"
     tag: "标记"
     team: "团队"
   plus:
