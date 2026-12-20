@@ -110,6 +110,6 @@ the app's palette. The command bar holds only commands that work.
   back into the Inbox do not. It follows the app's notification settings: Do not
   disturb, quiet times, paused notifications, banners and sound, and the message preview
   setting, which hides the subject. One toast collects the new mail and opens the newest
-  one in the Inbox. It stays quiet while the Outlook tab is in front, and while the window
-  shows a guest org. Mail in other folders, such as one an Outlook rule sorts into, does
+  one in the Inbox, switching the window back from a guest org first. It stays quiet
+  while the Outlook tab is in front. Mail in other folders, such as one an Outlook rule sorts into, does
   not notify.

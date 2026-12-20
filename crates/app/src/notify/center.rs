@@ -593,6 +593,8 @@ impl NotificationCenter {
             AppEvent::Ring if *source == self.home => self.on_rings_changed(cx),
             AppEvent::MeetingReminder if *source == self.home => self.on_meeting_reminder(cx),
             AppEvent::MeetingChime if *source == self.home => self.on_meeting_chime(cx),
+            // The mailbox is the home org's, also while the window shows a guest org.
+            AppEvent::NewMail(mails) if *source == self.home => self.present_new_mail(mails, cx),
             AppEvent::CallTone(tone) if *source == self.calls => self.on_call_tone(*tone, cx),
             AppEvent::Call if *source == self.calls => self.sync_call_sounds(cx),
             _ if *source != self.app => {}
@@ -604,7 +606,6 @@ impl NotificationCenter {
             AppEvent::FollowedStatus { user_id, text } => {
                 self.present_status_change(user_id, &text, cx)
             }
-            AppEvent::NewMail(mails) => self.present_new_mail(mails, cx),
             _ => {}
         }
         // Rings, reminders, calls and calendar edits need the tick; presence, typing,
@@ -841,7 +842,10 @@ impl NotificationCenter {
     /// Quiet while the Outlook tab is in front: the mail shows there.
     fn present_new_mail(&mut self, mails: &[NewMail], cx: &mut Context<Self>) {
         let decision = self.own_feature_decision(cx);
-        if !decision.toast || (self.app.read(cx).outlook.visible && self.main_window_active(cx)) {
+        let in_front = self.app == self.home
+            && self.home.read(cx).outlook.visible
+            && self.main_window_active(cx);
+        if !decision.toast || in_front {
             return;
         }
         let now = Instant::now();
@@ -863,10 +867,26 @@ impl NotificationCenter {
         self.sync_windows(cx);
     }
 
+    /// The home org's window opens the mail while it may still be hidden, then shows.
     fn open_mail(&mut self, message_id: &str, cx: &mut Context<Self>) {
         self.raise_main_window(cx);
-        self.app
+        self.home
             .update(cx, |state, cx| state.show_new_outlook_mail(message_id, cx));
+        if self.app == self.home {
+            return;
+        }
+        let home_org = self
+            .home
+            .read(cx)
+            .orgs
+            .list
+            .iter()
+            .find(|org| !org.guest)
+            .cloned();
+        if let Some(org) = home_org {
+            self.app
+                .update(cx, |state, cx| state.switch_org(&org, None, cx));
+        }
     }
 
     pub fn present_agent_run(&mut self, run: &AgentRun, cx: &mut Context<Self>) {

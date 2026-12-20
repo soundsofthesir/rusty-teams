@@ -62,8 +62,9 @@ impl NewMailWatch {
         let fresh = inbox
             .iter()
             .filter(|message| !message.is_read && !self.seen.contains(&message.id))
-            .filter(|message| {
-                since.is_none_or(|since| message.received_at().is_some_and(|at| at >= since))
+            .filter(|message| match (since, message.received_at()) {
+                (Some(since), Some(at)) => at >= since,
+                _ => true,
             })
             .map(NewMail::of)
             .collect();
@@ -214,6 +215,17 @@ mod tests {
         watch.take(&inbox);
         inbox.insert(0, mail("same time", 10, false));
         assert_eq!(ids(&watch.take(&inbox)), ["same time"]);
+    }
+
+    #[test]
+    fn new_mail_without_a_time_still_notifies() {
+        let mut watch = NewMailWatch::default();
+        watch.take(&[mail("old", 10, false)]);
+        let undated = MailMessage {
+            id: "undated".to_owned(),
+            ..MailMessage::default()
+        };
+        assert_eq!(ids(&watch.take(&[undated])), ["undated"]);
     }
 
     #[test]
