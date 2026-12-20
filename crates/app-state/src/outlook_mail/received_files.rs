@@ -197,12 +197,22 @@ impl AppState {
     }
 
     fn save_outlook_file(&mut self, key: DownloadKey, target: PathBuf, cx: &mut Context<Self>) {
-        if !self.outlook.received.saves.begin(&key) {
+        let name = target
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !self
+            .outlook
+            .received
+            .saves
+            .begin(&key, &name, &app_base::ui_locale::tr("rail.outlook"))
+        {
             return;
         }
         self.outlook_changed(cx);
         if self.mode.demo {
-            let outcome = downloads::write_demo_file(&target).map_err(|error| short_error(&error));
+            let outcome =
+                downloads::write_demo_file(&target, None).map_err(|error| short_error(&error));
             self.outlook.received.saves.finish(&key, outcome);
             return;
         }
@@ -211,7 +221,7 @@ impl AppState {
             self.outlook.received.saves.finish(&key, outcome);
             return;
         };
-        let part = match PartFile::create_at(&target) {
+        let part = match PartFile::create_at(&target, None) {
             Ok(part) => part,
             Err(error) => {
                 self.outlook
@@ -311,8 +321,8 @@ mod tests {
     fn two_files_of_one_name_are_both_kept_and_no_part_stays_behind() {
         let folder = tempfile::tempdir().unwrap();
         let target = folder.path().join("image.png");
-        let first = PartFile::create_at(&target).unwrap();
-        let second = PartFile::create_at(&target).unwrap();
+        let first = PartFile::create_at(&target, None).unwrap();
+        let second = PartFile::create_at(&target, None).unwrap();
         assert_eq!(write_file(second, b"second").unwrap(), target);
         let renamed = write_file(first, b"first").unwrap();
         assert_eq!(renamed, folder.path().join("image (1).png"));
