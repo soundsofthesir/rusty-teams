@@ -43,6 +43,8 @@ notice:
   personal_reaction_unavailable: "Non ancora disponibile in Teams Free personale: reazione non inviata"
   personal_delete_unavailable: "Non ancora disponibile in Teams Free personale: messaggio non eliminato"
   personal_reply_unavailable: "Non ancora disponibile in Teams Free personale: è possibile inviare solo semplici messaggi di chat"
+  personal_library_download_unavailable: "Non ancora disponibile in Teams Free personale: i download dalla raccolta file non sono supportati"
+  personal_link_download_unavailable: "Non ancora disponibile in Teams Free personale: questo collegamento al file non può essere scaricato"
 settings:
   search:
     no_results: Nessuna impostazione trovata
@@ -833,6 +835,8 @@ calls:
     err_other_outlook_rsvp: I calendari Outlook di sola lettura non consentono di rispondere agli inviti
     err_cancelled: La richiesta è stata annullata.
     partial_create: "Link della riunione pronto, ma scrittura nel calendario non riuscita per %{calendars}: %{url}"
+    caldav_save_only: "Riunione salvata, ma questo calendario CalDAV non può inviare inviti: %{url}"
+    invites_unsent: "Riunione salvata, ma gli inviti non sono stati inviati: %{url}"
     repeat_never: Non si ripete
     repeat_daily: Ogni giorno
     repeat_weekdays: Giorni lavorativi
@@ -1735,6 +1739,9 @@ conversation:
   no_posts: Non ci sono ancora post in questo canale
 proposal:
   send_and_allow: Invia e consenti per
+  pill_unreact: "rimuovi %{emoji}"
+  pill_delete: "elimina questo messaggio"
+  pill_edit: "modifica il testo in"
   duration_minutes: "%{minutes} min"
   duration_hours: "%{hours} h"
   duration_hours_minutes: "%{hours} h %{minutes} min"
@@ -1869,7 +1876,10 @@ composer:
     style_heading_2: Titolo 2
     style_heading_3: Titolo 3
   mention:
+    add_someone: Aggiungi qualcuno alla chat
     channel: Canale
+    everyone: Notifica tutti nella chat
+    suggestions: Suggerimenti
     tag: Tag
     team: Team
   plus:
@@ -2528,6 +2538,7 @@ message_row:
   send_now: Invia ora
 new_chat:
   group_name_placeholder: Nome del gruppo (facoltativo)
+  invite_email: "Invita %{email}"
   name: Nome
   new_group: "Nuova chat di gruppo con te e %{count} persone"
   no_messages: Ancora nessun messaggio. Invia un saluto.
@@ -2715,6 +2726,9 @@ agent_api:
   could_not_create: "Impossibile creare %{subject}: %{reason}"
   proposes_reply: "%{agent} propone una risposta"
   proposes_reaction: "%{agent} propone una reazione"
+  proposes_edit: "%{agent} propone una modifica"
+  proposes_delete: "%{agent} propone di eliminare un messaggio"
+  proposes_unreact: "%{agent} propone di rimuovere una reazione"
   headline_in: "%{title} in %{chat}"
   reaction_to: "%{glyph} a: %{excerpt}"
   not_in_contacts: "%{name} (non presente nei tuoi contatti)"

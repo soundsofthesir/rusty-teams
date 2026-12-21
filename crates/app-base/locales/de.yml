@@ -43,6 +43,8 @@ notice:
   personal_reaction_unavailable: "Auf persönlichem Teams Free noch nicht verfügbar: Reaktion nicht gesendet"
   personal_delete_unavailable: "Auf persönlichem Teams Free noch nicht verfügbar: Nachricht nicht gelöscht"
   personal_reply_unavailable: "Auf persönlichem Teams Free noch nicht verfügbar: Es können nur einfache Chat-Nachrichten gesendet werden"
+  personal_library_download_unavailable: "Auf persönlichem Teams Free noch nicht verfügbar: Downloads aus der Dateibibliothek werden nicht unterstützt"
+  personal_link_download_unavailable: "Auf persönlichem Teams Free noch nicht verfügbar: Dieser Dateilink kann nicht heruntergeladen werden"
 settings:
   search:
     no_results: Keine Einstellungen gefunden
@@ -833,6 +835,8 @@ calls:
     err_other_outlook_rsvp: "Schreibgeschützte Outlook-Kalender können keine Antwort senden"
     err_cancelled: "Die Anfrage wurde abgebrochen."
     partial_create: "Besprechungslink bereit, aber das Schreiben in den Kalender ist fehlgeschlagen für %{calendars}: %{url}"
+    caldav_save_only: "Besprechung gespeichert, aber dieser CalDAV-Kalender kann keine Einladungen senden: %{url}"
+    invites_unsent: "Besprechung gespeichert, aber die Einladungen wurden nicht gesendet: %{url}"
     repeat_never: "Wird nicht wiederholt"
     repeat_daily: "Täglich"
     repeat_weekdays: "Werktags"
@@ -1735,6 +1739,9 @@ conversation:
   no_posts: "In diesem Kanal gibt es noch keine Beiträge"
 proposal:
   send_and_allow: Senden und erlauben für
+  pill_unreact: "%{emoji} entfernen"
+  pill_delete: "diese Nachricht löschen"
+  pill_edit: "Text ändern in"
   duration_minutes: "%{minutes} Min."
   duration_hours: "%{hours} Std."
   duration_hours_minutes: "%{hours} Std. %{minutes} Min."
@@ -2531,6 +2538,7 @@ message_row:
   send_now: "Jetzt senden"
 new_chat:
   group_name_placeholder: "Gruppenname (optional)"
+  invite_email: "%{email} einladen"
   name: "Name"
   new_group: "Neuer Gruppenchat mit Ihnen und %{count} Personen"
   no_messages: "Noch keine Nachrichten. Sag Hallo."
@@ -2718,6 +2726,9 @@ agent_api:
   could_not_create: "%{subject} konnte nicht erstellt werden: %{reason}"
   proposes_reply: "%{agent} schlägt eine Antwort vor"
   proposes_reaction: "%{agent} schlägt eine Reaktion vor"
+  proposes_edit: "%{agent} schlägt eine Änderung vor"
+  proposes_delete: "%{agent} schlägt vor, eine Nachricht zu löschen"
+  proposes_unreact: "%{agent} schlägt vor, eine Reaktion zu entfernen"
   headline_in: "%{title} in %{chat}"
   reaction_to: "%{glyph} auf: %{excerpt}"
   not_in_contacts: "%{name} (nicht in Ihren Kontakten)"

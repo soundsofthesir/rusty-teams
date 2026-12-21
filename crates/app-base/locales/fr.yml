@@ -43,6 +43,8 @@ notice:
   personal_reaction_unavailable: "Pas encore disponible sur Teams Free personnel : réaction non envoyée"
   personal_delete_unavailable: "Pas encore disponible sur Teams Free personnel : message non supprimé"
   personal_reply_unavailable: "Pas encore disponible sur Teams Free personnel : seuls les messages de conversation simples peuvent être envoyés"
+  personal_library_download_unavailable: "Pas encore disponible sur Teams Free personnel : les téléchargements depuis la bibliothèque de fichiers ne sont pas pris en charge"
+  personal_link_download_unavailable: "Pas encore disponible sur Teams Free personnel : ce lien de fichier ne peut pas être téléchargé"
 settings:
   search:
     no_results: Aucun paramètre trouvé
@@ -828,6 +830,8 @@ calls:
     err_other_outlook_rsvp: "Impossible de répondre aux invitations dans les calendriers Outlook en lecture seule"
     err_cancelled: "La requête a été annulée."
     partial_create: "Lien de réunion prêt, mais l'écriture dans le calendrier a échoué pour %{calendars} : %{url}"
+    caldav_save_only: "Réunion enregistrée, mais ce calendrier CalDAV ne peut pas envoyer d'invitations : %{url}"
+    invites_unsent: "Réunion enregistrée, mais les invitations n'ont pas été envoyées : %{url}"
     repeat_never: "Ne se répète pas"
     repeat_daily: "Tous les jours"
     repeat_weekdays: "Jours ouvrés"
@@ -1736,6 +1740,9 @@ conversation:
   no_posts: "Aucune publication dans ce canal pour le moment"
 proposal:
   send_and_allow: Envoyer et autoriser pendant
+  pill_unreact: "retirer %{emoji}"
+  pill_delete: "supprimer ce message"
+  pill_edit: "remplacer le texte par"
   duration_minutes: "%{minutes} min"
   duration_hours: "%{hours} h"
   duration_hours_minutes: "%{hours} h %{minutes} min"
@@ -2532,6 +2539,7 @@ message_row:
   send_now: "Envoyer maintenant"
 new_chat:
   group_name_placeholder: "Nom du groupe (facultatif)"
+  invite_email: "Inviter %{email}"
   name: "Nom"
   new_group: "Nouvelle conversation de groupe avec vous et %{count} personnes"
   no_messages: "Aucun message pour l'instant. Dites bonjour."
@@ -2719,6 +2727,9 @@ agent_api:
   could_not_create: "Impossible de créer %{subject} : %{reason}"
   proposes_reply: "%{agent} propose une réponse"
   proposes_reaction: "%{agent} propose une réaction"
+  proposes_edit: "%{agent} propose une modification"
+  proposes_delete: "%{agent} propose de supprimer un message"
+  proposes_unreact: "%{agent} propose de retirer une réaction"
   headline_in: "%{title} dans %{chat}"
   reaction_to: "%{glyph} à : %{excerpt}"
   not_in_contacts: "%{name} (ne figure pas dans vos contacts)"

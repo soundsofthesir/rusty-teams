@@ -5281,6 +5281,7 @@ pub(crate) mod frames {
             user_id: "demo-picked".to_owned(),
             name: name.to_owned(),
             mail: None,
+            aliases: Vec::new(),
             organization: None,
         };
         visual
