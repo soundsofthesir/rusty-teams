@@ -127,6 +127,8 @@ fn describe_mail(model: &ToastModel, preview_on: bool) -> ToastText {
         subtitle: tr("rail.outlook"),
         preview,
         image_only: false,
+        // A subject is plain text: `:name:` in it is never an org emoji.
+        emoji: Vec::new(),
     }
 }
 
