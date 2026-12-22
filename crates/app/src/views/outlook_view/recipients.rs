@@ -20,9 +20,9 @@ use crate::app_state::AppState;
 use crate::i18n::tr;
 use crate::runtime;
 use crate::theme::{self, ElevatedSurface as _};
-use crate::views::new_chat::{self, Pick};
-use crate::views::switcher::clamp_highlight;
 use crate::views::widgets::icon;
+use app_people::views::new_chat::{self, Pick};
+use app_people::views::switcher::clamp_highlight;
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
 const SUGGESTION_LIMIT: usize = 6;

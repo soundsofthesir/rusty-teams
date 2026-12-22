@@ -15,8 +15,10 @@ use super::skin::skin;
 use crate::app_state::{AppEvent, AppState};
 use crate::i18n::{tr, tr_with};
 use crate::outlook_mail::{ComposeFiles, ComposeStep, ComposeText, FileSource, OutlookCompose};
-use crate::views::attachment_tray::{Destination, PasteAction, paste_action, prepare_pasted_image};
 use crate::views::widgets::icon;
+use app_composer::views::attachment_tray::{
+    Destination, PasteAction, paste_action, prepare_pasted_image,
+};
 
 pub const OUTLOOK_COMPOSE_TAG: &str = "shell/islands/outlook/compose";
 pub const OUTLOOK_SEND_TAG: &str = "outlook-compose/send";

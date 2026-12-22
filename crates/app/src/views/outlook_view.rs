@@ -20,10 +20,13 @@ use gpui_kit::*;
 use graph::MailMessage;
 
 use self::compose::ComposePane;
+#[cfg(test)]
 pub use self::compose::{OUTLOOK_ATTACH_TAG, OUTLOOK_COMPOSE_TAG, OUTLOOK_SEND_TAG};
+#[cfg(test)]
 pub use self::compose_files::OUTLOOK_FILES_TAG;
 use self::day_group::DayGroup;
 use self::messages::RowTop;
+#[cfg(test)]
 pub use self::reader_files::OUTLOOK_RECEIVED_TAG;
 use self::skin::{avatar_colors, skin};
 use super::avatar::person_avatar;

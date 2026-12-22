@@ -14,8 +14,8 @@ use crate::app_state::AppState;
 use crate::format;
 use crate::i18n::{tr, tr_with};
 use crate::outlook_mail::{ComposeFiles, PendingFile};
-use crate::views::attachments::file_badge;
 use crate::views::widgets::icon;
+use app_widgets::views::file_badge::file_badge;
 
 pub const OUTLOOK_FILES_TAG: &str = "outlook-compose/files";
 const CHIP_WIDTH: f32 = 230.;
