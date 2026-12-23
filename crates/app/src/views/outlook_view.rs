@@ -32,7 +32,7 @@ use self::skin::{avatar_colors, skin};
 use super::avatar::person_avatar;
 use crate::app_state::{AppEvent, AppState};
 use crate::data::AvatarState;
-use crate::format;
+use app_base::format;
 use crate::i18n::tr;
 
 pub const OUTLOOK_TAG: &str = "shell/islands/outlook";

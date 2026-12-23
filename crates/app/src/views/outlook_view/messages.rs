@@ -21,9 +21,9 @@ use super::{
     OUTLOOK_LIST_TAG, OUTLOOK_REFRESH_TAG, OutlookView, PANEL_HEADER_HEIGHT, error_block, notice,
     sender_name, subject_label,
 };
-use crate::format::{self, WeekdayWidth, Zone};
 use crate::i18n::tr;
 use crate::views::widgets::icon;
+use app_base::format::{self, WeekdayWidth, Zone};
 
 const ROW_HEIGHT: f32 = 77.;
 const DAY_HEIGHT: f32 = 37.;

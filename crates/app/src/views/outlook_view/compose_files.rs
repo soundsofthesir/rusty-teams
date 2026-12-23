@@ -11,11 +11,11 @@ use teams_core::FileKind;
 use super::reader::attachments_label;
 use super::skin::skin;
 use crate::app_state::AppState;
-use crate::format;
 use crate::i18n::{tr, tr_with};
-use crate::outlook_mail::{ComposeFiles, PendingFile};
 use crate::views::widgets::icon;
-use app_widgets::views::file_badge::file_badge;
+use app_base::format;
+use app_ui_kit::file_badge::file_badge;
+use state::outlook_mail::{ComposeFiles, PendingFile};
 
 pub const OUTLOOK_FILES_TAG: &str = "outlook-compose/files";
 const CHIP_WIDTH: f32 = 230.;
