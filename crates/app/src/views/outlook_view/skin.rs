@@ -4,7 +4,6 @@
 use gpui_kit::Hsla;
 
 use crate::theme::{self, Shade, color};
-use app_base::format;
 
 pub(super) struct Skin {
     /// Behind the panels and under the folder list.

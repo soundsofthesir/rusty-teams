@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use chatsvc::{PresenceUpdate, Realtime, RealtimeConfig, RealtimeEvent, StatusKind, TypingEvent};
+use chatsvc::{
+    Confirmed, PresenceUpdate, Realtime, RealtimeConfig, RealtimeEvent, StatusKind, TypingEvent,
+};
 use chrono::{DateTime, Utc};
 use gpui_kit::*;
 use store::account::Account;
@@ -125,6 +127,8 @@ pub enum AppEvent {
     TaskDialog,
     Typing,
     LocalPreviews,
+    /// Drafts from another Teams client replaced local ones.
+    StoredDrafts,
     Outbox(String),
     Scheduled,
     Pins(String),
@@ -241,7 +245,7 @@ pub struct AppState {
     /// The personal realtime client is started once, on the first successful PersonalSession event.
     personal_realtime_started: bool,
     /// Bumped when a personal session is withdrawn, so an old realtime receiver cannot apply later.
-    personal_realtime_generation: u64,
+    pub(crate) personal_realtime_generation: u64,
     /// Receipts awaiting the personal transport; retried on the next open or session reconnect.
     pending_receipts: Arc<Mutex<HashMap<String, String>>>,
     work_read_marks: crate::read_receipt::WorkReadMarks,
@@ -269,6 +273,8 @@ pub struct AppState {
     pub live: LiveState,
     pub last_sync: Option<DateTime<Utc>>,
     pub mode: Mode,
+    /// Copilot answered that this account may not write with it.
+    pub copilot_refused: bool,
     pub directory: Directory,
     pub collapsed: HashSet<String>,
     pub expanded_lists: HashSet<String>,
@@ -290,6 +296,8 @@ pub struct AppState {
     pub org_opener: Option<crate::backend::OrgOpener>,
     /// Another loaded org holds the call: one call at a time across orgs, like Teams.
     pub call_elsewhere: bool,
+    /// The call window comes to the front at its next check, also when it is open already.
+    pub raise_call_window: bool,
     pub pending_jump: Option<MessageJump>,
     /// A message link waiting until a sync brings its conversation into the sidebar.
     pub pending_link: Option<crate::call::remote_command::PendingLink>,
@@ -317,8 +325,12 @@ pub struct AppState {
     pub local_previews: HashMap<String, LocalPreview>,
     pub quick_view: Option<QuickView>,
     pub manage_team: Option<crate::manage_team::ManageTeam>,
+    pub search_page: Option<crate::search_page::SearchPage>,
     pub scheduled: Vec<ScheduledDraft>,
     pub scheduled_polling: bool,
+    pub(crate) draft_sync: crate::draft_sync::DraftSyncLock,
+    pub(crate) draft_sync_timer: Option<Task<()>>,
+    pub(crate) drafts_changed_in_teams: bool,
     pub saved: SavedSet,
     pub downloads: app_base::downloads::Downloads,
     pub downloads_open: bool,
@@ -356,11 +368,23 @@ pub struct AppState {
     // the window that asked, so the viewer opens there and not behind a call window
     pub media_viewer_request: Option<(WindowId, MediaViewerRequest)>,
     pub own_status: PresenceStatus,
+    pub out_of_office: Option<crate::out_of_office::OutOfOfficeSettings>,
+    pub out_of_office_saving: bool,
+    pub mailbox_time_zone: Option<String>,
+    pub(crate) out_of_office_generation: u64,
+    pub(crate) out_of_office_read_seq: u64,
+    pub(crate) out_of_office_applied_seq: u64,
+    pub out_of_office_snapshot: Option<graph::AutomaticRepliesSetting>,
+    pub(crate) server_out_of_office: Option<(bool, Option<String>)>,
+    pub(crate) out_of_office_timer_target: Option<chrono::DateTime<chrono::Utc>>,
+    pub(crate) out_of_office_timer: Option<gpui_kit::Task<()>>,
     pub notifications_paused_until: Option<chrono::DateTime<chrono::Utc>>,
     pub weekly_pause: crate::notify::pause::WeeklyPause,
     pub own_email: String,
     pub own_time_zone: Option<String>,
     pub own_time_zone_requested: bool,
+    /// The mailbox's Outlook categories in their order. The calendar state reads them.
+    pub outlook_categories: Vec<graph::OutlookCategory>,
     pub status_menu_open: bool,
     pub status_message_request: bool,
     pub profiles: ProfileCache,
@@ -374,8 +398,14 @@ pub struct AppState {
     /// row observes it, so the call window does not redraw with the level.
     pub call_mic_level: Option<Entity<CallMedia>>,
     pub call_launcher: Option<Arc<CallLauncher>>,
+    /// A meeting link opened from another app before calls were ready, and since when.
+    pub link_waiting_for_calls: Option<(String, std::time::Instant)>,
+    /// Teardown task for a withdrawn/replaced personal launcher so the next launch waits for it.
+    personal_call_stop: Option<tokio::task::JoinHandle<()>>,
     #[cfg(test)]
     pub(crate) next_demo_call: Option<calling::CallHandle>,
+    #[cfg(test)]
+    pub(crate) next_meeting_lookup: Option<crate::call::join::MeetingLookup>,
     pub(crate) call_presence: Option<crate::call::actions::CallPresenceHandle>,
     pub system_mic: crate::call::system_mic::SystemMic,
     pub call_count: u64,
@@ -388,6 +418,7 @@ pub struct AppState {
     pub actions_on_right_click: bool,
     pub channel_post_order: crate::chat_settings_actions::ChannelPostOrder,
     marking_channels_read: bool,
+    pub status_icons: crate::chat_settings_actions::StatusIcons,
     pub demo_chat_desktop: HashMap<String, teams_core::DesktopNotifications>,
     pub call_share_motion: bool,
     pub call_share_standout: bool,
@@ -415,6 +446,7 @@ pub struct AppState {
     pub join_options: crate::call::JoinOptions,
     pub meeting_toasts: crate::call::MeetingToasts,
     pub demo_meetings: Vec<chatsvc::CalendarEvent>,
+    pub(crate) demo_edits: Vec<(String, crate::call::schedule::MeetingDraft)>,
     pub regional_prefs: crate::regional::RegionalPrefs,
     pub call_backgrounds: crate::call::BackgroundLibrary,
     pub(crate) preview_backgrounds_pending: bool,
@@ -544,6 +576,7 @@ impl AppState {
         let actions_on_right_click =
             crate::chat_settings_actions::stored_actions_on_right_click(&store);
         let channel_post_order = crate::chat_settings_actions::stored_channel_post_order(&store);
+        let status_icons = crate::chat_settings_actions::stored_status_icons(&store);
         let mailbox_locale =
             crate::call::calendar_prefs::load_calendar_prefs(&store).mailbox_locale;
         let regional_prefs = crate::regional_format::load_regional_prefs(&store);
@@ -593,6 +626,7 @@ impl AppState {
             live: LiveState::Off,
             last_sync: None,
             mode,
+            copilot_refused: false,
             directory: Directory::default(),
             collapsed: HashSet::new(),
             expanded_lists: HashSet::new(),
@@ -606,6 +640,7 @@ impl AppState {
             shown: true,
             org_opener: None,
             call_elsewhere: false,
+            raise_call_window: false,
             pending_jump: None,
             pending_link: None,
             cards: CardState::default(),
@@ -630,8 +665,12 @@ impl AppState {
             local_previews: HashMap::new(),
             quick_view: None,
             manage_team: None,
+            search_page: None,
             scheduled: Vec::new(),
             scheduled_polling: false,
+            draft_sync: Default::default(),
+            draft_sync_timer: None,
+            drafts_changed_in_teams: false,
             saved: SavedSet::default(),
             downloads: Default::default(),
             downloads_history_loaded: false,
@@ -658,11 +697,22 @@ impl AppState {
             forward_selection: None,
             media_viewer_request: None,
             own_status: PresenceStatus::default(),
+            out_of_office: None,
+            out_of_office_saving: false,
+            mailbox_time_zone: None,
+            out_of_office_generation: 0,
+            out_of_office_read_seq: 0,
+            out_of_office_applied_seq: 0,
+            out_of_office_snapshot: None,
+            server_out_of_office: None,
+            out_of_office_timer_target: None,
+            out_of_office_timer: None,
             notifications_paused_until,
             weekly_pause,
             own_email: String::new(),
             own_time_zone: None,
             own_time_zone_requested: false,
+            outlook_categories: Vec::new(),
             status_menu_open: false,
             status_message_request: false,
             profiles: ProfileCache::new(),
@@ -674,8 +724,12 @@ impl AppState {
             call_media: None,
             call_mic_level: None,
             call_launcher: None,
+            link_waiting_for_calls: None,
+            personal_call_stop: None,
             #[cfg(test)]
             next_demo_call: None,
+            #[cfg(test)]
+            next_meeting_lookup: None,
             call_presence: None,
             system_mic: Default::default(),
             call_count: 0,
@@ -688,6 +742,7 @@ impl AppState {
             actions_on_right_click,
             channel_post_order,
             marking_channels_read: false,
+            status_icons,
             demo_chat_desktop: HashMap::new(),
             call_share_motion: false,
             call_share_standout: false,
@@ -712,6 +767,7 @@ impl AppState {
             join_options: crate::call::JoinOptions::default(),
             meeting_toasts: crate::call::MeetingToasts::default(),
             demo_meetings: Vec::new(),
+            demo_edits: Vec::new(),
             regional_prefs,
             call_backgrounds: if mode.demo {
                 crate::call::demo_library()
@@ -1552,7 +1608,8 @@ impl AppState {
     fn close_pages(&mut self) -> bool {
         let left_quick_view = self.quick_view.take().is_some();
         let left_manage_team = self.manage_team.take().is_some();
-        left_quick_view || left_manage_team
+        let left_search_page = self.search_page.take().is_some();
+        left_quick_view || left_manage_team || left_search_page
     }
 
     fn on_done(
@@ -1602,16 +1659,25 @@ impl AppState {
         let Some(engine) = self.engine.clone() else {
             return Vec::new();
         };
+        let own_user_id = self.directory.me.as_ref().map(|me| me.user_id.clone());
+        let own_oof_known = self.out_of_office.is_some() || self.server_out_of_office.is_some();
         user_ids
             .iter()
             .cloned()
             .filter(|user_id| {
-                let Some(kind) = data::presence_kind(&engine, user_id) else {
+                let Some(raw_kind) = data::presence_kind(&engine, user_id) else {
                     return false;
                 };
-                let activity_changed = self
-                    .directory
-                    .set_activity(user_id, data::presence_activity(&engine, user_id));
+                let raw_activity = data::presence_activity(&engine, user_id);
+                let (kind, activity) = crate::out_of_office::effective_presence(
+                    user_id,
+                    own_user_id.as_deref(),
+                    &self.own_status,
+                    own_oof_known,
+                    raw_kind,
+                    raw_activity,
+                );
+                let activity_changed = self.directory.set_activity(user_id, activity);
                 let previous = self.directory.presence_of(user_id);
                 // After a failed read, only a different value shows that the engine heard of them.
                 let unheard = self.directory.presence_retry.contains(user_id)
@@ -1694,6 +1760,9 @@ impl AppState {
                 detail_changed |= self
                     .directory
                     .set_hide_offline_badge(&presence.user_id, hide_offline_badge);
+                detail_changed |= self
+                    .directory
+                    .set_device_type(&presence.user_id, presence.device_type.clone());
                 updates.push(PresenceUpdate {
                     user_id: presence.user_id,
                     availability: presence.availability,
@@ -1709,16 +1778,102 @@ impl AppState {
         }
     }
 
+    fn should_replace_personal_call_launcher(&self, old_session_revoked: bool) -> bool {
+        let call_active = self.call.is_some() || self.held_call.is_some();
+        old_session_revoked && !call_active
+    }
+
+    fn refresh_personal_call_launcher(
+        &mut self,
+        old_session_revoked: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.should_replace_personal_call_launcher(old_session_revoked) {
+            if let Some(launcher) = self.call_launcher.take() {
+                self.personal_call_stop = launcher.shutdown();
+            }
+            let had_rings = !self.rings.is_empty();
+            self.rings = Rings::default();
+            if had_rings {
+                cx.emit(AppEvent::Ring);
+            }
+        }
+        self.ensure_personal_call_launcher(cx);
+    }
+
+    fn ensure_personal_call_launcher(&mut self, cx: &mut Context<Self>) {
+        if self.call_launcher.is_some() || self.mode.read_only {
+            return;
+        }
+        let Some(session) = self.personal_session.clone() else {
+            return;
+        };
+        let Some(me) = self.directory.me.as_ref() else {
+            return;
+        };
+        if me.user_id.is_empty() {
+            return;
+        }
+        let identity = calling::signaling::SelfIdentity {
+            object_id: chatsvc::personal::mri_for_user_id(&me.user_id),
+            display_name: me.display_name.clone(),
+        };
+        let (ring_tx, mut ring_rx) = tokio::sync::mpsc::unbounded_channel::<calling::EngineEvent>();
+        let after = self.personal_call_stop.take();
+        let launcher = crate::call::launcher::CallLauncher::start_personal_from_session_after(
+            session,
+            !self.mode.read_only,
+            identity,
+            after,
+            move |event| {
+                let _ = ring_tx.send(event);
+            },
+        );
+        launcher.set_default_camera(self.call_camera.clone());
+        launcher.set_default_mic(self.call_mic);
+        let generation = self.personal_realtime_generation;
+        let expected_launcher = launcher.clone();
+        self.call_launcher = Some(launcher);
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = ring_rx.recv().await {
+                let updated = this.update(cx, |state, cx| {
+                    if state.personal_session.is_none()
+                        || state.personal_realtime_generation != generation
+                        || !state
+                            .call_launcher
+                            .as_ref()
+                            .is_some_and(|current| Arc::ptr_eq(current, &expected_launcher))
+                    {
+                        return false;
+                    }
+                    state.on_engine_event(event, cx);
+                    cx.notify();
+                    true
+                });
+                if !matches!(updated, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn start_personal_realtime(&mut self, session: session::Session, cx: &mut Context<Self>) {
         if self.personal_realtime_started {
             return;
         }
         let generation = self.personal_realtime_generation;
         cx.spawn(async move |this, cx| {
+            let retry = Arc::new(tokio::sync::Notify::new());
+            let start_retry = retry.clone();
             // The Trouter client is built with Tokio timers and sockets, so it has to start on
             // the network runtime. The GPUI executor only waits for the result.
             let started = app_base::runtime::spawn(async move {
-                Realtime::start_with(&session, RealtimeConfig::personal()).await
+                let config = RealtimeConfig {
+                    retry: Some(start_retry),
+                    ..RealtimeConfig::personal()
+                };
+                Realtime::start_with(&session, config).await
             });
             let mut realtime = match started.await {
                 Ok(Ok(realtime)) => {
@@ -1751,7 +1906,54 @@ impl AppState {
                     return;
                 }
             };
-            while let Some(event) = realtime.recv().await {
+            let (forward_tx, mut forward_rx) =
+                tokio::sync::mpsc::unbounded_channel::<PersonalLoopEvent>();
+            let mut wake_rx = crate::wake::subscribe();
+            let bridge = app_base::runtime::spawn(async move {
+                let liveness = realtime.liveness();
+                let mut probe_task: Option<crate::wake::AbortOnDrop> = None;
+                let mut wake_open = true;
+                loop {
+                    tokio::select! {
+                        event = realtime.recv() => {
+                            let Some(event) = event else { break };
+                            if forward_tx.send(PersonalLoopEvent::Realtime(event)).is_err() {
+                                break;
+                            }
+                        }
+                        wake = crate::wake::next(&mut wake_rx), if wake_open => {
+                            let Some(wake_event) = wake else {
+                                wake_open = false;
+                                continue;
+                            };
+                            if probe_task.as_ref().is_some_and(|task| !task.is_finished()) {
+                                crate::diagnostics::record("wake: personal realtime probe skipped (already in flight)");
+                                continue;
+                            }
+                            let liveness = liveness.clone();
+                            let retry = retry.clone();
+                            let forward_tx = forward_tx.clone();
+                            probe_task = Some(crate::wake::AbortOnDrop(tokio::spawn(async move {
+                                let started = Instant::now();
+                                let outcome =
+                                    liveness.confirm_after_wake(crate::wake::CONFIRM_WAIT).await;
+                                crate::diagnostics::record(format!(
+                                    "wake: personal realtime probe {outcome:?} in {}ms (source={})",
+                                    started.elapsed().as_millis(),
+                                    wake_event.source
+                                ));
+                                if handle_personal_wake(&outcome, &retry) {
+                                    let _ = forward_tx.send(PersonalLoopEvent::Wake);
+                                }
+                            })));
+                        }
+                        _ = forward_tx.closed() => break,
+                    }
+                }
+                drop(probe_task);
+                realtime.stop().await;
+            });
+            while let Some(item) = forward_rx.recv().await {
                 let live = this
                     .update(cx, |state, _| {
                         state.personal_realtime_generation == generation
@@ -1761,27 +1963,50 @@ impl AppState {
                 if !live {
                     break;
                 }
-                match event {
-                    RealtimeEvent::Presence(updates) => {
+                match item {
+                    PersonalLoopEvent::Realtime(RealtimeEvent::Presence(updates)) => {
                         let _ = this.update(cx, |state, cx| {
                             state.apply_personal_presence(updates, generation, cx);
                         });
                     }
-                    RealtimeEvent::Status(status) if status.kind != StatusKind::Connected => {
+                    PersonalLoopEvent::Realtime(RealtimeEvent::Status(status))
+                        if status.kind != StatusKind::Connected =>
+                    {
                         crate::diagnostics::record(format!(
                             "personal realtime: {:?} {}",
                             status.kind, status.detail
                         ));
                     }
-                    _ => {}
+                    PersonalLoopEvent::Wake => {
+                        let _ = this.update(cx, |state, cx| {
+                            state.handle_personal_realtime_wake(generation, cx);
+                        });
+                    }
+                    PersonalLoopEvent::Realtime(_) => {}
                 }
             }
-            let _ = app_base::runtime::spawn(async move {
-                realtime.stop().await;
-            })
-            .await;
+            drop(forward_rx);
+            let _ = bridge.await;
+            let _ = this.update(cx, |state, _| {
+                state.finish_personal_realtime(generation);
+            });
         })
         .detach();
+    }
+
+    fn handle_personal_realtime_wake(&mut self, generation: u64, cx: &mut Context<Self>) {
+        if self.personal_realtime_generation != generation || self.personal_session.is_none() {
+            return;
+        }
+        // Force a fresh read: monotonic time may pause during sleep, making cached presence
+        // timestamps look newer than they are.
+        self.refresh_requested_presence_inner(true, cx);
+    }
+
+    fn finish_personal_realtime(&mut self, generation: u64) {
+        if self.personal_realtime_generation == generation {
+            self.personal_realtime_started = false;
+        }
     }
 
     pub fn presence_pushed(&self) -> bool {
@@ -1796,9 +2021,28 @@ impl AppState {
     }
 
     pub fn request_presence(&mut self, user_ids: Vec<String>, cx: &mut Context<Self>) {
+        self.request_presence_inner(user_ids, false, cx);
+    }
+
+    fn request_presence_inner(
+        &mut self,
+        user_ids: Vec<String>,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) {
         let now = Instant::now();
         let pushed = self.live == LiveState::Live;
-        let wanted = self.directory.stale_presence(user_ids, now, pushed);
+        let wanted = if force {
+            let mut seen = HashSet::new();
+            user_ids
+                .into_iter()
+                .filter(|user_id| {
+                    !self.directory.presence_pending(user_id) && seen.insert(user_id.clone())
+                })
+                .collect()
+        } else {
+            self.directory.stale_presence(user_ids, now, pushed)
+        };
         if wanted.is_empty() {
             return;
         }
@@ -1901,6 +2145,10 @@ impl AppState {
     /// Refreshes presence for contacts already shown in the app (including while minimized
     /// or closed to tray, when GPUI stops rendering frames that would trigger `request_presence`).
     pub fn refresh_requested_presence(&mut self, cx: &mut Context<Self>) {
+        self.refresh_requested_presence_inner(false, cx);
+    }
+
+    fn refresh_requested_presence_inner(&mut self, force: bool, cx: &mut Context<Self>) {
         if self.engine.is_none()
             && !self
                 .personal_session
@@ -1921,9 +2169,14 @@ impl AppState {
                 ids.push(person.user_id.clone());
             }
         }
-        let stale =
+        let stale: Vec<String> = if force {
+            ids.into_iter()
+                .filter(|user_id| !self.directory.presence_pending(user_id))
+                .collect()
+        } else {
             self.directory
-                .stale_presence(ids, Instant::now(), self.live == LiveState::Live);
+                .stale_presence(ids, Instant::now(), self.live == LiveState::Live)
+        };
         if stale.is_empty() {
             return;
         }
@@ -1953,7 +2206,7 @@ impl AppState {
                             return;
                         }
                         for batch in stale.chunks(chatsvc::presence::MAX_PRESENCE_IDS / 3) {
-                            state.request_presence(batch.to_vec(), cx);
+                            state.request_presence_inner(batch.to_vec(), force, cx);
                         }
                     });
                 })
@@ -1961,12 +2214,12 @@ impl AppState {
                 return;
             }
             for batch in stale.chunks(chatsvc::presence::MAX_PRESENCE_IDS / 3) {
-                self.request_presence(batch.to_vec(), cx);
+                self.request_presence_inner(batch.to_vec(), force, cx);
             }
             return;
         }
         for batch in stale.chunks(chatsvc::presence::MAX_PRESENCE_IDS) {
-            self.request_presence(batch.to_vec(), cx);
+            self.request_presence_inner(batch.to_vec(), force, cx);
         }
     }
 
@@ -2314,6 +2567,7 @@ impl AppState {
     pub fn open_quick_view(&mut self, view: QuickView, cx: &mut Context<Self>) {
         self.cancel_prejoin(cx);
         self.new_chat = false;
+        self.search_page = None;
         self.quick_view = Some(view);
         if view == QuickView::Saved {
             self.refresh_saved(cx);
@@ -2331,6 +2585,7 @@ impl AppState {
 
     pub fn start_new_chat(&mut self, cx: &mut Context<Self>) {
         self.quick_view = None;
+        self.search_page = None;
         self.new_chat = true;
         self.pending_jump = None;
         cx.emit(AppEvent::Selection);
@@ -2533,6 +2788,7 @@ impl AppState {
         let mut presence_changed = false;
         if !self.mode.demo {
             presence_changed = self.reload_directory_without_unread();
+            self.ensure_personal_call_launcher(cx);
             self.directory.unread_counts = loaded.unread.counts;
             self.directory.unread_importance = loaded.unread.importance;
             self.load_own_time_zone(cx);
@@ -2554,6 +2810,14 @@ impl AppState {
                     // realtime receiver share this revoke.
                     if let Some(session) = self.personal_session.take() {
                         session.revoke();
+                        if let Some(launcher) = self.call_launcher.take() {
+                            self.personal_call_stop = launcher.shutdown();
+                        }
+                        let had_rings = !self.rings.is_empty();
+                        self.rings = Rings::default();
+                        if had_rings {
+                            cx.emit(AppEvent::Ring);
+                        }
                     }
                     self.personal_realtime_started = false;
                     self.personal_realtime_generation =
@@ -2605,7 +2869,10 @@ impl AppState {
                     cx.notify();
                 }
             }
-            BackendEvent::LiveRetry(retry) => self.live_retry = Some(retry),
+            BackendEvent::LiveRetry(retry) => {
+                self.live_retry = Some(retry);
+                cx.notify();
+            }
             BackendEvent::Calls(launcher, session) => {
                 self.live_session = Some(session);
                 launcher.set_default_camera(self.call_camera.clone());
@@ -2619,6 +2886,7 @@ impl AppState {
                 if let Some(selection) = self.selection.clone() {
                     self.refresh_live_meeting(selection.conversation_id(), cx);
                 }
+                self.open_link_waiting_for_calls(cx);
             }
             BackendEvent::CallPresence(handle) => {
                 self.set_call_presence(handle);
@@ -2675,6 +2943,7 @@ impl AppState {
                 conversation_id,
                 message_ids,
             }) => self.late_arrivals.insert(&conversation_id, message_ids),
+            BackendEvent::Core(CoreEvent::DraftsChanged) => self.sync_drafts_soon(true, cx),
             BackendEvent::Core(CoreEvent::PinsChanged { conversation_id }) => {
                 self.refresh_pins(&conversation_id, cx);
             }
@@ -2725,6 +2994,9 @@ impl AppState {
                     return;
                 }
                 self.live = live;
+                if matches!(live, LiveState::Live | LiveState::MessageLoss) {
+                    self.rediscover_meetings();
+                }
                 self.refresh_connection_banner(cx);
                 cx.emit(AppEvent::Status);
             }
@@ -2874,6 +3146,10 @@ impl AppState {
                 self.relaunch_once(cx, "os sso refused", true, false);
             }
             BackendEvent::PersonalSession(session) => {
+                let old_session_revoked = self
+                    .personal_session
+                    .as_ref()
+                    .is_some_and(session::Session::is_revoked);
                 self.personal_session = Some(session.clone());
                 let waiting = self.directory.waiting_presence_ids();
                 // One request per batch: a failed one must not discard what the others found. An id
@@ -2886,7 +3162,8 @@ impl AppState {
                     cx.emit(AppEvent::CustomEmoji);
                 }
                 self.resend_pending_receipts(&session);
-                self.start_personal_realtime(session, cx);
+                self.start_personal_realtime(session.clone(), cx);
+                self.refresh_personal_call_launcher(old_session_revoked, cx);
                 self.resend_outbox(cx);
                 cx.emit(AppEvent::Directory);
             }
@@ -3106,6 +3383,7 @@ impl AppState {
             remember_personal_cache_owner(&self.account, previous);
         }
         crate::account_context::clear_and_skip_profile_detection(&self.account);
+        self.link_waiting_for_calls = None;
         self.relaunch_process(cx, "switch account", false, true);
     }
 
@@ -3478,6 +3756,7 @@ mod tests {
                 }],
                 hidden: false,
                 hidden_channel_ids: Vec::new(),
+                threaded_channel_ids: Vec::new(),
                 notifications: Default::default(),
                 mentions: Default::default(),
             }],
@@ -3567,6 +3846,22 @@ mod tests {
             assert_eq!(state.quick_view, None);
             assert!(state.pending_jump.is_some());
         });
+    }
+
+    #[test]
+    fn repeated_personal_session_events_keep_live_launcher() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let first_session = super::test_engine(store.clone()).remote().session().clone();
+        let state = AppState::new(store, Mode::default());
+        assert!(
+            !state.should_replace_personal_call_launcher(first_session.is_revoked()),
+            "reconnect PersonalSession with live session must keep the launcher"
+        );
+        first_session.revoke();
+        assert!(
+            state.should_replace_personal_call_launcher(first_session.is_revoked()),
+            "revoked PersonalSession with no active call must replace the launcher"
+        );
     }
 
     #[gpui_kit::test]
@@ -4176,6 +4471,78 @@ mod tests {
             cx.update(|cx| app.read(cx).typing.names("c1")),
             vec!["Ada Lovelace".to_owned()]
         );
+    }
+
+    #[tokio::test]
+    async fn personal_realtime_wake_handles_unsupported_without_panic() {
+        use super::{Confirmed, handle_personal_wake};
+        let retry = Arc::new(tokio::sync::Notify::new());
+        assert!(handle_personal_wake(&Confirmed::Unsupported, &retry));
+        tokio::time::timeout(std::time::Duration::from_millis(50), retry.notified())
+            .await
+            .expect("retry notified on Unsupported wake");
+
+        assert!(handle_personal_wake(&Confirmed::Alive, &retry));
+        assert!(!handle_personal_wake(&Confirmed::Reconnected, &retry));
+    }
+
+    #[gpui_kit::test]
+    fn personal_realtime_wake_and_exit_ignore_stale_generations(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let session = super::test_engine(store.clone()).remote().session().clone();
+        let app = cx.new(|_| AppState::new(store, Mode::default()));
+        app.update(cx, |state, cx| {
+            state.personal_session = Some(session);
+            state.personal_realtime_started = true;
+            state.personal_realtime_generation = 2;
+            let alice = vec!["alice".to_owned()];
+            // Record a brand-new timestamp (simulating paused monotonic clock on wake).
+            state
+                .directory
+                .mark_presence_requested(&alice, Instant::now());
+            state
+                .directory
+                .set_presence("alice", crate::data::PresenceKind::Available);
+            state.directory.settle_presence(&alice);
+
+            // Stale generation wake/exit must not disturb active generation or trigger refresh.
+            state.handle_personal_realtime_wake(1, cx);
+            state.finish_personal_realtime(1);
+            assert!(state.personal_realtime_started);
+            assert!(!state.directory.presence_pending("alice"));
+
+            // Current generation wake forces refresh even when timestamp is fresh.
+            state.handle_personal_realtime_wake(2, cx);
+            assert!(state.directory.presence_pending("alice"));
+            // Revoke before the spawned task runs so it settles on the test thread without
+            // spawning onto `teams-net` (GPUI's test scheduler forbids cross-thread wakeups).
+            state.personal_session.as_ref().unwrap().revoke();
+
+            // Current generation exit clears started flag so recovery can restart.
+            state.finish_personal_realtime(2);
+            assert!(!state.personal_realtime_started);
+        });
+        cx.run_until_parked();
+    }
+}
+
+enum PersonalLoopEvent {
+    Realtime(RealtimeEvent),
+    Wake,
+}
+
+/// Returns whether personal presence should be refreshed after probing the personal Trouter client.
+/// Personal accounts use the in-page client, whose `liveness` always reports `Unsupported`;
+/// notifying `retry` runs `ensure_and_report()` and `confirmAlive()` (4 s probe + zero-backoff reconnect).
+fn handle_personal_wake(outcome: &Confirmed, retry: &tokio::sync::Notify) -> bool {
+    match outcome {
+        Confirmed::Unsupported => {
+            retry.notify_one();
+            true
+        }
+        Confirmed::Alive => true,
+        Confirmed::Reconnected | Confirmed::Unconfirmed => false,
     }
 }
 

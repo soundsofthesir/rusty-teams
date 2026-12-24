@@ -325,6 +325,11 @@ impl AppState {
         self.orgs.active_guest().is_none() && self.mode.capabilities().calendar()
     }
 
+    /// The tab is open and the search results do not cover it.
+    pub fn outlook_in_front(&self) -> bool {
+        self.outlook.visible && self.search_page.is_none()
+    }
+
     /// Show the Outlook tab. Loads the folder list once; opening it again keeps the view and
     /// looks for new mail.
     pub fn open_outlook_mail(&mut self, cx: &mut Context<Self>) {

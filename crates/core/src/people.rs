@@ -410,12 +410,11 @@ impl<R: Remote> SyncEngine<R> {
         // Below the members, like Teams, and never cut off by a long member list.
         let people_limit = limit.saturating_sub(everyone.len());
         candidates.truncate(people_limit);
-        let local_people = candidates
-            .iter()
-            .filter(|candidate| matches!(candidate, MentionCandidate::Person(_)))
-            .count();
+        // Every directory hit goes after these rows: a member hit before Everyone, any other after
+        // it. Rows already full of members and apps leave none of them room, so looking them up
+        // would cost a request on every keystroke for nothing.
         if query.chars().count() >= DIRECTORY_MIN_QUERY_CHARS
-            && local_people < people_limit
+            && candidates.len() < people_limit
             && let Ok(users) = self.search_people(&query).await
         {
             // A list without me is only the people added since, not the whole chat.
@@ -802,13 +801,27 @@ impl<R: Remote> SyncEngine<R> {
                 .iter()
                 .filter_map(|record| Some(member(record.user_id.as_deref()?, &record.display_name)))
                 .collect();
+            let unnamed = |person: &PersonCandidate| {
+                let name = person.display_name.trim();
+                name.is_empty() || name == graph::UNKNOWN_USER_NAME
+            };
             // The chat list leaves out a member the directory has no profile for, such as a
             // person of another organization. The roster has them, their messages have the name.
             let unlisted = unlisted_ids(
                 crate::native::roster_user_ids(conversation_id),
                 &chat.members,
             );
-            let names = self.store.display_names(&unlisted).unwrap_or_default();
+            let nameless = people.iter().filter(|person| unnamed(person));
+            let wanted: Vec<String> = nameless
+                .map(|person| person.user_id.clone())
+                .chain(unlisted.iter().cloned())
+                .collect();
+            let names = self.store.display_names(&wanted).unwrap_or_default();
+            for person in people.iter_mut().filter(|person| unnamed(person)) {
+                if let Some(name) = names.get(&person.user_id) {
+                    person.display_name = name.clone();
+                }
+            }
             people.extend(
                 unlisted
                     .iter()
@@ -909,7 +922,10 @@ fn channel_person(
 }
 
 /// The roster ids that are not among the stored members.
-fn unlisted_ids(roster_user_ids: Vec<String>, members: &[store::MemberRecord]) -> Vec<String> {
+pub(crate) fn unlisted_ids(
+    roster_user_ids: Vec<String>,
+    members: &[store::MemberRecord],
+) -> Vec<String> {
     roster_user_ids
         .into_iter()
         .filter(|user_id| {

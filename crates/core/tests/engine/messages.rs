@@ -948,6 +948,19 @@ async fn a_bot_of_the_chat_is_offered_and_sent_as_a_bot_mention() {
     assert_eq!(mentions[0]["mentionType"], "bot");
 }
 #[tokio::test]
+async fn a_chat_list_full_of_members_and_apps_does_not_search_the_directory() {
+    let fake = Arc::new(Fake::default());
+    *fake.apps.lock().unwrap() = vec![chat_app("app-wiki", "My Ada Wiki", &["bot-1"])];
+    let engine = chat_engine(&fake, small_pages()).await;
+    // Directory hits go after the member and the app, so a two-row list has no room for them.
+    let full = engine.mention_candidates(CHAT, "ada", 2).await.unwrap();
+    assert_eq!(candidate_names(&full), ["Ada Example", "My Ada Wiki"]);
+    assert!(!fake.calls().contains(&"search ada".to_owned()));
+    // With a row left, the directory is still searched.
+    engine.mention_candidates(CHAT, "ada", 3).await.unwrap();
+    assert!(fake.calls().contains(&"search ada".to_owned()));
+}
+#[tokio::test]
 async fn the_partner_of_a_bot_chat_is_offered_once_as_a_bot() {
     let fake = Arc::new(Fake::default());
     *fake.apps.lock().unwrap() = vec![chat_app("app-wiki", "Wiki", &["bot-1"])];
@@ -962,6 +975,24 @@ async fn the_partner_of_a_bot_chat_is_offered_once_as_a_bot() {
     let found = engine.mention_candidates(CHAT, "wiki", 10).await.unwrap();
     assert_eq!(found.len(), 1);
     assert!(matches!(&found[0], MentionCandidate::Bot { .. }));
+}
+#[tokio::test]
+async fn a_member_without_a_name_takes_it_from_their_messages() {
+    let fake = Arc::new(Fake::default());
+    fake.set_chat_messages(vec![message(1, 1, "<p>a</p>")]);
+    let engine = chat_engine(&fake, small_pages()).await;
+    engine.fetch_newer(CHAT).await.unwrap();
+    let mut record = engine.store().chat(CHAT).unwrap().unwrap();
+    record.kind = "oneOnOne".into();
+    record.members = vec![store::MemberRecord {
+        user_id: Some("user-ada".into()),
+        display_name: graph::UNKNOWN_USER_NAME.into(),
+    }];
+    engine.store().upsert_chats(&[record]).unwrap();
+    let found = engine.mention_candidates(CHAT, "", 10).await.unwrap();
+    assert_eq!(candidate_names(&found), ["Ada Example"]);
+    let found = engine.mention_candidates(CHAT, "ada", 10).await.unwrap();
+    assert_eq!(candidate_names(&found), ["Ada Example"]);
 }
 #[tokio::test]
 async fn an_edit_sends_the_app_id_of_a_bot_mention() {
@@ -1463,6 +1494,7 @@ fn confirm_team_thread(engine: &SyncEngine<Handle>) {
                 tabs: vec![],
                 notifications: Default::default(),
                 substrate_group_id: None,
+                threaded: false,
             }],
         }])
         .unwrap();
