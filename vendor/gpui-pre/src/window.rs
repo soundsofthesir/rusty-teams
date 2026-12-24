@@ -27,6 +27,7 @@ use crate::{
 
 use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
 use crate::interactive::TouchEvent;
+use crate::wheel_glide::WheelGlides;
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, FxHashSet};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -1017,6 +1018,7 @@ pub(crate) struct PrepaintStateIndex {
     dispatch_tree_index: usize,
     accessed_element_states_index: usize,
     line_layout_index: LineLayoutIndex,
+    a11y_nodes_index: usize,
 }
 
 #[derive(Clone, Default)]
@@ -1229,6 +1231,7 @@ pub struct Window {
     window_profiler: profiler::WindowProfiler,
     last_input_modality: InputModality,
     touch_gestures: TouchGestureRecognizer,
+    pub(crate) wheel_glides: WheelGlides,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
     long_press_capture: Option<EntityId>,
@@ -2121,6 +2124,7 @@ impl Window {
                     .gestures()
                     .map_or_else(GestureTuning::default, |gestures| gestures.tuning()),
             ),
+            wheel_glides: WheelGlides::default(),
             touch_prediction_enabled: true,
             long_press_timer: None,
             long_press_capture: None,
@@ -3551,8 +3555,11 @@ impl Window {
         self.tooltip_bounds.take();
 
         self.a11y.sync_active_flag();
-        if self.a11y.is_active() {
-            self.a11y.begin_frame();
+        if !self.a11y.is_active() {
+            self.a11y.skip_frame();
+        } else if self.a11y.begin_frame() {
+            // Views cached while no tree was built have no nodes to copy.
+            self.refreshing = true;
         }
 
         let _inspector_width: Pixels = rems(30.0).to_pixels(self.rem_size());
@@ -3856,10 +3863,15 @@ impl Window {
             dispatch_tree_index: self.next_frame.dispatch_tree.len(),
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             line_layout_index: self.text_system.layout_index(),
+            a11y_nodes_index: self.a11y.node_count(),
         }
     }
 
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+        if self.a11y.is_active() {
+            let nodes = range.start.a11y_nodes_index..range.end.a11y_nodes_index;
+            self.a11y.reuse_nodes(nodes, self.focus);
+        }
         self.next_frame.hitboxes.extend(
             self.rendered_frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]
                 .iter()
@@ -4117,6 +4129,7 @@ impl Window {
                 .accessed_element_states
                 .truncate(index.accessed_element_states_index);
             self.text_system.truncate_layouts(index.line_layout_index);
+            self.a11y.truncate_nodes(index.a11y_nodes_index);
         }
         result
     }
@@ -5474,6 +5487,7 @@ impl Window {
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
+        self.wheel_glides.note_input(&event);
 
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
@@ -6871,6 +6885,12 @@ impl Window {
     /// See the [accessibility guide](crate::_accessibility) for an overview.
     pub fn is_a11y_active(&self) -> bool {
         self.a11y.is_active()
+    }
+
+    /// Acts as if an assistive technology connected, so tests can read the tree.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn activate_a11y_for_test(&self) {
+        self.a11y.activate_for_test();
     }
 
     /// Debug representation of the last frame's accessibility information.

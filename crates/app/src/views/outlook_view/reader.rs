@@ -15,9 +15,9 @@ use super::{
     OUTLOOK_READER_TAG, OutlookView, PANEL_HEADER_HEIGHT, error_block, notice, sender_address,
     sender_name, subject_label,
 };
-use crate::format::{self, WeekdayWidth, Zone};
 use crate::i18n::tr;
 use crate::views::widgets::icon;
+use app_base::format::{self, WeekdayWidth, Zone};
 
 const AVATAR_SIZE: f32 = 40.;
 
