@@ -613,10 +613,7 @@ impl Render for ToastView {
                         .child(self.body(&model, &text, hovered, cx)),
                 )
                 .when(
-                    !model.status_change
-                        && !model.reminder
-                        && !model.mail
-                        && !model.watched(),
+                    !model.status_change && !model.reminder && !model.mail && !model.watched(),
                     |content| content.child(self.action_row(mention, cx)),
                 ),
         };

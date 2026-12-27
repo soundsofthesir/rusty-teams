@@ -1269,6 +1269,7 @@ impl NotificationCenter {
                     org: model.org,
                     source: model.source,
                     is_channel: matches!(model.kind, ChatKind::Channel { .. }),
+                    mail: false,
                     proposal_id: None,
                 },
             ) {
