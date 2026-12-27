@@ -44,13 +44,12 @@ pub enum UpdateStatus {
 #[derive(Debug, Clone, Copy)]
 pub struct IdleInputs {
     pub window_active: bool,
-    pub composer_empty: bool,
-    pub send_in_flight: bool,
+    pub unsent_message: bool,
     pub in_call: bool,
 }
 
 pub fn is_idle(inputs: IdleInputs) -> bool {
-    !inputs.window_active && inputs.composer_empty && !inputs.send_in_flight && !inputs.in_call
+    !inputs.window_active && !inputs.unsent_message && !inputs.in_call
 }
 
 pub fn update_is_ready(running: &str, published: Option<&str>, update_exe_exists: bool) -> bool {
@@ -305,11 +304,16 @@ pub fn self_update_allowed() -> bool {
     }
 }
 
-/// Reading the new exe once lets the virus scanner finish before the restart, which otherwise blocks process start for seconds.
+/// Reading the new exe once lets the Windows virus scanner finish before the restart,
+/// which otherwise blocks process start for seconds. Off Windows the updater requires no
+/// scanner, so the read would only copy the whole binary through memory on every update.
 pub fn prescan(update_exe: &Path) {
+    #[cfg(windows)]
     if let Ok(mut file) = std::fs::File::open(update_exe) {
         let _ = io::copy(&mut file, &mut io::sink());
     }
+    #[cfg(not(windows))]
+    let _ = update_exe;
 }
 
 pub fn clean_up_old_binary() {
@@ -337,8 +341,7 @@ mod tests {
     fn idle() -> IdleInputs {
         IdleInputs {
             window_active: false,
-            composer_empty: true,
-            send_in_flight: false,
+            unsent_message: false,
             in_call: false,
         }
     }
@@ -351,11 +354,7 @@ mod tests {
             ..idle()
         }));
         assert!(!is_idle(IdleInputs {
-            composer_empty: false,
-            ..idle()
-        }));
-        assert!(!is_idle(IdleInputs {
-            send_in_flight: true,
+            unsent_message: true,
             ..idle()
         }));
         assert!(!is_idle(IdleInputs {

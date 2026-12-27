@@ -2,9 +2,14 @@ use super::*;
 
 pub(super) enum PeerEvent {
     Ice(IceConnectionState),
+    /// A relay that could not be used, without addresses.
+    RelayError(String),
     Connection(PeerConnectionState),
     Track(RtcAudioTrack),
-    VideoTrack { mid: String, track: RtcVideoTrack },
+    VideoTrack {
+        mid: String,
+        track: RtcVideoTrack,
+    },
     Data(Vec<u8>),
 }
 
@@ -141,7 +146,12 @@ pub(super) async fn direct_sdp(
     kind: SdpKind,
 ) -> Result<String> {
     match gathered {
-        Some(gathered) => with_candidates(teams_sdp, &gathered.candidates().await, kind),
+        Some(gathered) => with_candidates(
+            teams_sdp,
+            &gathered.candidates().await,
+            kind,
+            default_route_addresses,
+        ),
         None => Ok(teams_sdp.to_owned()),
     }
 }
@@ -293,6 +303,11 @@ pub(super) fn open_peer(
         IceGatheringState::Complete => gathering_done.store(true, Ordering::SeqCst),
         IceGatheringState::Gathering => gathering_done.store(false, Ordering::SeqCst),
         IceGatheringState::New => {}
+    })));
+    let relay_sender = sender.clone();
+    peer.on_ice_candidate_error(Some(Box::new(move |error| {
+        let text = format!("{}: {} {}", error.url, error.error_code, error.error_text);
+        let _ = relay_sender.send(PeerEvent::RelayError(text));
     })));
     let ice_sender = sender.clone();
     peer.on_ice_connection_state_change(Some(Box::new(move |state| {

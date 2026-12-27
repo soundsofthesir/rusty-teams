@@ -24,6 +24,7 @@ mod outbox;
 mod presence;
 mod proposals;
 mod read_horizons;
+mod reminders;
 mod search;
 mod sidebar;
 mod store;
@@ -46,17 +47,19 @@ pub use error::{Error, Result};
 pub use image_files::ImageFileCache;
 pub use keyring_lock::{keyring_lock, try_keyring_lock};
 pub use messages::MessageChanges;
+pub use meta::read_meta;
 pub use migrations::latest_version;
 pub use models::{
     ActivityRecord, AgentMeetingRecord, AgentProposalMention, AgentProposalRecord,
     AgentReactionRecord, AttachmentImage, AvatarRecord, BOT_MRI_PREFIX, ChannelLayoutRecord,
     ChannelMentions, ChannelNotificationLevel, ChannelNotifications, ChannelReadState,
     ChannelRecord, ChannelTabRecord, ChatPreview, ChatRecord, ConversationHit, DraftRecord,
-    FolderRecord, ImageRecord, MemberRecord, MessageImportance, MessageRecord, OutboxRecord,
-    OutboxState, OutboxTarget, ReadHorizonRecord, RecentScope, SavedRecording, SearchHit, Sidebar,
-    SidebarTeam, SyncState, TeamLayoutRecord, TeamRecord, TeamRights, UNKNOWN_USER_NAME, is_bot_id,
+    FolderRecord, GifRecord, ImageRecord, MemberRecord, MessageImportance, MessageRecord,
+    OutboxRecord, OutboxState, OutboxTarget, ReadHorizonRecord, RecentScope, ReminderRecord,
+    SavedRecording, SearchHit, Sidebar, SidebarTeam, SyncState, TeamLayoutRecord, TeamRecord,
+    TeamRights, UNKNOWN_USER_NAME, is_bot_id,
 };
-pub use search::{HIGHLIGHT_END, HIGHLIGHT_START, is_cjk};
+pub use search::{HIGHLIGHT_END, HIGHLIGHT_START, MessageScope, is_cjk};
 pub use sidebar::{NameSortKey, folded_name, name_sort_key};
 pub use store::{DATA_DIR_NAME, Store, default_database_path, report_slow_locks_to};
 pub use text::plain_text;

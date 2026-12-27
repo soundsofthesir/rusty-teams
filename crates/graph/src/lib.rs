@@ -26,7 +26,10 @@ pub use files::{
     UploadDestination, UploadedFile, chunk_range_at, chunk_ranges, download_ranges, etag_guid,
     next_expected_start, percent_done, share_id,
 };
-pub use library::DriveEntry;
+pub use library::{
+    DriveEntry, FolderDownloadError, FolderDownloadOperation, FolderPublicationGuard,
+    LibraryFolderManifest, LibraryManifestError, LibraryManifestItem, LibraryManifestKind,
+};
 pub use mail::{
     MailAddress, MailBody, MailContent, MailFlag, MailFolder, MailMessage, MailRecipient, MailReply,
 };

@@ -15,6 +15,7 @@ Rusty Teams: a native Microsoft Teams client in Rust (GPUI). It must behave like
 | Format | `cargo fmt`, never `cargo fmt --all` |
 | Test | `cargo t <filter>`: alias for `cargo test --workspace`, the filter picks the changed module's tests (`cargo t engine::`, `cargo t presence_link`). Never `cargo test -p <package>`: each package resolves its own feature set and rebuilds GPUI, libwebrtc and more in another variant, minutes and gigabytes every time you switch. Never run `cargo t` without a filter locally: that is all tests. |
 | UI check | `cargo t layout_guard`, then `cargo build -p app && scripts/headless-shot.sh "$(mktemp --suffix=.png)"`. Linux only, needs Xvfb, xdotool and ImageMagick. The script header lists the input options. |
+| UI check on Windows | `scripts/windows-headless.ps1`: starts a build on a desktop of its own that is never shown, takes pictures, clicks and types there. No window comes to the front. The script header lists the commands. |
 
 Code under `cfg(windows)` is not compiled by tests on Linux or macOS. CI builds it on Windows. If you change it and cannot build it, say so in the PR.
 
@@ -25,6 +26,7 @@ On a pull request the macOS check runs only when a changed file looks like macOS
 - No data from a real Teams account in code, tests, logs or screenshots. Use `--demo`.
 - Testing on a real account follows the table in `GUARDRAILS.md`: nothing to other people without the account owner's yes, clean up afterwards.
 - Teams behaviour you copy needs a source. `docs/research/` is local and may be missing. Name the source in the PR (Teams docs, a screenshot, the web client). If you have none, ask in the issue.
+- A request that writes to Teams is compared with what Teams web sends: `crates/chatsvc/tests/teams_requests.rs`, in a call `crates/calling/tests/teams_calls.rs`. Add or change its entry in the fixture beside it together with the request, with the source. No data of a real account.
 - `vendor/` holds our patched forks. Change it only when the fix belongs there, and say so in the commit body. `cargo fmt --all` would rewrite it.
 
 ## Where a change lives
