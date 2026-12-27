@@ -5,10 +5,10 @@ pub mod cold_start_email;
 pub mod connection_banner;
 pub mod join_team_page;
 pub mod manage_team_page;
-pub mod outlook_view;
 #[cfg(test)]
 mod message_context_menu_tests;
 pub mod notice_toast;
+pub mod outlook_view;
 #[cfg(test)]
 mod popup_tooltip_tests;
 pub mod shell;

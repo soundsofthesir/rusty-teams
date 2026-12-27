@@ -32,8 +32,8 @@ use self::skin::{avatar_colors, skin};
 use super::avatar::person_avatar;
 use crate::app_state::{AppEvent, AppState};
 use crate::data::AvatarState;
-use app_base::format;
 use crate::i18n::tr;
+use app_base::format;
 
 pub const OUTLOOK_TAG: &str = "shell/islands/outlook";
 pub const OUTLOOK_FOLDERS_TAG: &str = "shell/islands/outlook/folders";
@@ -103,6 +103,11 @@ impl OutlookView {
             compose: None,
             _observation: observation,
         }
+    }
+
+    pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        let compose = self.compose.as_ref();
+        compose.is_some_and(|pane| pane.read(cx).has_focus(window, cx))
     }
 
     /// One pane per mail that is being written.

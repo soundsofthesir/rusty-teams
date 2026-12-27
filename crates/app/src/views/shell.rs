@@ -2125,7 +2125,9 @@ impl Render for AppShell {
         let team_page_open = manage_team_open || join_team_open;
         let calendar_covered = !calendar_open || self.covers_calendar(window, cx);
         // Focus on a view that is no longer drawn would leave the keys without the shell.
-        if self.calendar_shown && !calendar_open && self.calendar.read(cx).has_focus(window) {
+        let calendar_left =
+            self.calendar_shown && !calendar_open && self.calendar.read(cx).has_focus(window);
+        if calendar_left || !outlook_open && self.outlook.read(cx).has_focus(window, cx) {
             window.focus(&self.focus_handle, cx);
         }
         self.sync_shown(

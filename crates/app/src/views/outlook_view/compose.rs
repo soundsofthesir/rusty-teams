@@ -137,6 +137,15 @@ impl ComposePane {
         }
     }
 
+    pub(super) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        let fields = [&self.to, &self.cc, &self.bcc];
+        fields
+            .iter()
+            .any(|field| field.read(cx).focused(window, cx))
+            || self.subject.focus_handle(cx).is_focused(window)
+            || self.text.focus_handle(cx).is_focused(window)
+    }
+
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.problem = None;
         let text = ComposeText {

@@ -353,7 +353,7 @@ impl RecipientField {
         }
     }
 
-    fn focused(&self, window: &Window, cx: &App) -> bool {
+    pub(super) fn focused(&self, window: &Window, cx: &App) -> bool {
         self.query.focus_handle(cx).is_focused(window)
     }
 

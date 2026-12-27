@@ -5464,6 +5464,23 @@ pub(crate) mod frames {
     }
 
     #[gpui_kit::test]
+    fn leaving_a_mail_half_written_keeps_the_shortcuts_working(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenOutlook);
+        visual.update(|_, cx| state.update(cx, |state, cx| state.compose_outlook_mail(cx)));
+        collect(&mut visual, Some(OUTLOOK_COMPOSE_TAG));
+        visual.simulate_input("mar");
+        visual.dispatch_action(OpenActivity);
+        collect(&mut visual, None);
+        assert!(visual.debug_bounds(OUTLOOK_COMPOSE_TAG).is_none());
+        visual.dispatch_action(OpenOutlook);
+        collect(&mut visual, Some(OUTLOOK_COMPOSE_TAG));
+        assert!(visual.debug_bounds(OUTLOOK_COMPOSE_TAG).is_some());
+    }
+
+    #[gpui_kit::test]
     fn a_typed_recipient_that_is_no_address_stops_the_mail(cx: &mut TestAppContext) {
         let (handle, state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);
@@ -9857,32 +9874,32 @@ const OUTLINE_ALLOWLIST: &[(&str, &str, &str)] = &[
     (
         "views/outlook_view.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0109)",
+        "outline of Outlook on the web, which this tab copies (ADR 0110)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0109)",
+        "outline of Outlook on the web, which this tab copies (ADR 0110)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.brand",
-        "outline of Outlook on the web, which this tab copies (ADR 0109)",
+        "outline of Outlook on the web, which this tab copies (ADR 0110)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0109)",
+        "outline of Outlook on the web, which this tab copies (ADR 0110)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0109)",
+        "outline of Outlook on the web, which this tab copies (ADR 0110)",
     ),
     (
         "views/outlook_view/compose.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0109)",
+        "outline of Outlook on the web, which this tab copies (ADR 0110)",
     ),
     (
         "notify/ring_view.rs",
