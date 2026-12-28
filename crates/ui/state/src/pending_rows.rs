@@ -73,6 +73,8 @@ pub fn pending_row(
             .collect(),
         sent_previews: Vec::new(),
         voice_notes: Vec::new(),
+        thread: None,
+        replied_in: None,
         adaptive_cards: Vec::new(),
         link_preview: outgoing.link_preview.clone(),
         meeting_link: teams_core::meeting_link_in_html(&outgoing.html()),
@@ -128,6 +130,7 @@ mod tests {
             files: Vec::new(),
             link_preview: None,
             importance: Default::default(),
+            share_in_main: false,
         };
         let row = pending_row(
             "key".to_owned(),

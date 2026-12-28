@@ -229,6 +229,18 @@ const MIGRATIONS: &[Migration] = &[
         script: include_str!("migrations/0055_agent_proposal_gif.sql"),
         after: None,
     },
+    Migration {
+        script: include_str!("migrations/0056_chat_threads.sql"),
+        after: None,
+    },
+    Migration {
+        script: include_str!("migrations/0057_shared_replies.sql"),
+        after: None,
+    },
+    Migration {
+        script: include_str!("migrations/0058_thread_state.sql"),
+        after: None,
+    },
 ];
 
 pub fn latest_version() -> i64 {

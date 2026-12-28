@@ -1250,6 +1250,7 @@ fn seed_chats(store: &Store) {
             last_message_sender_id: demo.preview.map(|(id, _, _)| id.to_owned()),
             last_message_sender_name: demo.preview.map(|(_, name, _)| name.to_owned()),
             last_message_deleted: demo.deleted,
+            threaded: Some(demo.id == UNREAD_CHAT),
             picture_url: (demo.id == RELEASE_CHAT).then(|| RELEASE_PICTURE_URL.to_owned()),
             picture_known: true,
             ..Default::default()
@@ -1321,6 +1322,9 @@ pub fn seed(store: &Store) {
     let _ = store.upsert_messages(&allhands_messages());
     let _ = store.upsert_messages(&channel_messages());
     let _ = store.upsert_messages(&threads_channel_messages());
+    // Jonas sent this reply to the channel as well, so it is a post of the channel too.
+    let _ = store.mark_shared_replies(DEMO_THREADS_CHANNEL, &["i3r2".to_owned()]);
+    let _ = store.mark_shared_replies(UNREAD_CHAT, &["u2-r2".to_owned()]);
     let _ = store.upsert_messages(&priority_messages());
     let _ = store.upsert_messages(&notes_messages());
     let _ = store.upsert_messages(&meeting_link_messages());
@@ -1749,6 +1753,7 @@ fn message(
         subject: None,
         call_event_json: None,
         importance: Default::default(),
+        shared_in_main: false,
     }
 }
 
@@ -2791,10 +2796,29 @@ fn unread_messages() -> Vec<MessageRecord> {
             "<blockquote itemscope=\"\" itemtype=\"http://schema.skype.com/Reply\" itemid=\"u2-review\"><strong itemprop=\"mri\">Dana Demo</strong><p itemprop=\"preview\">Thanks. The access review is due on Friday.</p></blockquote><p>Who is taking the review?</p>",
         ),
     ];
+    // A chat with threads: these stand below the message they answer.
+    let replies = [
+        (
+            "u2-r1",
+            priya,
+            at(1, 17, 24),
+            "<p>They need the user names.</p>",
+        ),
+        (
+            "u2-r2",
+            me,
+            at(1, 17, 26),
+            "<p>I sent the list this morning.</p>",
+        ),
+    ]
+    .map(|(id, sender, time, html)| {
+        message(UNREAD_CHAT, id, Some("u2"), sender, time, html, "[]", false)
+    });
     rows.into_iter()
         .map(|(id, sender, time, html)| {
             message(UNREAD_CHAT, id, None, sender, time, html, "[]", false)
         })
+        .chain(replies)
         .map(|record| match record.message_id.as_str() {
             "u6" => with_importance(record, MessageImportance::Urgent),
             _ => record,
@@ -3576,6 +3600,25 @@ pub fn add_organizer_addresses(events: &mut [chatsvc::calendar::CalendarEvent]) 
             event.organizer_address = event.organizer_name.as_deref().and_then(address_for_name);
         }
     }
+}
+
+/// Adds the team a user of the demo creates and returns its General channel.
+pub fn create_team(store: &Store, name: &str) -> String {
+    let team_id = format!("demo-created-team-{}", Utc::now().timestamp_micros());
+    let channel_id = format!("{team_id}-general");
+    let _ = store.upsert_teams(&[TeamRecord {
+        id: team_id.clone(),
+        name: name.to_owned(),
+    }]);
+    let _ = store.upsert_channels(&[ChannelRecord {
+        id: channel_id.clone(),
+        team_id,
+        name: "General".to_owned(),
+        membership_type: None,
+        last_message_at: None,
+        unread: false,
+    }]);
+    channel_id
 }
 
 pub fn joinable_teams(query: &str) -> Vec<teams_core::JoinableTeam> {

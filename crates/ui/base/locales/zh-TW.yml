@@ -1011,6 +1011,7 @@ calls:
     you_unavailable: "您沒有空"
     rooms_series_hint: "可用性僅針對第一次會議。會議室可能會拒絕沒有結束日期的系列會議。"
     rooms_not_booked: "會議已建立,但未儲存到任何 Outlook 行事曆,因此會議室可能未預訂。%{url}"
+    options_not_set: "會議的部分選項無法設定。請開啟會議進行檢查。"
     optional_people: "選擇性出席者"
     add_optional: "新增選擇性出席者"
     reminder: "提醒"
@@ -1255,6 +1256,7 @@ calls:
     bypass_lobby: "誰可以略過大廳"
     chat: "會議聊天"
     choice:
+      default: "預設"
       everyone: "所有人"
       in_meeting_only: "僅會議進行中"
       off: "關閉"
@@ -1448,6 +1450,7 @@ calendar:
     my_calendars: 我的行事曆
     outlook_groups: 群組
     people_calendars: "人員行事曆"
+    other_calendars: "其他行事曆"
     show_this_only: "只顯示此行事曆"
     hide_calendar: "隱藏此行事曆"
     people_not_saved: "變更未儲存到您的帳戶。"
@@ -1780,6 +1783,7 @@ sidebar:
   delete_section_title: "要刪除區段「%{name}」嗎？"
   delete_section_detail: 裡面的聊天會移回「聊天」清單。
   new_channel: 新增頻道
+  create_team: "建立團隊"
   join_team: "加入團隊"
   new_message: 新訊息
   new_items: 新項目
@@ -2063,6 +2067,7 @@ conversation:
     threads: "討論串"
     new: "新討論串"
     send_to: "傳送至：僅討論串"
+    send_to_both: "傳送至：討論串和聊天"
     close: "關閉討論串"
   header:
     back_to_channel: 返回頻道
@@ -2591,6 +2596,7 @@ state:
     count_one: "%{count} 則回覆"
     count_other: "%{count} 則回覆"
     last_reply: "最後回覆 %{time}"
+    replied_in_thread: "已在執行緒中回覆："
     from_one: "來自 %{people} 的 %{count} 則回覆"
     from_other: "來自 %{people} 的 %{count} 則回覆"
     two: "%{first} 和 %{second}"
@@ -2663,6 +2669,8 @@ state:
     now_available: "目前有空"
     now_offline: "目前離線"
     following: "您現在正追蹤 %{name} 的線上狀態"
+    follow_limit: "最多可以追蹤 %{count} 人。"
+    unfollow_failed: "仍在追蹤 %{name}，關閉失敗。請再試一次。"
     unfollowing: "您已停止追蹤 %{name} 的線上狀態"
     out_of_office: "不在辦公室"
     in_call: "通話中"
@@ -2887,6 +2895,21 @@ card:
   more_actions: "更多動作"
   not_supported: "此應用程式不支援"
   add_app_unavailable: "不支援新增應用程式"
+team_dialog:
+  creating: "正在建立團隊..."
+  title: "建立團隊"
+  name: "團隊名稱"
+  name_placeholder: "為您的團隊命名"
+  kind: "這會是哪種團隊？"
+  private: "私人：需要權限才能加入"
+  public: "公用：組織中的任何人都可以加入"
+  name_length: "團隊名稱最多可有 256 個字元。"
+  name_link: "團隊名稱中不允許使用連結"
+  failed: "建立團隊時發生問題。請再試一次。"
+  not_allowed: "您沒有建立團隊的權限"
+  name_refused: "無法使用您選擇的名稱建立團隊。請改用其他名稱再試一次。"
+  limit_reached: "未建立團隊，因為您已達到允許的團隊數量上限。"
+  created_soon: "已建立團隊 %{team}。它很快就會顯示在清單中。"
 channel_dialog:
   channel_name: "頻道名稱"
   choose_type: "選擇頻道類型"
@@ -2989,6 +3012,7 @@ members:
   agents_count: "代理程式 (%{count})"
   agent: "代理程式"
   remove_detail: "對方仍可存取先前的聊天記錄。"
+  remove_agent_detail: "該代理程式的應用程式將從此聊天中移除。"
   remove_from_chat: "從聊天中移除"
   remove_title: "要將 %{name} 從對話中移除嗎？"
   view_and_add: "檢視與新增參與者"
@@ -3334,6 +3358,7 @@ errors:
     picture_too_big_to_shrink: "圖片無法縮小至符合限制的大小"
     posted_without_banner: "已發佈，但未包含橫幅圖片"
     stale_older_link: "較舊聊天記錄的連結已無法使用"
+    no_agent_entitlement: "此代理程式在聊天中沒有可移除的應用程式"
   chatsvc:
     unexpected_answer: "非預期的服務回應：%{error}"
     stale_link: "較舊分頁連結已無法使用：%{error}"

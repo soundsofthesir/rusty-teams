@@ -1236,6 +1236,10 @@ pub struct Window {
     long_press_timer: Option<Task<()>>,
     long_press_capture: Option<EntityId>,
     pub(crate) refreshing: bool,
+    /// True for a cached ancestor redraw outside a full window refresh.
+    pub(crate) refreshing_by_view: bool,
+    /// Cached paint ranges refer to the immediately preceding frame.
+    pub(crate) frame_number: u64,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     focus_enabled: bool,
@@ -2143,6 +2147,8 @@ impl Window {
             long_press_timer: None,
             long_press_capture: None,
             refreshing: false,
+            refreshing_by_view: false,
+            frame_number: 0,
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
@@ -3366,6 +3372,7 @@ impl Window {
         }
         if !cx.mode.skip_drawing() {
             let build_start = std::time::Instant::now();
+            self.frame_number += 1;
             self.draw_roots(cx);
             FRAME_BUILD_TIME.set(build_start.elapsed());
             #[cfg(feature = "profiler")]
@@ -4979,18 +4986,27 @@ impl Window {
             frame_index,
         };
 
-        let tile = self
-            .sprite_atlas
-            .get_or_insert_with(params.into(), &mut || {
-                Ok(Some((
-                    data.size(frame_index),
-                    Cow::Borrowed(
-                        data.as_bytes(frame_index)
-                            .expect("It's the caller's job to pass a valid frame index"),
-                    ),
-                )))
-            })?
-            .expect("Callback above only returns Some");
+        let yuv_tile = match data.yuv_image(frame_index) {
+            Some(yuv) => self
+                .sprite_atlas
+                .get_or_insert_yuv(params.clone().into(), yuv)?,
+            None => None,
+        };
+        let tile = match yuv_tile {
+            Some(tile) => tile,
+            None => self
+                .sprite_atlas
+                .get_or_insert_with(params.into(), &mut || {
+                    Ok(Some((
+                        data.size(frame_index),
+                        Cow::Borrowed(
+                            data.as_bytes(frame_index)
+                                .expect("It's the caller's job to pass a valid frame index"),
+                        ),
+                    )))
+                })?
+                .expect("Callback above only returns Some"),
+        };
 
         let visible_bounds_snapped = self.snap_bounds(visible_bounds);
 

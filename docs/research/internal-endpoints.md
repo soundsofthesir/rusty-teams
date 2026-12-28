@@ -73,6 +73,9 @@ Token audiences (not requests): `crates/session/src/scope.rs` - `ic3.teams.offic
 | `/beta/me/calendarEvents?StartDate={start}&EndDate={end}` | GET | `crates/chatsvc/src/calendar.rs` | Classic Teams calendar range. The official Windows Teams client cache contains the range request; a read-only request to the Teams service returned an object with `type` and `value`. The [synthetic fixture](../../crates/chatsvc/tests/fixtures/classic_calendar_events.json) preserves the observed event keys. | R | partly - Graph calendar access depends on mailbox permissions |
 | `/beta/me/calendarEvents/privateMeeting/schedulingService/create` | POST | `crates/chatsvc/src/calendar.rs` | Meet now | W | partly - `/me/onlineMeetings`; no ad-hoc chat unhide |
 | `/beta/chats/{id}/apps/chatentitlements` | GET | `crates/chatsvc/src/cards.rs` | apps entitled in a chat | R | partly - `/chats/{id}/installedApps` |
+| `/beta/chats/{id}/apps/entitlements/{app}` | DELETE | `crates/chatsvc/src/cards.rs` | remove an agent's app from a chat, as the members list of Teams web does | W | partly - `DELETE /chats/{id}/installedApps/{id}` needs `TeamsAppInstallation.ReadWriteForChat` |
+| `/beta/contactsv3/?pageSize=1000` | GET | `crates/chatsvc/src/followed_people.rs` | contacts of the user, those tagged `Tagged` are followed for "Notify when available" | R | no - Graph contacts have no such tag |
+| `/beta/contactsv3/{id}?isConcatenatedId=false`, `/beta/contactsv3/` | PATCH, POST | `crates/chatsvc/src/followed_people.rs` | follow or stop following a person, POST makes a contact first | W | no - as above |
 | `/beta/users/apps/aggregatedEntitlements` (body `[]`) | POST | `crates/chatsvc/src/cards.rs` | apps installed for the user (personal scope, admin pre-installed), to find the app of a card's sender bot when the chat's list lacks it | R | partly - `/users/{id}/teamwork/installedApps` |
 | `/beta/users/apps/aggregatedEntitlements?appbarview=userpinned` (body `[]`) | POST | `crates/chatsvc/src/app_bar.rs` | pinned apps and their `appBarOrder` for the left app bar | R | no - Graph lacks `appBarOrder` |
 | `/beta/users/apps/pinned` (`appBarPinnedApps`) | POST | `crates/chatsvc/src/app_bar.rs` | save pinned app order for the left app bar | W | no - Graph lacks `appBarOrder` |
@@ -84,6 +87,8 @@ Token audiences (not requests): `crates/session/src/scope.rs` - `ic3.teams.offic
 | `/beta/users/getUserTranscriptMeetingSettings/tenant/{tenantId}/user/{userId}` | GET | `crates/chatsvc/src/transcript_settings.rs` | speaker attribution preference in live captions and transcripts (`attributionSettings.enableSpeakerAttribution`) | R | no |
 | `/beta/users/updateUserTranscriptMeetingSettings/tenant/{tenantId}/user/{userId}` | PUT | `crates/chatsvc/src/transcript_settings.rs` | update speaker attribution preference in live captions and transcripts | W | no |
 | `/beta/usersettings/{mri}/ringtonesettings` | POST | `crates/chatsvc/src/sound_settings.rs` | ringtone | W | no |
+| `/beta/users/groupsSettings` (body: the own user id in a list) | POST | `crates/chatsvc/src/team_admin.rs` | whether the user may create teams, and whether names are checked | R | no - Graph has the organization's group settings, not what applies to the user |
+| `/beta/teams/create` | POST | `crates/chatsvc/src/team_admin.rs` | create a team | W | yes - `POST /teams`, but the Teams web token has no `Team.Create` |
 | `/beta/teams/{teamThreadId}/channels` | POST | `crates/chatsvc/src/team_admin.rs` | create standard channel | W | yes - `POST /teams/{id}/channels`, but the Teams web token has no `Channel.Create` |
 | `/beta/teams/{teamThreadId}/channels/{channelId}` | PATCH, DELETE | `crates/chatsvc/src/team_admin.rs` | rename / delete standard channel | W | yes - `PATCH`/`DELETE /teams/{id}/channels/{id}`, no `Channel.ReadWrite.All` / `Channel.Delete.All` in the Teams web token |
 | `teams.microsoft.com/api/mt/emea//beta/meetings/v1/options/{tenant}/{organizer}/{thread}/0?monarch=true` | GET | `crates/calling/src/meeting_options.rs` | meeting options read | R | partly - onlineMeeting GET (organizer only) |
@@ -96,6 +101,7 @@ Token audiences (not requests): `crates/session/src/scope.rs` - `ic3.teams.offic
 |---|---|---|---|---|---|
 | `/customemoji/metadata` | GET | `crates/chatsvc/src/custom_emojis.rs` | organization emoji keys for reactions and composer shortcodes | R | partly - beta `/teamwork/messaging/customEmojis` lacks the chat service reaction key |
 | `/teams/{teamThreadId}/tagCards?tagType=team` | GET | `crates/chatsvc/src/pins/tags.rs` | Channel mention suggestions when the Teams session lacks `TeamworkTag.Read` | R | yes, `/teams/{groupId}/tags` when permitted |
+| `/containers/{channelId}/posts?modality=conversational&teamId={teamThreadId}&...` | GET | `crates/chatsvc/src/pins/channel_feed.rs` | Threads channel feed: replies also sent to the channel, follow and unread state of each thread | R | no - Graph has no flag for the shared replies |
 | `/teams/users/me/conversationFolders?...` | GET | `crates/chatsvc/src/pins/chats.rs`, `crates/chatsvc/src/pins/folders.rs` | pinned chats and folder tree | R | no |
 | `/teams/users/me/conversationFolders?...` | POST | `crates/chatsvc/src/pins/chats.rs`, `crates/chatsvc/src/pins/folders.rs` | pin, unpin, reorder, create and move folder | W | no |
 | `/teams/users/me/conversationFolders/{folderId}?...` | PUT, DELETE | `crates/chatsvc/src/pins/folders.rs` | rename, expand, sort, delete folder | W | no |
@@ -163,7 +169,7 @@ The action is in the query, the JSON payload URL-encoded in the header `x-owa-ur
 
 | Path | Method | Module | Used for | R/W | Graph? |
 |---|---|---|---|---|---|
-| `?action=GetCalendarFoldersV2&app=Calendar` | POST | `crates/chatsvc/src/outlook_people_calendars.rs` | People's calendars: names, addresses, colours, order | R | no - `/me/calendarGroups` lists the group without its people |
+| `?action=GetCalendarFoldersV2&app=Calendar` | POST | `crates/chatsvc/src/outlook_people_calendars.rs` | People's calendars, own groups and people in "Other calendars": names, addresses, colours, order | R | no - `/me/calendarGroups` lists the groups without their people |
 | `?action=GetUserConfiguration&app=Calendar` | POST | `crates/chatsvc/src/outlook_people_calendars.rs` | which calendars are ticked (`OWA.ViewStateConfiguration`, `SelectedCalendarsDesktop`) | R | no |
 | `?action=UpdateUserConfiguration&app=Calendar` | POST | `crates/chatsvc/src/outlook_people_calendars.rs` | tick or untick; replaces the whole list | W | no |
 | `?action=CreateCalendar&app=Calendar` | POST | `crates/chatsvc/src/outlook_people_calendars.rs` | Add from directory (`newCalendarName`, `parentGroupGuid`, `emailAddress`) | W | no |

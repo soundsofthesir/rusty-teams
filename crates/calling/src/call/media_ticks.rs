@@ -225,6 +225,8 @@ pub(super) async fn on_stats(
             share_out_packets: snapshot.share_outbound_packets,
             audio: crate::diagnostics::AudioCounters {
                 collected_ms: snapshot.collected.then(|| timeline.elapsed_ms()),
+                in_voice: crate::voice_meter::text(crate::voice_meter::RECEIVED.read()),
+                out_voice: crate::voice_meter::text(crate::voice_meter::SENT.read()),
                 ..snapshot.audio.clone()
             },
         }));
@@ -327,7 +329,11 @@ pub(super) async fn on_stats(
                         ),
                     );
         #[cfg(not(windows))]
-        if live.audio.as_ref().is_some_and(AudioSetup::uses_devices) {
+        if live
+            .audio
+            .as_ref()
+            .is_some_and(AudioSetup::uses_platform_playout)
+        {
             let listed = devices::list_devices(&s.factory);
             let previous_ids: Vec<String> = s
                 .device_lists
@@ -346,6 +352,7 @@ pub(super) async fn on_stats(
                 s.device_debounce.signal_device(Instant::now(), Some(id));
             }
         }
+        super::mic_start::take_up_new_microphone(s, live, control, timeline).await;
     }
 
     Ok(DriveStep::Stay)

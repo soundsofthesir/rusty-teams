@@ -171,6 +171,10 @@ pub struct Message {
     pub mentions: Vec<Mention>,
     #[serde(default)]
     pub replies: Vec<Message>,
+    /// A reply that was sent to the chat as well as to its thread. Graph does not say it; the
+    /// chat service does.
+    #[serde(default)]
+    pub shared_in_main: bool,
 }
 
 impl Message {
@@ -210,6 +214,9 @@ pub struct Chat {
     /// Whether the source says if the chat has a picture: `false` keeps the one stored before.
     #[serde(default)]
     pub picture_known: bool,
+    /// Whether messages have threads here; only the chat service says so.
+    #[serde(default)]
+    pub threaded: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

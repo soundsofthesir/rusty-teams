@@ -1012,6 +1012,7 @@ calls:
     you_unavailable: "Vous n'êtes pas disponible"
     rooms_series_hint: "La disponibilité concerne la première réunion. Une salle peut refuser une série sans date de fin."
     rooms_not_booked: "Réunion créée, mais aucun calendrier Outlook ne l'a enregistrée : les salles ne sont peut-être pas réservées. %{url}"
+    options_not_set: "Certaines options de la réunion n'ont pas pu être définies. Ouvrez la réunion pour les vérifier."
     optional_people: "Participants facultatifs"
     add_optional: "Ajouter un participant facultatif"
     reminder: "Rappel"
@@ -1256,6 +1257,7 @@ calls:
     bypass_lobby: "Qui peut contourner la salle d'attente"
     chat: "Conversation de la réunion"
     choice:
+      default: "Par défaut"
       everyone: "Tout le monde"
       in_meeting_only: "Pendant la réunion uniquement"
       off: "Désactivée"
@@ -1449,6 +1451,7 @@ calendar:
     my_calendars: Mes calendriers
     outlook_groups: Groupes
     people_calendars: "Calendriers des personnes"
+    other_calendars: "Autres calendriers"
     show_this_only: "Afficher uniquement celui-ci"
     hide_calendar: "Masquer ce calendrier"
     people_not_saved: "La modification n'a pas été enregistrée dans votre compte."
@@ -1781,6 +1784,7 @@ sidebar:
   delete_section_title: "Supprimer la section « %{name} » ?"
   delete_section_detail: "Les conversations qu'elle contient reviennent dans Conversations."
   new_channel: Nouveau canal
+  create_team: "Créer une équipe"
   join_team: "Rejoindre une équipe"
   new_message: Nouveau message
   new_items: Nouveaux éléments
@@ -2064,6 +2068,7 @@ conversation:
     threads: "Fils"
     new: "Nouveau fil"
     send_to: "Envoyer à : fil uniquement"
+    send_to_both: "Envoyer à : fil et conversation"
     close: "Fermer le fil"
   header:
     back_to_channel: Retour au canal
@@ -2592,6 +2597,7 @@ state:
     count_one: "%{count} réponse"
     count_other: "%{count} réponses"
     last_reply: "Dernière réponse %{time}"
+    replied_in_thread: "Réponse dans le fil de discussion :"
     from_one: "%{count} réponse de %{people}"
     from_other: "%{count} réponses de %{people}"
     two: "%{first} et %{second}"
@@ -2664,6 +2670,8 @@ state:
     now_available: "Désormais disponible"
     now_offline: "Désormais hors connexion"
     following: "Vous suivez désormais la présence de %{name}"
+    follow_limit: "Vous pouvez suivre au maximum %{count} personnes."
+    unfollow_failed: "Vous suivez toujours %{name}, la désactivation a échoué. Réessayez."
     unfollowing: "Vous ne suivez plus la présence de %{name}"
     out_of_office: "Absent(e) du bureau"
     in_call: "En appel"
@@ -2888,6 +2896,21 @@ card:
   more_actions: "Autres actions"
   not_supported: "Non pris en charge dans cette application"
   add_app_unavailable: "L'ajout d'applications n'est pas pris en charge"
+team_dialog:
+  creating: "Création de l'équipe..."
+  title: "Créer une équipe"
+  name: "Nom de l'équipe"
+  name_placeholder: "Donnez un nom à votre équipe"
+  kind: "De quel type d'équipe s'agit-il ?"
+  private: "Privée : une autorisation est nécessaire pour la rejoindre"
+  public: "Publique : tous les membres de votre organisation peuvent la rejoindre"
+  name_length: "Le nom d'une équipe peut contenir jusqu'à 256 caractères."
+  name_link: "Les liens ne sont pas autorisés dans le nom de l'équipe"
+  failed: "Un problème est survenu lors de la création de votre équipe. Réessayez."
+  not_allowed: "Vous n'êtes pas autorisé à créer une équipe"
+  name_refused: "L'équipe n'a pas pu être créée avec ce nom. Réessayez avec un autre nom."
+  limit_reached: "L'équipe n'a pas été créée, car vous avez déjà atteint le nombre d'équipes autorisé."
+  created_soon: "L'équipe %{team} a été créée. Elle apparaîtra bientôt dans la liste."
 channel_dialog:
   channel_name: "Nom du canal"
   choose_type: "Choisir un type de canal"
@@ -2990,6 +3013,7 @@ members:
   agents_count: "Agents (%{count})"
   agent: "Agent"
   remove_detail: "Cette personne conservera l'accès à l'historique de la conversation."
+  remove_agent_detail: "L'application de l'agent est retirée de cette conversation."
   remove_from_chat: "Retirer de la conversation"
   remove_title: "Retirer %{name} de la conversation ?"
   view_and_add: "Afficher et ajouter des participants"
@@ -3335,6 +3359,7 @@ errors:
     picture_too_big_to_shrink: "l'image ne peut pas être suffisamment réduite"
     posted_without_banner: "publié sans la bannière"
     stale_older_link: "le lien vers l'historique plus ancien de la conversation n'est plus utilisable"
+    no_agent_entitlement: "cet agent n'a aucune application dans la conversation à supprimer"
   chatsvc:
     unexpected_answer: "réponse inattendue du service : %{error}"
     stale_link: "le lien vers la page plus ancienne n'est plus utilisable : %{error}"

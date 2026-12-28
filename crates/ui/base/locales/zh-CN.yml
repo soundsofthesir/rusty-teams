@@ -1011,6 +1011,7 @@ calls:
     you_unavailable: "你没有空"
     rooms_series_hint: "可用性仅针对第一次会议。会议室可能会拒绝没有结束日期的系列会议。"
     rooms_not_booked: "会议已创建,但未保存到任何 Outlook 日历,因此会议室可能未预订。%{url}"
+    options_not_set: "会议的部分选项未能设置。请打开会议进行检查。"
     optional_people: "可选与会者"
     add_optional: "添加可选与会者"
     reminder: "提醒"
@@ -1255,6 +1256,7 @@ calls:
     bypass_lobby: "谁可以绕过大厅"
     chat: "会议聊天"
     choice:
+      default: "默认"
       everyone: "所有人"
       in_meeting_only: "仅限会议期间"
       off: "关"
@@ -1448,6 +1450,7 @@ calendar:
     my_calendars: 我的日历
     outlook_groups: 组
     people_calendars: "人员日历"
+    other_calendars: "其他日历"
     show_this_only: "仅显示此日历"
     hide_calendar: "隐藏此日历"
     people_not_saved: "更改未保存到你的帐户。"
@@ -1780,6 +1783,7 @@ sidebar:
   delete_section_title: "要删除分区“%{name}”吗？"
   delete_section_detail: 其中的聊天会移回“聊天”。
   new_channel: 新建频道
+  create_team: "创建团队"
   join_team: "加入团队"
   new_message: 新建消息
   new_items: 新建
@@ -2063,6 +2067,7 @@ conversation:
     threads: "会话"
     new: "新会话"
     send_to: "发送到：仅会话"
+    send_to_both: "发送到：会话和聊天"
     close: "关闭会话"
   header:
     back_to_channel: 返回频道
@@ -2591,6 +2596,7 @@ state:
     count_one: "%{count} 条回复"
     count_other: "%{count} 条回复"
     last_reply: "最后回复 %{time}"
+    replied_in_thread: "已在线程中回复："
     from_one: "%{count} 条回复，来自 %{people}"
     from_other: "%{count} 条回复，来自 %{people}"
     two: "%{first} 和 %{second}"
@@ -2663,6 +2669,8 @@ state:
     now_available: "现在有空"
     now_offline: "现已脱机"
     following: "你已开始关注 %{name} 的状态"
+    follow_limit: "最多可以关注 %{count} 人。"
+    unfollow_failed: "仍在关注 %{name}，关闭失败。请重试。"
     unfollowing: "你已不再关注 %{name} 的状态"
     out_of_office: "外出"
     in_call: "通话中"
@@ -2887,6 +2895,21 @@ card:
   more_actions: "更多操作"
   not_supported: "此应用不支持此功能"
   add_app_unavailable: "不支持添加应用"
+team_dialog:
+  creating: "正在创建团队..."
+  title: "创建团队"
+  name: "团队名称"
+  name_placeholder: "为你的团队命名"
+  kind: "这将是什么类型的团队？"
+  private: "专用：需要获得许可才能加入"
+  public: "公共：组织中的任何人都可以加入"
+  name_length: "团队名称最多可包含 256 个字符。"
+  name_link: "团队名称中不允许使用链接"
+  failed: "创建团队时遇到问题。请重试。"
+  not_allowed: "你没有创建团队的权限"
+  name_refused: "无法使用所选名称创建团队。请换一个名称重试。"
+  limit_reached: "未创建团队，因为你已达到允许的团队数量上限。"
+  created_soon: "已创建团队 %{team}。它很快会显示在列表中。"
 channel_dialog:
   channel_name: "频道名称"
   choose_type: "选择频道类型"
@@ -2989,6 +3012,7 @@ members:
   agents_count: "智能体（%{count}）"
   agent: "智能体"
   remove_detail: "对方仍可查看聊天记录。"
+  remove_agent_detail: "该智能体的应用将从此聊天中移除。"
   remove_from_chat: "从聊天中移除"
   remove_title: "要将 %{name} 从对话中移除吗？"
   view_and_add: "查看和添加参与者"
@@ -3334,6 +3358,7 @@ errors:
     picture_too_big_to_shrink: "无法将图片缩小到所需大小"
     posted_without_banner: "已发布，但不含公告横幅"
     stale_older_link: "获取更早聊天记录的链接已失效"
+    no_agent_entitlement: "此智能体在聊天中没有可移除的应用"
   chatsvc:
     unexpected_answer: "服务返回了意外响应：%{error}"
     stale_link: "加载上一页的链接已失效：%{error}"

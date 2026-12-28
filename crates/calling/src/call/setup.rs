@@ -446,6 +446,12 @@ pub(super) async fn prepare(
     let grant = grant?;
     options.relay_host = selection.host.clone();
     timeline.record("relay host", selection.describe());
+    if crate::relay::binding_is_blocked() {
+        timeline.record(
+            "network",
+            "bound connections are blocked, unbound ones added",
+        );
+    }
     timeline.record(
         "GET trap/tokens",
         format!("relay grant, expires in {} s", grant.expires_in_seconds),
@@ -928,6 +934,8 @@ pub(super) async fn prepare(
     refresh_share_sources(control.updates(), options.video, false);
 
     let mut stats_tick = interval(STATS_PERIOD);
+    crate::voice_meter::SENT.restart();
+    crate::voice_meter::RECEIVED.restart();
     let mut speaking_sources: Vec<u32> = Vec::new();
     let mut speaker_sources_seen = false;
     let hard_deadline = options.hard_limit.map(|limit| call_started + limit);

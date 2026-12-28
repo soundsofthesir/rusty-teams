@@ -58,10 +58,7 @@ impl ConversationView {
         self.stop_reply_typing(cx);
         self.leave_reply_editor(cx);
         let next_conversation_id = selection.conversation_id().to_owned();
-        let next_thread_root = self
-            .pinned_thread
-            .clone()
-            .filter(|_| matches!(selection, Selection::Channel(_)));
+        let next_thread_root = self.pinned_thread.clone();
         self.leave_composer_place(
             &next_conversation_id,
             next_thread_root.as_deref(),
@@ -85,7 +82,10 @@ impl ConversationView {
         self.reaction_proposals.borrow_mut().clear();
         let title = selection_title(&self.app.read(cx).sidebar, &selection);
         let mode = match selection {
-            Selection::Chat(_) => ViewMode::Flat,
+            Selection::Chat(_) => self
+                .pinned_thread
+                .clone()
+                .map_or(ViewMode::Flat, ViewMode::Thread),
             Selection::Channel(_) => self
                 .pinned_thread
                 .clone()
@@ -650,19 +650,31 @@ impl ConversationView {
             return;
         };
         let messages_from_target = store
-            .messages(conversation_id, None, JUMP_SCAN_LIMIT)
-            .ok()
-            .and_then(|all| {
-                all.iter()
-                    .position(|candidate| candidate.message_id == message_id)
-                    .map(|position| all.len() - position)
-            })
+            .messages_back_to(conversation_id, message_id, JUMP_SCAN_LIMIT)
             .unwrap_or_default();
+        let shows = |key: &str| self.rows.borrow().iter().any(|row| row.key() == key);
+        // A reply that was sent to the chat as well stands there itself.
+        // It may be further up than the rows that are loaded now. A deleted one is in the thread only.
+        let stands_in_chat = self.in_chat()
+            && (shows(message_id)
+                || !record.deleted
+                    && store
+                        .shared_reply_ids(conversation_id)
+                        .is_ok_and(|shared| shared.contains(message_id)));
         let row_key = record
             .reply_to_id
             .clone()
+            .filter(|_| !stands_in_chat)
             .unwrap_or_else(|| message_id.to_owned());
         // A thread of a Threads channel shows in the pane, beside the posts.
+        let in_chat_thread = self.in_chat()
+            && self.pinned_thread.is_none()
+            && row_key != message_id
+            && shows(&row_key);
+        if in_chat_thread {
+            self.jump_into_pane(row_key, message_id.to_owned(), refresh_replies, cx);
+            return;
+        }
         let in_pane = self.pinned_thread.is_none()
             && !self.pinned
             && self
@@ -998,6 +1010,7 @@ impl ConversationView {
             return;
         }
         let subscription = cx.observe(&self.scroller, |this, _, cx| {
+            this.transcript_changed = true;
             if this.feed_newest_first(cx) {
                 cx.notify();
             }
