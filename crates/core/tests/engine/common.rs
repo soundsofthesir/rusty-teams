@@ -7,7 +7,7 @@ use graph::{
     Channel, Chat, DriveFolder, Member, Message, MessageExtras, MessageTarget, OutgoingMention,
     Photo, Presence, Recipient, SharedFile, Team, UploadDestination, UploadedFile, User,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use store::{ChannelRecord, Store, TeamRecord};
 use teams_core::{
     ChatsPage, DeltaPage, Error, NOTES_CHAT_ID, Remote, RemotePage, Result, SyncConfig, SyncEngine,
@@ -104,9 +104,18 @@ pub(crate) struct Fake {
     /// `/me/joinedTeams` answers with this HTTP status, as Graph does for some guests (403).
     pub(crate) teams_status: Mutex<Option<u16>>,
     pub(crate) failing_team: Mutex<Option<String>>,
+    /// The answer of `incomingChannels` for every team.
+    pub(crate) incoming: Mutex<Vec<Value>>,
+    pub(crate) incoming_fails: Mutex<bool>,
+    /// The team whose answer fails alone.
+    pub(crate) incoming_fails_for: Mutex<Option<String>>,
+    /// The answer of `associatedTeams`; each of these teams has one shared channel.
+    pub(crate) associated: Mutex<Vec<Team>>,
     pub(crate) failing_cards: Mutex<bool>,
     pub(crate) chat_calls: Mutex<usize>,
     pub(crate) chat_messages_fail: Mutex<bool>,
+    /// Fails the next cancel of a scheduled message.
+    pub(crate) fail_cancel_scheduled: Mutex<bool>,
     /// The chat service knows no thread for the chat: its newest page answers HTTP 404
     /// `LocationLookupFailed`.
     pub(crate) chat_thread_missing: Mutex<bool>,
@@ -155,6 +164,7 @@ pub(crate) struct Fake {
     pub(crate) roster_delay: std::time::Duration,
     pub(crate) denied_roster: bool,
     pub(crate) channel_roster: Mutex<Option<Vec<Member>>>,
+    pub(crate) user_names: Mutex<HashMap<String, String>>,
     pub(crate) missing_mention_scopes: bool,
     pub(crate) horizons: Mutex<Vec<chatsvc::MemberHorizon>>,
     pub(crate) horizon_calls: Mutex<usize>,
@@ -422,6 +432,11 @@ impl Remote for Handle {
         })
     }
 
+    async fn user_names(&self, user_ids: &[String]) -> HashMap<String, String> {
+        self.record(format!("user names {}", user_ids.join(",")));
+        self.user_names.lock().unwrap().clone()
+    }
+
     async fn channel_roster(&self, channel_id: &str) -> Result<Vec<Member>> {
         self.record(format!("full roster {channel_id}"));
         Ok(vec![
@@ -478,7 +493,39 @@ impl Remote for Handle {
                 if failing.as_deref() == Some(team_id.as_str()) {
                     return Err(Error::Unsupported("forced failure"));
                 }
-                Ok(vec![serde_json::from_value(json!({"id": CHANNEL, "displayName": "General", "membershipType": "standard"})).unwrap()])
+                let hosts = self.associated.lock().unwrap();
+                let (id, name, kind) = if hosts.iter().any(|team| &team.id == team_id) {
+                    ("19:hosted@thread.tacv2", "Hosted", "unknownFutureValue")
+                } else {
+                    (CHANNEL, "General", "standard")
+                };
+                let channel = json!({"id": id, "displayName": name, "membershipType": kind});
+                Ok(vec![serde_json::from_value(channel).unwrap()])
+            })
+            .collect())
+    }
+
+    async fn associated_teams(&self) -> Result<Vec<Team>> {
+        Ok(self.associated.lock().unwrap().clone())
+    }
+
+    async fn incoming_channels_for_teams(
+        &self,
+        team_ids: &[String],
+    ) -> Result<Vec<Result<Vec<graph::IncomingChannel>>>> {
+        if *self.incoming_fails.lock().unwrap() {
+            return Err(Error::Unsupported("forced failure"));
+        }
+        let channels = self.incoming.lock().unwrap().clone();
+        Ok(team_ids
+            .iter()
+            .map(|team_id| {
+                if self.incoming_fails_for.lock().unwrap().as_ref() == Some(team_id) {
+                    return Err(Error::Unsupported("forced failure"));
+                }
+                Ok((channels.iter())
+                    .map(|channel| serde_json::from_value(channel.clone()).unwrap())
+                    .collect())
             })
             .collect())
     }
@@ -805,8 +852,19 @@ impl Remote for Handle {
         Ok(message(9002, 502, html))
     }
 
+    async fn find_posted(
+        &self,
+        conversation_id: &str,
+        client_message_id: &str,
+    ) -> Result<Option<String>> {
+        self.record(format!("find posted {conversation_id} {client_message_id}"));
+        let known = client_message_id == "known" && !conversation_id.contains(";messageid=");
+        Ok(known.then(|| "77".to_owned()))
+    }
+
     async fn post_chatsvc_message(
         &self,
+        _client_message_id: Option<&str>,
         conversation: &chatsvc::ConversationRef,
         html: &str,
         display_name: &str,
@@ -1173,6 +1231,22 @@ impl Remote for Handle {
         })
     }
 
+    async fn library_item_version(
+        &self,
+        drive_id: &str,
+        item_id: &str,
+        version_id: &str,
+    ) -> Result<teams_core::DriveItemVersion> {
+        self.record(format!("resolve version {drive_id}/{item_id} {version_id}"));
+        Ok(teams_core::DriveItemVersion {
+            id: version_id.into(),
+            modified_at: None,
+            modified_by: None,
+            size: Some(2 * graph::DOWNLOAD_CHUNK_BYTES + 3),
+            download_url: Some("https://dl.example/version".into()),
+        })
+    }
+
     async fn resolve_drive_item(&self, drive_id: &str, item_id: &str) -> Result<SharedFile> {
         self.record(format!("resolve item {drive_id}/{item_id}"));
         Ok(SharedFile {
@@ -1516,6 +1590,9 @@ impl Remote for Handle {
 
     async fn cancel_scheduled(&self, draft_id: &str) -> Result<()> {
         self.record(format!("cancel scheduled {draft_id}"));
+        if std::mem::take(&mut *self.fail_cancel_scheduled.lock().unwrap()) {
+            return Err(Error::Unsupported("scripted cancel failure"));
+        }
         Ok(())
     }
 

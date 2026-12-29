@@ -320,7 +320,7 @@ impl RecipientField {
                         .collect(),
                     directory
                         .into_iter()
-                        .filter_map(new_chat::pick_from_user)
+                        .filter_map(|user| new_chat::pick_from_user(user, None))
                         .collect(),
                 )
             });

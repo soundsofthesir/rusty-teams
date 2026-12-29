@@ -252,7 +252,7 @@ Microsoft retired this API. It still works with the Teams session: a test mail s
 
 ## Meeting reminder push (unproven)
 
-Roadmap mentions Teams «push event 128» for meeting start reminders. No host/path is listed here because the event is **not proven** in captures or in the fork realtime parser (`EventKind` has no calendar-reminder kind). Reminder SoT remains Graph `reminderView` (see Graph section above). Research note: `docs/research/meeting-reminder-push.md`.
+Teams may send a «push event 128» for meeting start reminders. No host/path is listed here because the event is **not proven** in captures or in the fork realtime parser (`EventKind` has no calendar-reminder kind). Reminder SoT remains Graph `reminderView` (see Graph section above). Research note: `docs/research/meeting-reminder-push.md`.
 
 ## Personal Teams Free
 
@@ -287,7 +287,9 @@ Sanitised capture of `https://teams.live.com/v2/` (2026-11-30). Query strings, a
 | `teams.live.com/api/mt/v2.0/me/calendars/default/calendarView` | GET | (not wired) | personal calendar view | R | no |
 | `presence.teams.live.com/v1/presence/getpresence/` | POST | `crates/chatsvc/src/personal/presence.rs` | consumer presence of many users (`regionGtms.unifiedPresence`). Headers `X-Skypetoken` and `x-ms-client-consumer-type: teams4life`, body `[{ "mri": "8:live:…" }]`. Verified live: returns 200 (whereas `teams.live.com/ups/global/v1/presence/getpresence/` answers 401 `40102` for legacy Skype accounts) | R | no |
 | `{noam,emea,apac}.presence.teams.live.com/v1/presence/getpresence/` | POST | `crates/chatsvc/src/personal/presence.rs` | the same request at the account's region, when the global host answers 301, which the page may not follow. An account that began as a Skype name is asked as `8:name` instead of `8:live:name`; each entry's `status` is 20000 for an existing account and 40401 for none. `noam` and both forms verified on 2026-12-15, `emea` and `apac` not | R | no |
-| `teams.live.com/ups/global/v1/pubsub/subscriptions/{epid}`, `/me/endpoints/` | POST, PUT | (not wired) | presence push and endpoint registration: consumer UPS answers `400` "value not valid", `401` and `410`. Presence in personal mode refreshes on request, not on push | W | no |
+| `teams.live.com/ups/global/v1/me/forceavailability/` | PUT | `crates/chatsvc/src/personal/own_status.rs` | set (`{"availability":"Busy"}`) or clear (no body) the own status of a personal account. Recorded on 2026-12-28 ([#984](https://github.com/danieldaeschle/rusty-teams/issues/984)). Headers: `Authorization: Bearer` from `mtsvc.fl.teams.microsoft.com` and `X-Skypetoken` together, `x-ms-client-consumer-type: teams4life`, `x-ms-client-type: cdlworker`, `x-ms-endpoint-id`, `behavioroverride: redirectAs404`. Without the bearer the service answers `401` | W | no |
+| `teams.live.com/ups/global/v1/me/endpoints/`, `/me/endpoints/{endpointId}` | PUT, DELETE | `crates/chatsvc/src/personal/own_status.rs` | registers this device, so the account does not stay on Away. Same headers. The DELETE is taken from work accounts | W | no |
+| `teams.live.com/ups/global/v1/pubsub/subscriptions/{epid}` | POST | `crates/chatsvc/src/personal/own_status.rs` | changes of the own status arrive on the live connection. Same headers. Others' presence is still read on request | W | no |
 | `go.trouter.teams.microsoft.com/` | GET | (browser), `crates/chatsvc/src/realtime/host.rs` | Trouter bootstrap; captured default host for the personal client | R | no |
 | `wss://go.trouter.teams.microsoft.com/v4/c` | WS | `crates/chatsvc/assets/trouter.js` (run by `crates/chatsvc/src/realtime/runner.rs` with `App::Personal`) | personal realtime control channel; `user.authenticate` carries `X-Skypetoken` in-page | R | no |
 | `teams.microsoft.com/registrar/prod/v2/registrations` | POST, DELETE | `crates/chatsvc/assets/trouter.js` (personal variant) | Trouter registration with `X-Skypetoken`; `clientDescription.appId=SkypeSpacesWeb`, `templateKey=TFLSkypeSpacesWeb_2.0`, `platform=edgeChromium` | W | no |
@@ -298,7 +300,7 @@ Message list JSON matches the work chatsvc shape (`messagetype`, `content`, `fro
 ## Open follow-ups
 
 - Graph calls above live in `chatsvc` and `calling`, not in the `graph` crate.
-- Prove or retire Roadmap «event 128» with a Teams web capture before adding a Trouter subscription.
+- Prove or retire «event 128» with a Teams web capture before adding a Trouter subscription.
 - `chatsvc` builds its service base URLs per module (`https://teams.cloud.microsoft/api/{chatsvc,mt,csa,nss}/{region}`); CSA base exists twice (`pins/mod.rs`, `translate.rs`). One `chatsvc` base-URL module would remove the repeats.
 - `recap.rs` and `transcripts.rs` duplicate the Graph chat scan and SharePoint item lookup.
 - Calling: `CHATSVC_REGION` is owned by `signaling.rs` and reused by MT modules; meeting options read and write use two hosts (`teams.microsoft.com` read with `emea//beta`, `teams.cloud.microsoft` write).

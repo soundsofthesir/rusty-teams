@@ -268,7 +268,7 @@ pub(crate) mod frames {
         TEXT_VIEWER_HEADER_TAG, TEXT_VIEWER_NAME_TAG, TEXT_VIEWER_OPEN_TAG, open_text_viewer,
         open_with_text_for_test,
     };
-    use crate::views::thread_post::{THREAD_FOOTER_TAG, THREAD_REPLIED_IN_TAG};
+    use crate::views::thread_post::{THREAD_FOOTER_TAG, THREAD_NEW_TAG, THREAD_REPLIED_IN_TAG};
     use crate::views::widgets::{
         COUNT_BADGE, RAIL_BADGE, badge_ink_centre, badge_pill, badge_selector, badge_text_origin,
         badge_text_selector, count_badge,
@@ -1089,7 +1089,7 @@ pub(crate) mod frames {
     }
 
     #[gpui_kit::test]
-    fn outlook_is_a_place_and_the_search_results_cover_it(cx: &mut TestAppContext) {
+    fn outlook_is_a_place_and_the_search_results_and_a_document_cover_it(cx: &mut TestAppContext) {
         let (window, state) = mount(cx);
         cx.run_until_parked();
         let mut visual = VisualTestContext::from_window(window, cx);
@@ -1112,6 +1112,13 @@ pub(crate) mod frames {
         state.update(&mut visual, |state, cx| {
             state.open_search_page("release", state::search_page::SearchTab::All, cx)
         });
+        assert!(!in_front(&mut visual));
+        visual.dispatch_action(GoBack);
+        assert!(in_front(&mut visual));
+
+        let file = "https://contoso.sharepoint.com/sites/Dev/plan.docx";
+        let document = state::documents::OpenDocument::new(file, None).unwrap();
+        state.update(&mut visual, |state, cx| state.open_document(document, cx));
         assert!(!in_front(&mut visual));
         visual.dispatch_action(GoBack);
         assert!(in_front(&mut visual));
@@ -1966,6 +1973,16 @@ pub(crate) mod frames {
                 NARROW,
             );
             ends_inside(&mut visual, THREAD_FOOTER_TAG, locale);
+            show(
+                &mut visual,
+                Selection::Chat("demo-chat-atlas".to_owned()),
+                NARROW,
+            );
+            // The chat opens at its first unread message, below the message with the thread.
+            visual.simulate_resize(size(px(NARROW), px(1600.)));
+            let new = ends_inside(&mut visual, THREAD_NEW_TAG, locale);
+            let footer = ends_inside(&mut visual, THREAD_FOOTER_TAG, locale);
+            assert!(new.right() <= footer.right(), "{locale}: cut off");
             show(&mut visual, chat.clone(), NARROW);
             for tag in [DONE_RUN_DISMISS_TAG, FAILED_RUN_DISMISS_TAG, RUN_CHIP_TAG] {
                 ends_inside(&mut visual, tag, locale);
@@ -1984,9 +2001,13 @@ pub(crate) mod frames {
             visual.simulate_click(adjust.center(), Default::default());
             let menu = ends_inside(&mut visual, ADJUST_MENU_TAG, locale);
             assert!(menu.bottom() <= adjust.top(), "{locale}");
-            visual.simulate_keystrokes("escape");
-            collect(&mut visual, None);
-            assert!(visual.debug_bounds(REWRITE_CLOSE_TAG).is_none(), "{locale}");
+            for open in [true, false] {
+                visual.simulate_keystrokes("escape");
+                collect(&mut visual, None);
+                assert!(visual.debug_bounds(ADJUST_MENU_TAG).is_none(), "{locale}");
+                let row = visual.debug_bounds(REWRITE_CLOSE_TAG);
+                assert_eq!(row.is_some(), open, "{locale}");
+            }
         }
     }
 
@@ -2077,6 +2098,8 @@ pub(crate) mod frames {
             ("demo-channel-1-1", "General", Some(("t1", "t1r1"))),
             ("demo-channel-1-2", "Incidents", None),
             ("demo-channel-1-2", "Incidents", Some(("i1", "i1r1"))),
+            // Shared with another organization, so it carries both marks.
+            ("demo-channel-shared", "Partner projects", None),
         ];
         let _lock = crate::i18n::locale_test_lock();
         let _reset = LocaleReset;
@@ -4513,7 +4536,8 @@ pub(crate) mod frames {
                 origin: point(px(0.), px(0.)),
                 size: size(px(width), px(height)),
             };
-            let inset = metrics(width, height).inset;
+            let metrics = metrics(width, height);
+            let (inset, side) = (metrics.inset, (width - metrics.width) / 2.);
             let label_sizes = NAV_LABEL_SIZES.contains(&(width, height));
             for &section in sections {
                 visual
@@ -4548,8 +4572,11 @@ pub(crate) mod frames {
                     height - f32::from(dialog.bottom()),
                 ];
                 assert!(
-                    edges.iter().all(|edge| (edge - inset).abs() <= TOLERANCE),
-                    "{section:?}@{width}x{height}: dialog edges {edges:?}, expected {inset}"
+                    edges
+                        .iter()
+                        .zip([side, inset, side, inset])
+                        .all(|(edge, expected)| (edge - expected).abs() <= TOLERANCE),
+                    "{section:?}@{width}x{height}: dialog edges {edges:?}, expected {side} and {inset}"
                 );
             }
         }
@@ -10226,32 +10253,32 @@ const OUTLINE_ALLOWLIST: &[(&str, &str, &str)] = &[
     (
         "views/outlook_view.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0114)",
+        "outline of Outlook on the web, which this tab copies (ADR 0124)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0114)",
+        "outline of Outlook on the web, which this tab copies (ADR 0124)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.brand",
-        "outline of Outlook on the web, which this tab copies (ADR 0114)",
+        "outline of Outlook on the web, which this tab copies (ADR 0124)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0114)",
+        "outline of Outlook on the web, which this tab copies (ADR 0124)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0114)",
+        "outline of Outlook on the web, which this tab copies (ADR 0124)",
     ),
     (
         "views/outlook_view/compose.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0114)",
+        "outline of Outlook on the web, which this tab copies (ADR 0124)",
     ),
     (
         "notify/ring_view.rs",

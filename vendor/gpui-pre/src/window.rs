@@ -1191,6 +1191,7 @@ pub struct Window {
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+    scroll_viewport_stack: Vec<Bounds<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
@@ -2104,6 +2105,7 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
+            scroll_viewport_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
             last_text_input_configuration: None,
@@ -4088,6 +4090,30 @@ impl Window {
         }
     }
 
+    /// Invoke the given function inside an area that scrolls vertically, when `scrolls` says that it
+    /// does. The visible part of the area is the current content mask.
+    #[inline]
+    pub(crate) fn with_scroll_viewport<R>(
+        &mut self,
+        scrolls: bool,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if !scrolls {
+            return f(self);
+        }
+        let viewport = self.content_mask().bounds;
+        self.scroll_viewport_stack.push(viewport);
+        let result = f(self);
+        self.scroll_viewport_stack.pop();
+        result
+    }
+
+    /// The visible part of the nearest ancestor that scrolls vertically. The content mask can be
+    /// smaller: an ancestor in between may only clip. Only during element drawing.
+    pub fn scroll_viewport(&self) -> Option<Bounds<Pixels>> {
+        self.scroll_viewport_stack.last().copied()
+    }
+
     /// Updates the global element offset relative to the current offset. This is used to implement
     /// scrolling. This method should only be called during the prepaint phase of element drawing.
     pub fn with_element_offset<R>(
@@ -5223,6 +5249,25 @@ impl Window {
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox
+    }
+
+    /// The parts of `hitbox` that lie under something that blocks the mouse, such as an open menu
+    /// or a dialog. Only complete in the paint phase, when every hitbox of the frame exists.
+    pub fn blocking_bounds_over(&self, hitbox: &Hitbox) -> Vec<Bounds<Pixels>> {
+        self.invalidator.debug_assert_paint();
+        let area = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
+        self.next_frame
+            .hitboxes
+            .iter()
+            .skip_while(|other| other.id != hitbox.id)
+            .skip(1)
+            .filter(|other| other.behavior != HitboxBehavior::Normal)
+            .map(|other| {
+                let visible = other.bounds.intersect(&other.content_mask.bounds);
+                visible.intersect(&area)
+            })
+            .filter(|part| part.size.width > px(0.) && part.size.height > px(0.))
+            .collect()
     }
 
     /// Set a hitbox which will act as a control area of the platform window.

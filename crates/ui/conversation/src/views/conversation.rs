@@ -106,7 +106,9 @@ use super::toolbar_placement::{PostMessageBounds, TimelineBounds, record_bounds}
 use super::widgets::{icon, symbol};
 use crate::active_locale::ActiveLocale;
 use crate::agents::{AgentRun, StartRequest};
-use crate::app_state::{AppEvent, AppState, CalendarRequest, Selection, selection_title};
+use crate::app_state::{
+    AppEvent, AppState, CalendarRequest, Selection, WebViewProfile, selection_title,
+};
 use crate::card_state::CardScope;
 use crate::channel_files::DownloadSource;
 use crate::chat_settings_actions::ChannelPostOrder;
@@ -264,7 +266,9 @@ struct Current {
     fetched: bool,
     opened_at: DateTime<Utc>,
     first_unread: Option<String>,
-    posts_new_after: Option<DateTime<Utc>>,
+    new_after: Option<DateTime<Utc>>,
+    /// The last reply of each thread of the chat that was open in the pane, by its first message.
+    threads_seen: HashMap<String, DateTime<Utc>>,
     sync: SyncProgress,
     detached: Option<DetachedWindow>,
     window_request: Option<String>,
@@ -377,6 +381,7 @@ pub struct ConversationView {
     draft_active: bool,
     feedback: Option<proposal::Feedback>,
     draft_created: Option<(Vec<String>, String)>,
+    unsent_new_chat: Option<send::UnsentNewChat>,
     draft_error: Option<String>,
     saved_jump: Option<(Selection, String, Option<String>)>,
     rows: Rc<RefCell<Vec<Row>>>,
@@ -432,6 +437,8 @@ pub struct ConversationView {
     pin_previews: HashMap<String, pins::PinPreview>,
     pin_fetches: HashSet<String>,
     notice: Option<String>,
+    /// The user wanted to return this window to the main one while it held something unstored.
+    return_refused: Cell<bool>,
     /// The notice raised by a failed older-messages load, to clear it once a load works.
     older_failed_notice: Option<String>,
     scheduled_failure: Option<scheduled::ScheduledFailure>,
@@ -652,6 +659,7 @@ impl ConversationView {
         message_key: &str,
         files: &[FileCard],
         view: WeakEntity<Self>,
+        video: Option<WebViewProfile>,
     ) -> FileActions {
         let conversation_id = self.conversation_id().unwrap_or_default();
         let (key, cards) = (message_key.to_owned(), files.to_vec());
@@ -680,6 +688,7 @@ impl ConversationView {
                     })
                     .unwrap_or(false)
             }),
+            video,
         }
     }
 
@@ -1044,6 +1053,15 @@ impl ConversationView {
             .update(cx, |composer, cx| composer.save_draft_now(cx));
     }
 
+    /// Saves what was typed here and in the thread beside it, before the window closes.
+    pub(crate) fn save_typed_drafts(&mut self, cx: &mut Context<Self>) {
+        self.composer
+            .update(cx, |composer, cx| composer.save_typed_draft(cx));
+        if let Some(pane) = &self.thread_pane {
+            pane.view.update(cx, |view, cx| view.save_typed_drafts(cx));
+        }
+    }
+
     fn build(
         app: Entity<AppState>,
         pinned: Option<Selection>,
@@ -1061,6 +1079,11 @@ impl ConversationView {
         let mut subscriptions = vec![
             cx.subscribe_in(&app, window, Self::on_app_event),
             cx.subscribe_in(&composer, window, Self::on_composer_event),
+            cx.observe(&composer, |this, _, cx| {
+                if this.return_refused.get() {
+                    cx.notify();
+                }
+            }),
             cx.subscribe_in(&draft, window, Self::on_draft_event),
             cx.subscribe_in(&subject, window, Self::on_subject_event),
             cx.subscribe_in(&recap_search, window, Self::on_recap_search_event),
@@ -1089,7 +1112,10 @@ impl ConversationView {
             }));
         }
         if let Some(api) = crate::agent_api::handle(cx) {
-            subscriptions.push(cx.observe(&api, |this, _, cx| this.sync_reaction_pills(cx)));
+            subscriptions.push(cx.observe(&api, |this, _, cx| {
+                this.sync_reaction_pills(cx);
+                cx.notify();
+            }));
         }
         if let Some(super::app_hooks::UserActive(active)) = cx.try_global() {
             let mut active = active.clone();
@@ -1152,6 +1178,7 @@ impl ConversationView {
             draft_active: false,
             feedback: None,
             draft_created: None,
+            unsent_new_chat: None,
             draft_error: None,
             saved_jump: None,
             rows: Rc::new(RefCell::new(Vec::new())),
@@ -1203,6 +1230,7 @@ impl ConversationView {
             pin_previews: HashMap::new(),
             pin_fetches: HashSet::new(),
             notice: None,
+            return_refused: Cell::new(false),
             older_failed_notice: None,
             scheduled_failure: None,
             scheduled_in_flight: HashSet::new(),
@@ -1272,6 +1300,17 @@ impl ConversationView {
     fn on_window_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.window_active = window.is_window_active();
         self.mark_read(ReadTrigger::Activation, cx);
+        // The same chat can be open in another window, with the same draft.
+        if self.window_active {
+            self.composer
+                .update(cx, |composer, cx| composer.take_newer_draft(window, cx));
+        } else if !self
+            .composer
+            .update(cx, |composer, cx| composer.is_composing(window, cx))
+        {
+            self.composer
+                .update(cx, |composer, cx| composer.save_typed_draft(cx));
+        }
     }
 
     pub fn set_covered(&mut self, covered: bool, cx: &mut Context<Self>) {
@@ -1341,7 +1380,7 @@ impl ConversationView {
                 if !self.draft_active && self.conversation_id().as_deref() == Some(old_id.as_str())
                 {
                     if self.pinned {
-                        super::chat_pop_out::rekey_window(old_id, new_id, cx);
+                        super::chat_pop_out::rekey_window(&self.app, old_id, new_id, cx);
                     }
                     self.open(Selection::Chat(new_id.clone()), window, cx);
                 }
@@ -1416,12 +1455,20 @@ impl ConversationView {
             AppEvent::ForwardSelection => self.on_forward_selection_changed(window, cx),
             AppEvent::Calendar(CalendarRequest::WeekStart) => self.rebuild_in_background(cx),
             AppEvent::StoredDrafts => self.take_over_draft(window, cx),
+            AppEvent::UnsentReplySaved { draft_key, text } => {
+                let draft_key = draft_key.clone();
+                let text = text.clone();
+                self.composer.update(cx, |composer, cx| {
+                    composer.absorb_unsent_reply(&draft_key, &text, window, cx);
+                });
+            }
             AppEvent::LocalPreviews if self.covered => self.take_over_draft(window, cx),
             // The paint that follows marks the entries on screen (`mark_activity_after_paint`).
             AppEvent::Activity | AppEvent::Calendar(CalendarRequest::CameOnline) => cx.notify(),
             AppEvent::TaskDialog
             | AppEvent::PersonalSessionChanged
             | AppEvent::ShowConversation
+            | AppEvent::Document
             | AppEvent::LocalPreviews
             | AppEvent::Forward
             | AppEvent::MediaViewer { .. }
@@ -1476,7 +1523,9 @@ impl ConversationView {
             // The opening build reads the scheduled messages when it lands.
             AppEvent::Scheduled if self.is_opening() => {}
             AppEvent::Scheduled => self.rebuild_in_background(cx),
-            AppEvent::Outbox(conversation_id) => {
+            AppEvent::Outbox {
+                conversation_id, ..
+            } => {
                 let is_current = self
                     .current
                     .as_ref()
@@ -1622,6 +1671,11 @@ impl ConversationView {
                 )
                 .into_any_element(),
         )
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn composer(&self) -> &Entity<Composer> {
+        &self.composer
     }
 
     pub fn set_composer_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -1864,6 +1918,10 @@ impl ConversationView {
             return (Vec::new(), None);
         };
         if key.starts_with(PENDING_KEY_PREFIX) || key.starts_with(SCHEDULED_KEY_PREFIX) {
+            return (Vec::new(), None);
+        }
+        // Agents read and write the home org's chats only.
+        if self.app.read(cx).orgs.active_guest().is_some() {
             return (Vec::new(), None);
         }
         let settings = runs.read(cx).settings();
@@ -2550,6 +2608,7 @@ impl Render for ConversationView {
             .current
             .as_ref()
             .is_some_and(|current| current.sync.failed);
+        root = root.children(self.not_sent_bar(cx));
         if let Some(notice) = &self.notice {
             root = root.child(
                 h_flex()
@@ -5981,6 +6040,7 @@ mod tests {
             name: "library.pdf".into(),
             size: 12,
             cached_url: None,
+            version_id: None,
         };
         cx.update(|cx| {
             view.update(cx, |this, cx| {
