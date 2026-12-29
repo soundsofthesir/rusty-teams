@@ -84,11 +84,15 @@ fn save_key(message_id: &str, file_id: &str) -> DownloadKey {
 
 /// An attached mail is saved as a message file that mail apps open.
 fn save_name(file: &MailAttachment) -> String {
-    let name = file.name.trim();
+    let name = match file.name.trim() {
+        // ".eml" alone would be a hidden file, which `safe_file_name` turns into "_eml".
+        "" => downloads::safe_file_name(""),
+        name => name.to_owned(),
+    };
     if file.kind == MailFileKind::Item && !name.to_lowercase().ends_with(MAIL_EXTENSION) {
         format!("{name}{MAIL_EXTENSION}")
     } else {
-        name.to_owned()
+        name
     }
 }
 
@@ -314,6 +318,11 @@ mod tests {
             ..file("b", "Budget.EML", false)
         };
         assert_eq!(save_name(&saved), "Budget.EML");
+        let unnamed = MailAttachment {
+            kind: MailFileKind::Item,
+            ..file("d", " ", false)
+        };
+        assert_eq!(downloads::safe_file_name(&save_name(&unnamed)), "file.eml");
         assert_eq!(save_name(&file("c", " plan.pdf ", false)), "plan.pdf");
     }
 
