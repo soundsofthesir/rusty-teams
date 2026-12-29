@@ -48,6 +48,7 @@ mod live_backoff;
 pub mod local_previews;
 pub mod loop_content;
 pub mod manage_team;
+pub mod manage_team_tags;
 pub mod message_actions;
 pub mod notice;
 pub mod notify;
@@ -99,6 +100,7 @@ pub mod typing;
 pub mod urgent_ack;
 pub mod voice_messages;
 mod warm_chats;
+mod warm_thread_states;
 #[cfg(windows)]
 pub mod webview_sign_in;
 pub mod work_sign_out;

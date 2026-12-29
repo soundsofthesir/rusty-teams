@@ -67,9 +67,11 @@ mod message_window;
 pub mod native;
 mod notes_chat;
 mod people;
+mod personal_mentions;
 mod presence;
 mod preview;
 mod profile;
+mod rc_sync;
 mod receipts;
 mod recording_rights;
 mod remote;
@@ -84,6 +86,7 @@ mod spans;
 mod stored;
 mod table;
 mod team_admin;
+mod team_tags;
 mod teams_quote;
 mod time_zone;
 mod translate_sync;
@@ -140,6 +143,7 @@ pub use card_width::{TargetWidth, WidthClass};
 pub use chat_send::{image_file_name, with_ams_images};
 pub use chat_settings_sync::{store_chat_settings, stored_chat_settings};
 pub use chatsvc::compose_copilot::{Adjustment as ComposeAdjustment, ComposeAction};
+pub use chatsvc::pins::{TagChange, TagMember, TagOutcome, TagPolicy, TeamTag, TeamTags};
 pub use chatsvc::substrate_search;
 pub use chatsvc::{
     ActivityAlert, ChatAccountSettings, ChatNotificationMode, ChatSettingChange,
@@ -169,7 +173,7 @@ pub use compose_drafts::{
     ComposeContent, compose_content, compose_content_with_files, compose_draft_record,
     scheduled_draft_record,
 };
-pub use copy_restriction::copy_blocked;
+pub use copy_restriction::{copy_blocked, copy_blocked_conversations};
 pub use custom_emoji_catalog::{saved_custom_emoji, store_custom_emoji};
 pub use default_reactions::{
     DEFAULT_REACTION_SLOTS, TEAMS_DEFAULT_REACTIONS, default_reactions,
@@ -190,7 +194,7 @@ pub use events::CoreEvent;
 pub use external_image::external_image_url;
 pub use folders::{
     BoxFuture, ChatFolder, ChatsvcFolderSource, FolderChange, FolderKind, FolderSort, FolderSource,
-    store_section_settings, stored_section_settings,
+    TeamLayoutAnswer, store_section_settings, stored_section_settings,
 };
 pub use forwarded::{
     FORWARD_LOADING_TEXT, FORWARD_UNAVAILABLE_TEXT, FORWARDED_CONTENT_TYPE, ForwardHeader,
@@ -200,7 +204,8 @@ pub use graph::{
     CloudFile, DriveEntry, DriveFolder, DriveItemVersion, FileReference, FolderDownloadError,
     FolderDownloadOperation, FolderPublicationGuard, HostedImage, KeptAttachment,
     LibraryFolderManifest, LibraryManifestError, LibraryManifestItem, LibraryManifestKind,
-    MentionTarget, MessageExtras, QuickSite, Recipient, SharedFile, UploadedFile,
+    MentionTarget, MessageExtras, QuickSite, Recipient, ShareLinkScope, ShareLinkType, SharedFile,
+    UploadedFile,
 };
 pub use images::{IMAGE_CACHE_MAX_BYTES, StoredImage, data_url_image, is_account_image_url};
 pub use jumbo::{JumboEmoji, MAX_JUMBO_EMOJI, jumbo_emoji};
@@ -226,6 +231,7 @@ pub use message_link::{
 pub use message_window::{JumpPlan, WINDOW_PAGE_SIZE, WindowPage, jump_plan, without_islands};
 pub use notes_chat::{is_notes_chat, notes_chat_title};
 pub use people::{MentionCandidate, PersonCandidate, PersonSource};
+pub use personal_mentions::{personal_mentions, stored_mention_candidates};
 pub use presence::{Activity, Availability, Presence};
 pub use preview::{
     AUDIO_PREVIEW, BOT_ADDED_PREVIEW, CARD_PREVIEW, FILE_PREVIEW, FORWARD_PREVIEW, GIF_PREVIEW,
@@ -239,7 +245,12 @@ pub use receipts::{ReceiptReader, ReceiptState};
 pub use remote::{ChatsPage, DeltaPage, Remote, RemotePage};
 pub use scheduled::{NOTES_CHAT_ID, ScheduledExtras, scheduled_pictures};
 pub use server_search::needs_email_lookup;
-pub use session::GraphContentError;
+pub use session::{
+    AccessLink, AccessLinkScope, AccessLinkType, AccessOrigin, AccessOverviewError,
+    AccessPermission, AccessPrincipal, AccessPrincipalKind, AccessRole, GraphContentError,
+    LibraryAccessOverview, PermissionChange, PermissionMutationProof, PermissionMutationRefusal,
+    PermissionMutationResult, SessionEpochGuard,
+};
 pub use skin_tone::{skin_tone, store_account_skin_tone};
 pub use spans::{
     Align, CODE_BLOCK_ITEMTYPE, CalendarBodyPart, FontSize, Span, calendar_body_parts,

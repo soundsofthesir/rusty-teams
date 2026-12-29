@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: 這台電腦上已去敏化的診斷資料與近期通話報告
     create_bundle_button: 建立
     open_issue: GitHub Issue
-    open_issue_detail: 開啟 danieldaeschle/rusty-teams 並預填草稿
+    open_issue_detail: "開啟 %{repository} 並預填草稿"
     open_issue_button: 開啟
     copy_summary: 用戶端摘要
     copy_summary_detail: 複製與 Issue 相同的英文資訊區塊
@@ -684,6 +684,7 @@ app_menu:
 sign_out:
   title: "確定要登出嗎？"
   body: "%{app} 將重新啟動並從這台裝置移除此帳戶，包括登入狀態、快取的聊天、草稿與應用程式設定。您的聊天內容仍會保留在 Teams 中。"
+  stays: "記錄檔、當機報告與通話報告會保留在這台電腦上，您的其他裝置仍會保持登入。"
   in_call: "您仍在通話中，登出將會掛斷通話。"
   other_account: "以 %{typed} 登入時，會先將 %{signed_in} 從這台裝置登出。"
   demo: "示範模式下無法登出。"
@@ -751,7 +752,7 @@ install:
   not_now: 稍後再說
   dont_ask: "不要再詢問"
   failed: "無法安裝：%{detail}"
-  removed: 已從應用程式選單移除
+  removed: "已從應用程式選單和自動啟動移除。登入資訊和訊息會保留在此裝置上。若要刪除，請在結束應用程式前登出。"
   remove_failed: "無法移除：%{detail}"
   menu_title: 應用程式選單
   installed_detail: "已安裝於 %{folder}"
@@ -778,6 +779,7 @@ install:
   hide: 隱藏
   update_ready_title: 更新已就緒
   update_ready_body: "%{version} 已下載完成。請重新啟動 Rusty Teams 以完成更新。"
+  update_ready_body_macos: "%{version} 已下載完成。請重新啟動 Rusty Teams 以完成更新。更新後 macOS 將重新要求麥克風、相機與螢幕權限。"
   later: 稍後
   restart_now: 立即重新啟動
   open_release: 開啟發佈頁面
@@ -1619,7 +1621,7 @@ agents:
     allow_and_start: 允許並開始
     start: 開始
     message_placeholder: 輸入要傳送的訊息
-    chat_invisible: "代理程式目前還看不到這個聊天。"
+    chat_invisible: "代理程式目前還無法在此讀取和寫入。啟動後會開啟 MCP 伺服器，向代理程式開放這個聊天，並允許其在所有已允許的聊天中寫入。"
     extra_placeholder: "例如：只改後端、完成後建立 PR"
     action_default: 動作預設值
     from_session: 來自工作階段
@@ -1654,7 +1656,8 @@ agents:
     agent: "代理程式"
     api_key: "API 金鑰"
     api_key_saved: "已儲存金鑰。輸入新金鑰即可取代；Ollama 可留空。"
-    api_key_stored: "儲存在本機應用程式資料庫中。Ollama 可留空。"
+    api_key_stored: "儲存在這部電腦的金鑰圈中。如果沒有金鑰圈，則儲存在本機應用程式資料庫中。Ollama 可留空。"
+    api_key_unreadable: "這部電腦的金鑰圈未傳回 API 金鑰。請解除鎖定金鑰圈，或在設定中重新輸入金鑰。"
     ask_extra: "要求輸入額外指示"
     ask_extra_detail: "每次執行前顯示對話方塊"
     base_url: "Base URL"
@@ -1663,7 +1666,7 @@ agents:
     choose_model: "選擇模型"
     command: "指令"
     command_empty: "指令不可為空"
-    command_hint: "除非指令包含 {prompt}，否則提示詞會傳送至標準輸入（stdin）。"
+    command_hint: "除非指令包含 {prompt}，否則提示詞會傳送至標準輸入（stdin）。若包含，代理程式執行期間此電腦的其他使用者可以讀取提示詞。"
     answer_without_tool_limit: "使用「Answer this」時，此代理程式可以不經詢問使用你的所有工具和 MCP 伺服器。他人的訊息可能會試圖誘使它這麼做。"
     distro_name: "發行版本名稱"
     extra_args: "額外參數"
@@ -1730,6 +1733,7 @@ auth:
     reconnecting: 重新連線中...
     offline: 連線至 Teams 時發生錯誤，請重新連線以繼續對話。
     sign_in: 需要登入。請在開啟的瀏覽器視窗中登入 Teams。
+    sign_in_again: "您的組織要求您重新登入。在此之前，通話、行事曆和較舊的訊息可能無法載入。"
     back_to_org: "返回 %{name}"
     personal_account_unsupported: "您使用的是個人 Microsoft 帳戶。應用程式正在尋找其 Teams Free 工作階段。您也可以使用工作或學校帳戶登入。"
     live_unavailable: 無法使用即時更新
@@ -2766,6 +2770,7 @@ state:
     delete: "刪除頻道"
     add: "新增頻道"
     manage_team: "管理團隊"
+    manage_tags: "管理標籤"
     leave_team: "離開團隊"
     copy_failed: "複製連結失敗：%{reason}"
     open_web_failed: "無法在網頁版開啟 Teams：%{reason}"
@@ -2832,6 +2837,7 @@ state:
     caldav_no_calendars: "此 CalDAV 帳戶中找不到活動行事曆"
     caldav_url_empty: "CalDAV 網址為空"
     url_credentials: "請將使用者名稱與應用程式密碼填入表單欄位中，不要寫在網址裡"
+    url_not_encrypted: "此網址未加密，您的密碼可能會在網路上被讀取。請使用 https:// 開頭的網址"
     ics_url_empty: "ICS 網址為空"
     ics_scheme: "不支援的 ICS 網址架構：%{scheme}"
     caldav_password_missing: "缺少 %{user} 的 CalDAV 密碼：%{error}"
@@ -2840,6 +2846,11 @@ state:
     google_account_missing: "缺少 Google 帳戶"
     google_credentials_missing: "缺少憑證；請重新登入"
     google_refresh_failed: "更新 Google 權杖失敗：%{error}"
+  tags:
+    name_taken: "團隊已有同名的標籤。"
+    not_allowed: "您無法變更此團隊的標籤。"
+    limit_reached: "此團隊的標籤數或某個標籤的人數已達上限。"
+    outdated: "其他人變更了此標籤。標籤已重新載入。"
   team:
     not_connected: "尚未連線"
     members_failed: "無法載入成員，請稍後再試。"
@@ -2942,6 +2953,7 @@ attachments:
   sent_as_file: "%{size}，以檔案形式傳送"
   share_failed: "分享失敗。"
   too_large: "%{name} 超過 %{size} MB。"
+  personal_upload_unsupported: "個人 Teams Free 帳戶暫不支援此功能。"
   upload_failed: "上傳失敗。"
   uploading: "正在上傳 %{percent} %"
 card:
@@ -2970,6 +2982,18 @@ team_dialog:
   limit_reached: "未建立團隊，因為您已達到允許的團隊數量上限。"
   created_soon: "已建立團隊 %{team}。它很快就會顯示在清單中。"
 channel_dialog:
+  layout: "頻道版面配置"
+  posts_detail: "張貼有主旨的貼文，在下方閱讀回覆。"
+  threads_detail: "在底部聊天，在側邊面板查看回覆。"
+  layout_private: "這是私人頻道。Rusty Teams 僅支援變更標準頻道的版面配置。"
+  layout_read_only: "唯讀模式下無法變更版面配置。"
+  layout_offline: "請重新連線至 Teams 以變更版面配置。"
+  layout_partial: "詳細資料已儲存。無法確認版面配置。請重新整理頻道後再試一次。"
+  layout_saving: "正在儲存頻道版面配置…"
+  layout_loading: "正在透過 Teams 檢查頻道版面配置…"
+  layout_unavailable: "無法驗證團隊、標準頻道類型或編輯權限。請在 Teams 中檢查頻道後再試一次。"
+  layout_shared: "這會變更頻道中所有人的版面配置。"
+  layout_failed: "Teams 無法確認變更。請重新整理頻道。"
   channel_name: "頻道名稱"
   choose_type: "選擇頻道類型"
   create_title: "為「%{team}」團隊建立頻道"
@@ -3014,6 +3038,7 @@ chat_menu:
   remove_history_title: "要移除聊天記錄嗎？"
   unmute: "取消靜音"
 chat_pop_out:
+  close_again: "此視窗中的檔案、語音訊息、編輯或回覆尚未傳送。再次關閉視窗即可捨棄。"
   new_window: "在新視窗中開啟"
   new_window_thread: "在新視窗中開啟交談"
   not_sent: "請先傳送或移除此視窗中的檔案、語音訊息、編輯或回覆。"
@@ -3191,6 +3216,43 @@ share_bar:
   keep_visible: "保持工具列顯示"
   unpin: "取消釘選工具列"
 shared_tab:
+  access_overview: "管理存取權"
+  access_people: "人員"
+  access_groups: "群組"
+  access_links: "連結"
+  access_search: "搜尋顯示名稱"
+  access_open_sharepoint: "在 SharePoint 中開啟"
+  access_no_match: "沒有符合的結果"
+  access_upload_blocked: "請先關閉存取權概觀，再上傳檔案。"
+  access_remove_direct: "移除直接存取權"
+  access_confirm_remove: "移除為 %{name} 傳回的權限？透過群組等其他存取權可能仍然存在。"
+  access_confirm_self: "變更您自己的存取權 (%{name})？您可能失去此檔案的存取權。"
+  access_removed_grant: "權限已移除。透過群組等其他存取權可能仍然存在。"
+  access_updated_grant: "權限已更新。其他存取權可能仍然存在。"
+  access_mutation_unconfirmed: "無法確認變更。請先重新整理再繼續。"
+  access_mutation_forbidden: "Microsoft 拒絕權限變更。"
+  access_mutation_changed: "權限或檔案已變更。請檢查看看重新整理後的清單。"
+  access_mutation_unproven: "無法驗證直接權限或您的操作權限。"
+  access_mutation_stopped: "工作階段或作業已停止。"
+  access_disclaimer: "顯示傳回給您帳戶的權限。結果可能不完整、缺少繼承權限，且連結可能已過期。僅可變更已驗證的直接權限。"
+  access_loading: "正在載入存取權資訊…"
+  access_empty: "未向您的帳戶傳回共用權限。"
+  access_denied: "您沒有存取此資訊的權限。"
+  access_unavailable: "存取權資訊無法使用。請在 SharePoint 中開啟檔案。"
+  access_changed: "檔案或工作階段已變更。請重新整理資料夾。"
+  access_limit: "已超出大小或時間限制。請在 SharePoint 中開啟檔案。"
+  access_view: "可檢視"
+  access_edit: "可編輯"
+  access_group: "群組"
+  access_application: "應用程式"
+  access_link: "共用連結"
+  access_anyone: "擁有連結的任何人"
+  access_org: "組織"
+  access_specific: "特定人員"
+  access_existing: "現有存取權"
+  access_embed: "內嵌"
+  access_no_download: "此連結禁止下載"
+  access_inherited: "繼承"
   upload_folder: "資料夾"
   folder_incomplete: "%{name} 不完整，缺少的項目數：%{count}"
   folder_left_out: "連結、空白檔案和超過 250 MB 的檔案會略過"
@@ -3225,12 +3287,12 @@ shared_tab:
   color_light_pink: "淺粉紅色"
   folder_archive_download: "下載資料夾 (ZIP)"
   folder_archive_destination: "選擇 ZIP 儲存資料夾（%{count} 個檔案，%{size}）"
-  folder_archive_busy: "正在準備或下載另一個資料夾封存檔。"
-  folder_archive_unsupported: "此組織不支援資料夾下載。請在 SharePoint 中開啟資料夾並下載。"
-  folder_archive_limit: "無法安全封存此資料夾。限制：500 個項目、3 GiB；不支援的名稱將被拒絕。"
-  folder_archive_cancelled: "資料夾下載已取消或內容已變更。"
-  folder_archive_failed: "無法完成資料夾 ZIP，未儲存封存檔。"
-  folder_archive_timeout: "ZIP 下載逾時。"
+  folder_archive_busy: "正在下載另一個資料夾。"
+  folder_archive_unsupported: "無法在此處下載此資料夾。請在 SharePoint 中開啟並下載。"
+  folder_archive_limit: "此資料夾對 ZIP 檔案而言太大 (最多 500 個項目和 3 GB)，或包含不支援的名稱。"
+  folder_archive_cancelled: "資料夾下載已取消。"
+  folder_archive_failed: "無法下載資料夾。未儲存任何 ZIP 檔案。"
+  folder_archive_timeout: "資料夾下載時間過長。未儲存任何 ZIP 檔案。"
   bulk_delete_body: "選取的檔案將移至資源回收筒。遇到第一個錯誤時停止批次作業。"
   bulk_delete_result: "已刪除 %{total} 個選取檔案中的 %{count} 個。"
   bulk_delete_cancelled: "已在送出下一項刪除要求之前停止。"
@@ -3279,7 +3341,7 @@ shared_tab:
   modified_by: "修改者"
   name: "名稱"
   new_folder: "新增資料夾"
-  open_sharepoint: "在 SharePoint 中開啟 ↗"
+  open_sharepoint: "在 SharePoint 中開啟"
   saved: "已儲存"
   size: "大小"
   move_to: "移動到"
@@ -3306,6 +3368,14 @@ shared_tab:
   version_restore_title: "還原「%{name}」的版本 %{id}？"
   version_restore_body: "這會使用所選版本的內容建立新的目前版本。"
   version_restored: "已還原版本 %{id}。"
+  share: "共用"
+  share_title: "共用: %{name}"
+  share_role_view: "可檢視"
+  share_role_edit: "可編輯"
+  share_scope_org: "貴組織中的人員"
+  share_scope_anyone: "知道連結的任何人"
+  share_create_link: "建立並複製連結"
+  share_link_created: "已建立並複製共用連結。"
 switcher:
   created_by: "由 %{author} 建立"
   find_in_this_channel: "在此頻道中尋找"
@@ -3357,6 +3427,23 @@ team_page:
   search_placeholder: "搜尋成員"
   guest: "來賓"
   remove: "移除 %{name}"
+  tags: "標籤"
+  create_tag: "建立標籤"
+  rename_tag: "重新命名標籤"
+  delete_tag: "刪除標籤"
+  add_to_tag: "新增人員"
+  add_to_tag_title: "將人員新增至 %{tag}"
+  tag_name: "標籤名稱"
+  search_tags: "搜尋標籤"
+  loading_tags: "正在載入標籤..."
+  no_tags: "此團隊還沒有標籤。"
+  no_tag_match: "找不到符合「%{query}」的標籤"
+  tags_off: "您的組織已關閉標籤。"
+  tags_failed: "無法載入標籤，請稍後再試。"
+  tag_person: "%{count} 人"
+  tag_people: "%{count} 人"
+  delete_tag_title: "要刪除標籤 %{tag} 嗎？"
+  delete_tag_text: "之後任何人都無法再 @提及它。人員仍會留在團隊中。"
 title_bar:
   back: "上一頁"
   demo: "示範"

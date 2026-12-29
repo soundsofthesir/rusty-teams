@@ -3,6 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 use chatsvc::compose_copilot::{ComposeCopilot, ComposeRewrite};
 use chatsvc::copilot::{Copilot, CopilotAsk};
+use chatsvc::pins::{TagChange, TagMember, TagOutcome, TagPolicy, TeamTags};
 use chatsvc::sound_settings::{SoundSettings, SoundSettingsClient};
 use chatsvc::substrate_search::{
     QueryRequest, QueryResults, SearchIdentity, SearchSession, SubstrateSearch, Suggestions,
@@ -17,18 +18,17 @@ use chatsvc::{
     ConversationState, Conversations, DraftList, EditChanges, ForcedAvailability, ForwardResult,
     Gif, Gifs, HistoryShare, InvokeRequest, InvokeResponse, Language, LanguageSettings,
     LanguageSettingsClient, LinkInfo, MemberHorizon, MessageEmotions, MessageLanguage,
-    MessageLinks, MessageReminder, MessageWindow, Messages, PinnedMessage, Pins, PostFollowState,
-    PresenceLookup, PresenceService, PresenceStatus, Receipts, RecordingPolicy, ReminderChange,
-    SavedMessage, ScheduledDraft, ScheduledDrafts, StatusNote, ThreadActivity, ThreadMembers,
-    TranslateRequest, Translation, TranslationTrigger, Translator, WindowDirection,
-    WorkLocationKind,
+    MessageLinks, MessageReminder, MessageWindow, Messages, PinnedMessage, Pins, PresenceLookup,
+    PresenceService, PresenceStatus, Receipts, RecordingPolicy, ReminderChange, SavedMessage,
+    ScheduledDraft, ScheduledDrafts, StatusNote, ThreadActivity, ThreadMembers, TranslateRequest,
+    Translation, TranslationTrigger, Translator, WindowDirection, WorkLocationKind,
 };
 use chrono::{DateTime, Utc};
 use graph::{
     Channel, Chat, CloudFile, DriveEntry, DriveFolder, DriveItemVersion, FolderDownloadOperation,
     Graph, IncomingChannel, LibraryFolderManifest, Member, Message, MessageExtras, MessageTarget,
-    OutgoingMention, Photo, Presence, QuickSite, Recipient, SharedFile, Tag, Team,
-    UploadDestination, UploadedFile, User,
+    OutgoingMention, Photo, Presence, QuickSite, Recipient, ShareLinkScope, ShareLinkType,
+    SharedFile, Tag, Team, UploadDestination, UploadedFile, User,
 };
 
 use crate::error::{Error, Result};
@@ -259,6 +259,22 @@ pub trait Remote {
         Err(Error::Unsupported("team tag cards"))
     }
 
+    async fn tag_policy(&self) -> Result<TagPolicy> {
+        Err(Error::Unsupported("managing tags"))
+    }
+
+    async fn tags_to_manage(&self, _thread: &str) -> Result<TeamTags> {
+        Err(Error::Unsupported("managing tags"))
+    }
+
+    async fn tag_members(&self, _thread: &str, _tag_id: &str) -> Result<Vec<TagMember>> {
+        Err(Error::Unsupported("managing tags"))
+    }
+
+    async fn change_tag(&self, _thread: &str, _change: &TagChange) -> Result<TagOutcome> {
+        Err(Error::Unsupported("managing tags"))
+    }
+
     async fn channel_description(&self, _team_id: &str, _channel_id: &str) -> Result<String> {
         Err(Error::Unsupported("channel description"))
     }
@@ -348,6 +364,37 @@ pub trait Remote {
         Err(Error::Unsupported("deleting library files"))
     }
 
+    fn can_attempt_access_overview(&self) -> bool {
+        false
+    }
+    fn access_overview_guard(&self) -> Option<session::SessionEpochGuard> {
+        None
+    }
+
+    async fn library_access_overview(
+        &self,
+        _parent: &DriveFolder,
+        _listed: &DriveEntry,
+        _expected_key: (u64, u64),
+        _cancelled: &AtomicBool,
+    ) -> std::result::Result<session::LibraryAccessOverview, session::AccessOverviewError> {
+        Err(session::AccessOverviewError::Unsupported)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn mutate_library_permission(
+        &self,
+        _parent: &DriveFolder,
+        _listed: &DriveEntry,
+        _expected_key: (u64, u64),
+        _proof: session::PermissionMutationProof,
+        _change: session::PermissionChange,
+        _confirm_self: bool,
+        _cancelled: &AtomicBool,
+    ) -> session::PermissionMutationResult {
+        session::PermissionMutationResult::Refused(session::PermissionMutationRefusal::Unsupported)
+    }
+
     fn can_attempt_folder_download(&self) -> bool {
         false
     }
@@ -398,6 +445,15 @@ pub trait Remote {
         _version_id: &str,
     ) -> Result<()> {
         Err(Error::Unsupported("restoring an item version"))
+    }
+
+    async fn create_library_sharing_link(
+        &self,
+        _entry: &DriveEntry,
+        _link_type: ShareLinkType,
+        _scope: ShareLinkScope,
+    ) -> Result<String> {
+        Err(Error::Unsupported("creating a sharing link"))
     }
 
     async fn find_folder_item(
@@ -608,14 +664,6 @@ pub trait Remote {
         Err(Error::Unsupported("following posts"))
     }
 
-    async fn post_follow_states(
-        &self,
-        _channel_id: &str,
-        _root_ids: &[String],
-    ) -> Result<HashMap<String, PostFollowState>> {
-        Err(Error::Unsupported("post follow states"))
-    }
-
     async fn list_call_logs(&self) -> Result<Vec<CallLogEntry>> {
         Err(Error::Unsupported("call history"))
     }
@@ -743,6 +791,12 @@ pub trait Remote {
         _channel_id: &str,
     ) -> Result<chatsvc::ChannelFeed> {
         Err(Error::Unsupported("the channel feed"))
+    }
+
+    /// The follow and read state of the threads or posts of a channel that changed at or after
+    /// `since_ms` (`0`: all of them), as the Teams web client reads it.
+    async fn rc_list(&self, _channel_id: &str, _since_ms: i64) -> Result<chatsvc::RcList> {
+        Err(Error::Unsupported("the reply chain metadata list"))
     }
 
     async fn set_message_links(&self, _target: &MessageTarget, _links_json: &str) -> Result<()> {
@@ -1499,6 +1553,24 @@ impl Remote for Graph {
         Ok(Pins::new(self.session()).tag_cards(thread).await?)
     }
 
+    async fn tag_policy(&self) -> Result<TagPolicy> {
+        Ok(Pins::new(self.session()).tag_policy().await?)
+    }
+
+    async fn tags_to_manage(&self, thread: &str) -> Result<TeamTags> {
+        Ok(Pins::new(self.session()).team_tags(thread).await?)
+    }
+
+    async fn tag_members(&self, thread: &str, tag_id: &str) -> Result<Vec<TagMember>> {
+        Ok(Pins::new(self.session())
+            .tag_members(thread, tag_id)
+            .await?)
+    }
+
+    async fn change_tag(&self, thread: &str, change: &TagChange) -> Result<TagOutcome> {
+        Ok(Pins::new(self.session()).change_tag(thread, change).await?)
+    }
+
     async fn channel_description(&self, team_id: &str, channel_id: &str) -> Result<String> {
         Ok(Graph::channel_description(self, team_id, channel_id).await?)
     }
@@ -1580,6 +1652,55 @@ impl Remote for Graph {
         Ok(Graph::delete_library_file_guarded(self, parent, entry, cancelled).await?)
     }
 
+    fn can_attempt_access_overview(&self) -> bool {
+        self.session().is_native() && !self.session().is_revoked()
+    }
+
+    fn access_overview_guard(&self) -> Option<session::SessionEpochGuard> {
+        self.session().epoch_guard(self.session().cache_key())
+    }
+
+    async fn library_access_overview(
+        &self,
+        parent: &DriveFolder,
+        listed: &DriveEntry,
+        expected_key: (u64, u64),
+        cancelled: &AtomicBool,
+    ) -> std::result::Result<session::LibraryAccessOverview, session::AccessOverviewError> {
+        if !self.can_attempt_access_overview() {
+            return Err(session::AccessOverviewError::Unsupported);
+        }
+        Graph::library_access_overview(self, parent, listed, expected_key, cancelled).await
+    }
+
+    async fn mutate_library_permission(
+        &self,
+        parent: &DriveFolder,
+        listed: &DriveEntry,
+        expected_key: (u64, u64),
+        proof: session::PermissionMutationProof,
+        change: session::PermissionChange,
+        confirm_self: bool,
+        cancelled: &AtomicBool,
+    ) -> session::PermissionMutationResult {
+        if !self.can_attempt_access_overview() {
+            return session::PermissionMutationResult::Refused(
+                session::PermissionMutationRefusal::Unsupported,
+            );
+        }
+        Graph::mutate_library_permission(
+            self,
+            parent,
+            listed,
+            expected_key,
+            proof,
+            change,
+            confirm_self,
+            cancelled,
+        )
+        .await
+    }
+
     fn can_attempt_folder_download(&self) -> bool {
         self.session().is_native() && !self.session().is_revoked()
     }
@@ -1636,6 +1757,15 @@ impl Remote for Graph {
         version_id: &str,
     ) -> Result<()> {
         Ok(Graph::restore_library_item_version(self, folder, entry, version_id).await?)
+    }
+
+    async fn create_library_sharing_link(
+        &self,
+        entry: &DriveEntry,
+        link_type: ShareLinkType,
+        scope: ShareLinkScope,
+    ) -> Result<String> {
+        Ok(Graph::create_library_sharing_link(self, entry, link_type, scope).await?)
     }
 
     async fn find_folder_item(
@@ -1797,6 +1927,7 @@ impl Remote for Graph {
                 user_id: presence.user_id,
                 availability: presence.availability,
                 activity: presence.activity,
+                out_of_office: presence.out_of_office,
             })
             .collect())
     }
@@ -1910,16 +2041,6 @@ impl Remote for Graph {
     ) -> Result<Option<String>> {
         Ok(Messages::new(self.session())
             .set_post_followed(user_id, channel_id, root_id, followed)
-            .await?)
-    }
-
-    async fn post_follow_states(
-        &self,
-        channel_id: &str,
-        root_ids: &[String],
-    ) -> Result<HashMap<String, PostFollowState>> {
-        Ok(Messages::new(self.session())
-            .post_follow_states(channel_id, root_ids)
             .await?)
     }
 
@@ -2085,6 +2206,12 @@ impl Remote for Graph {
     ) -> Result<chatsvc::ChannelFeed> {
         Ok(Pins::new(self.session())
             .channel_feed(team_thread_id, channel_id)
+            .await?)
+    }
+
+    async fn rc_list(&self, channel_id: &str, since_ms: i64) -> Result<chatsvc::RcList> {
+        Ok(Messages::new(self.session())
+            .rc_list(channel_id, since_ms)
             .await?)
     }
 
@@ -2482,6 +2609,7 @@ mod tests {
         .unwrap();
         let graph = Graph::new(session);
         assert!(!Remote::can_attempt_folder_download(&graph));
+        assert!(!Remote::can_attempt_access_overview(&graph));
         let parent = DriveFolder {
             drive_id: "b!drive".into(),
             item_id: "parent".into(),
@@ -2494,6 +2622,17 @@ mod tests {
         assert!(matches!(
             Remote::prepare_folder_download(&graph, &parent, &entry, &AtomicBool::new(false)).await,
             Err(FolderDownloadApiError::Unsupported)
+        ));
+        assert!(matches!(
+            Remote::library_access_overview(
+                &graph,
+                &parent,
+                &entry,
+                (0, 0),
+                &AtomicBool::new(false)
+            )
+            .await,
+            Err(session::AccessOverviewError::Unsupported)
         ));
     }
 

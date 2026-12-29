@@ -1298,7 +1298,14 @@ pub fn seed(store: &Store) {
                 id: format!("demo-channel-{}-{}", team_index + 1, channel_index + 1),
                 team_id: (*team_id).to_owned(),
                 name: (*name).to_owned(),
-                membership_type: (*name == DEMO_PRIVATE_CHANNEL).then(|| "private".to_owned()),
+                membership_type: Some(
+                    if *name == DEMO_PRIVATE_CHANNEL {
+                        "private"
+                    } else {
+                        "standard"
+                    }
+                    .to_owned(),
+                ),
                 last_message_at: Some(at(channel_index as i64, 12, 10)),
                 unread: (team_index == 0 && channel_index == 1)
                     || (team_index == 1 && channel_index == 0),
@@ -1558,7 +1565,7 @@ pub fn seed_directory(state: &mut AppState) {
         (JONAS_ID, PresenceKind::Busy),
         (PRIYA_ID, PresenceKind::Away),
         (TOBIAS_ID, PresenceKind::Offline),
-        (LEA_ID, PresenceKind::Busy),
+        (LEA_ID, PresenceKind::BusyOutOfOffice),
         (DEMO_USER_ID, PresenceKind::Available),
     ] {
         directory.set_presence(user_id, kind);
@@ -2928,6 +2935,7 @@ fn demo_team_layout(channels: &[ChannelRecord]) -> Vec<TeamLayoutRecord> {
         .map(|team_id| TeamLayoutRecord {
             copy_blocked: false,
             rights: store::TeamRights {
+                edit_channel: *team_id == "demo-team-1",
                 add_channel: true,
                 add_private_channel: true,
                 leave: true,
@@ -3718,6 +3726,33 @@ pub fn joinable_teams(query: &str) -> Vec<teams_core::JoinableTeam> {
         description: description.to_owned(),
     })
     .collect()
+}
+
+pub fn team_tags() -> Vec<teams_core::TeamTag> {
+    [("Design", 3), ("On call", 2), ("Release", 4)]
+        .into_iter()
+        .map(|(name, count)| teams_core::TeamTag {
+            tag_id: name.to_lowercase(),
+            tag_name: name.to_owned(),
+            member_count: Some(count),
+            version: Some(1),
+        })
+        .collect()
+}
+
+pub fn tag_people(tag_id: &str) -> Vec<String> {
+    let (skipped, count) = match tag_id {
+        "design" => (1, 3),
+        "on call" => (3, 2),
+        "release" => (0, 4),
+        _ => (0, 0),
+    };
+    team_members()
+        .into_iter()
+        .filter_map(|member| member.user_id)
+        .skip(skipped)
+        .take(count)
+        .collect()
 }
 
 pub fn team_members() -> Vec<crate::manage_team::TeamMember> {

@@ -325,6 +325,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "regex",
  "rustc-hash 2.1.5",
+ "serde",
  "serde_json",
  "session",
  "store",
@@ -585,6 +586,7 @@ dependencies = [
  "teams-core",
  "tempfile",
  "tokio",
+ "unicode-normalization",
  "url",
  "uuid",
  "zip",
@@ -697,6 +699,7 @@ dependencies = [
  "chatsvc",
  "chrono",
  "directories",
+ "futures-channel",
  "gpui-kit",
  "log",
  "mcp",
@@ -9402,6 +9405,7 @@ dependencies = [
  "tokio-tungstenite",
  "tower-layer",
  "tower-service",
+ "unicode-general-category",
  "url",
 ]
 

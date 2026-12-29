@@ -139,6 +139,11 @@ pub(crate) struct Fake {
     pub(crate) feed_shared_replies: Mutex<Option<Vec<String>>>,
     /// The thread state the feed names, read together with the shared replies.
     pub(crate) feed_threads: Mutex<Vec<chatsvc::ThreadState>>,
+    /// What `rc_list` answers by channel (a test sets the next answer before each read); a channel
+    /// without one is not faked and records nothing.
+    pub(crate) rc_lists: Mutex<HashMap<String, chatsvc::RcList>>,
+    /// While set, the next `rc_list` waits for it after it was recorded.
+    pub(crate) rc_list_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// Reading the replies of this root fails with this status.
     pub(crate) failing_replies: Mutex<Option<(String, u16)>>,
     pub(crate) delta_fails: Mutex<bool>,
@@ -197,6 +202,8 @@ pub(crate) struct Fake {
     pub(crate) timed_hides: Mutex<Vec<(String, i64)>>,
     pub(crate) next_hide_error: Mutex<Option<Error>>,
     pub(crate) next_clear_history_error: Mutex<Option<Error>>,
+    /// Chats whose history another client removed, up to a time in milliseconds.
+    pub(crate) cleared_histories: Mutex<HashMap<String, i64>>,
     pub(crate) read_states: Mutex<Vec<(String, chatsvc::ReadHorizon)>>,
     /// Conversations too old for the first page of the states.
     pub(crate) old_states: Mutex<Vec<String>>,
@@ -473,7 +480,10 @@ impl Remote for Handle {
             return Err(graph::Error::Session(session::Error::api(
                 status,
                 "https://graph.microsoft.com/v1.0/me/joinedTeams",
-                json!({"error": {"message": "Forbidden"}}),
+                json!({"error": {"message": match status {
+                    401 => r#"Unauthorized: Additional claims required {"access_token":{"capolids":{"essential":true}}}"#,
+                    _ => "Forbidden",
+                }}}),
             ))
             .into());
         }
@@ -998,6 +1008,16 @@ impl Remote for Handle {
                     notification_settings: None,
                     history_cleared_ms: None,
                     hidden_at_ms: None,
+                }),
+        );
+        let cleared = self.cleared_histories.lock().unwrap().clone();
+        states.extend(
+            cleared
+                .into_iter()
+                .map(|(id, cleared_ms)| chatsvc::ConversationState {
+                    id,
+                    history_cleared_ms: Some(cleared_ms),
+                    ..chatsvc::ConversationState::default()
                 }),
         );
         let timed = self.timed_hides.lock().unwrap().clone();
@@ -1654,6 +1674,21 @@ impl Remote for Handle {
                 shared_reply_ids,
                 threads: self.feed_threads.lock().unwrap().clone(),
             }),
+            None => unsupported(),
+        }
+    }
+
+    async fn rc_list(&self, channel_id: &str, since_ms: i64) -> Result<chatsvc::RcList> {
+        let list = self.rc_lists.lock().unwrap().get(channel_id).cloned();
+        match list {
+            Some(list) => {
+                self.record(format!("rc_list {channel_id} {since_ms}"));
+                let gate = self.rc_list_gate.lock().unwrap().take();
+                if let Some(gate) = gate {
+                    gate.notified().await;
+                }
+                Ok(list)
+            }
             None => unsupported(),
         }
     }

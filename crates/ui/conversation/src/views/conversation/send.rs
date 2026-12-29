@@ -4,8 +4,8 @@ use super::super::composer::{EditPreview, MAX_REPLIES, Outgoing, ReplyPreview};
 use crate::app_state::Selection;
 use crate::notice::short_error;
 use crate::outbox::{
-    Delivered, client_message_id, deliver, deliver_personal, new_outbox_id, outbox_record,
-    outgoing_of, refresh_personal_conversation,
+    Delivered, client_message_id, deliver, deliver_again, deliver_personal, new_outbox_id,
+    outbox_record, outgoing_of, refresh_personal_conversation,
 };
 use crate::pending_rows::pending_row;
 use crate::rows::{Delivery, Row, message_draft_with_mentions, reply_excerpt};
@@ -116,6 +116,7 @@ impl ConversationView {
         else {
             return;
         };
+        let log = state.diagnostics.clone();
         drop(runtime::spawn(async move {
             let sent = engine
                 .send_typing(&conversation_id, thread_root_id.as_deref())
@@ -123,7 +124,7 @@ impl ConversationView {
             if let Err(error) = sent
                 && cfg!(debug_assertions)
             {
-                crate::diagnostics::record(format!("typing indicator not sent: {error}"));
+                log.record(format!("typing indicator not sent: {error}"));
             }
         }));
     }
@@ -373,6 +374,7 @@ impl ConversationView {
         let conversation_id = current.selection.conversation_id().to_owned();
         let (target, thread_root_id) = self.outbox_route(reply_root.clone());
         let created_at = Utc::now();
+        let tried_before = store.outbox_conversation(&id).ok().flatten().is_some();
         self.push_pending(
             id.clone(),
             created_at,
@@ -466,15 +468,28 @@ impl ConversationView {
         let (app, conversation) = (self.app.clone(), conversation_id.clone());
         let outbox_id = id.clone();
         let receiver = runtime::spawn(async move {
-            deliver(
-                &engine,
-                &outbox_id,
-                &conversation_id,
-                target,
-                thread_root_id.as_deref(),
-                &outgoing,
-            )
-            .await
+            let thread_root_id = thread_root_id.as_deref();
+            if tried_before {
+                deliver_again(
+                    &engine,
+                    &outbox_id,
+                    &conversation_id,
+                    target,
+                    thread_root_id,
+                    &outgoing,
+                )
+                .await
+            } else {
+                deliver(
+                    &engine,
+                    &outbox_id,
+                    &conversation_id,
+                    target,
+                    thread_root_id,
+                    &outgoing,
+                )
+                .await
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = receiver.await;
@@ -939,7 +954,7 @@ impl ConversationView {
         let post = !in_chat && self.in_feed() && record.reply_to_id.is_none();
         Some(Outgoing {
             banner: None,
-            draft: teams_core::Draft::from_markdown(text),
+            draft: crate::emoji::draft_from_markdown(text, &self.app.read(cx).custom_emoji),
             subject: None,
             mentions: mentions
                 .iter()
@@ -1096,6 +1111,9 @@ impl ConversationView {
             } else {
                 let session = personal_session.expect("personal session");
                 let messages = chatsvc::personal::messages(&session);
+                let (text_html, mention_entries) =
+                    teams_core::personal_mentions(&text_html, &mentions)
+                        .map_err(|error| short_error(&error))?;
                 let (personal_html, qtd_msgs) = personal_edit_html(&preserved, &text_html);
                 chatsvc::personal::edit_html_with_quotes(
                     &messages,
@@ -1103,6 +1121,7 @@ impl ConversationView {
                     &edit.message_id,
                     &personal_html,
                     qtd_msgs.as_deref(),
+                    Some(&mention_entries),
                 )
                 .await
                 .map_err(|error| error.to_string())

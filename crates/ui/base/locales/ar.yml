@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: تشخيصات مُنظّفة وتقارير مكالمات حديثة على هذا الحاسوب
     create_bundle_button: إنشاء
     open_issue: مشكلة على GitHub
-    open_issue_detail: يفتح danieldaeschle/rusty-teams مع مسودة جاهزة
+    open_issue_detail: "يفتح %{repository} مع مسودة جاهزة"
     open_issue_button: فتح
     copy_summary: ملخص العميل
     copy_summary_detail: انسخ نفس الكتلة الإنجليزية المستخدمة في المشكلة
@@ -684,6 +684,7 @@ app_menu:
 sign_out:
   title: "تسجيل الخروج؟"
   body: "يعيد %{app} التشغيل ويحذف هذا الحساب من هذا الجهاز: تسجيل الدخول، المحادثات المخزنة مؤقتًا، المسودات وإعدادات التطبيق. تبقى محادثاتك في Teams."
+  stays: "تبقى السجلات وتقارير الأعطال وتقارير المكالمات على هذا الكمبيوتر، وتبقى أجهزتك الأخرى مسجّلة الدخول."
   other_account: "تسجيل الدخول باسم %{typed} يسجّل أولاً خروج %{signed_in} من هذا الجهاز."
   in_call: "أنت لا تزال في مكالمة. تسجيل الخروج ينهي المكالمة."
   demo: "تسجيل الخروج غير متاح في الوضع التجريبي."
@@ -751,7 +752,7 @@ install:
   not_now: ليس الآن
   dont_ask: "لا تسأل مرة أخرى"
   failed: "تعذّر التثبيت: %{detail}"
-  removed: أُزيل من قائمة التطبيقات
+  removed: "أُزيل من قائمة التطبيقات ومن التشغيل التلقائي. يبقى تسجيل دخولك ورسائلك على هذا الجهاز. لحذفها، سجّل الخروج قبل إنهاء التطبيق."
   remove_failed: "تعذّر الإزالة: %{detail}"
   menu_title: قائمة التطبيقات
   installed_detail: "مثبّت في %{folder}"
@@ -775,6 +776,7 @@ install:
   hide: إخفاء
   update_ready_title: التحديث جاهز
   update_ready_body: "%{version} تم تنزيله. أعد تشغيل Rusty Teams لإكمال التحديث."
+  update_ready_body_macos: "%{version} تم تنزيله. أعد تشغيل Rusty Teams لإكمال التحديث. سيطلب macOS أذونات الميكروفون والكاميرا والشاشة مرة أخرى بعد التحديث."
   later: لاحقًا
   restart_now: إعادة تشغيل الآن
   open_release: فتح الإصدار
@@ -1619,7 +1621,7 @@ agents:
     allow_and_start: السماح والبدء
     start: بدء
     message_placeholder: اكتب الرسالة المراد إرسالها
-    chat_invisible: "لا يمكن للوكلاء رؤية هذه الدردشة بعد."
+    chat_invisible: "لا يمكن للوكلاء القراءة والكتابة هنا بعد. يؤدي البدء إلى تشغيل خادم MCP وفتح هذه الدردشة للوكلاء والسماح لهم بالكتابة في كل الدردشات المسموح بها."
     extra_placeholder: "مثال: الخلفية فقط، افتح طلب سحب عند الانتهاء"
     action_default: الإجراء الافتراضي
     from_session: من الجلسة
@@ -1654,7 +1656,8 @@ agents:
     agent: "وكيل"
     api_key: "مفتاح API"
     api_key_saved: "تم حفظ مفتاح. اكتب مفتاحًا جديدًا لاستبداله. يمكن أن يبقى Ollama فارغًا."
-    api_key_stored: "محفوظ في قاعدة بيانات التطبيق المحلية. يمكن أن يبقى Ollama فارغًا."
+    api_key_stored: "محفوظ في سلسلة مفاتيح هذا الكمبيوتر. وإذا لم تكن موجودة، ففي قاعدة بيانات التطبيق المحلية. يمكن أن يبقى Ollama فارغًا."
+    api_key_unreadable: "لم تُرجع سلسلة مفاتيح هذا الكمبيوتر مفتاح API. افتح قفل سلسلة المفاتيح، أو أدخل المفتاح مرة أخرى في الإعدادات."
     ask_extra: "طلب تعليمات إضافية"
     ask_extra_detail: "حوار قبل كل تشغيل"
     base_url: "الرابط الأساسي"
@@ -1663,7 +1666,7 @@ agents:
     choose_model: "اختر نموذجًا"
     command: "أمر"
     command_empty: "الأمر فارغ"
-    command_hint: "يُرسَل الطلب إلى stdin ما لم يحتوِ الأمر على {prompt}."
+    command_hint: "يُرسَل الطلب إلى stdin ما لم يحتوِ الأمر على {prompt}. وعندها يمكن للمستخدمين الآخرين لهذا الكمبيوتر قراءته أثناء عمل الوكيل."
     answer_without_tool_limit: "مع \"أجب على هذا\" يمكن لهذا الوكيل استخدام كل أدواتك وخوادم MCP دون أن يسأل. قد تحاول رسالة من شخص آخر دفعه إلى ذلك."
     distro_name: "اسم التوزيع"
     extra_args: "حجج إضافية"
@@ -1730,6 +1733,7 @@ auth:
     reconnecting: جارٍ إعادة الاتصال...
     offline: حدث خطأ أثناء الاتصال بـ Teams. أعد الاتصال لمواصلة المحادثة.
     sign_in: مطلوب تسجيل الدخول. سجّل الدخول إلى Teams في نافذة المتصفح التي فتحت.
+    sign_in_again: "تطلب مؤسستك تسجيل الدخول مرة أخرى. حتى ذلك الحين، قد لا يتم تحميل المكالمات والتقويم والرسائل الأقدم."
     back_to_org: "العودة إلى %{name}"
     personal_account_unsupported: "لقد سجّلت الدخول بحساب Microsoft شخصي. يبحث التطبيق عن جلسة Teams Free الخاصة به. يمكنك أيضًا تسجيل الدخول بحساب عمل أو مدرسة."
     live_unavailable: التحديثات الحية غير متاحة
@@ -2766,6 +2770,7 @@ state:
     delete: "حذف القناة"
     add: "إضافة قناة"
     manage_team: "إدارة الفريق"
+    manage_tags: "إدارة الوسوم"
     leave_team: "مغادرة الفريق"
     copy_failed: "فشل نسخ الرابط: %{reason}"
     open_web_failed: "تعذر فتح Teams على الويب: %{reason}"
@@ -2832,6 +2837,7 @@ state:
     caldav_no_calendars: "لم يتم العثور على تقويمات أحداث في حساب CalDAV هذا"
     caldav_url_empty: "رابط CalDAV فارغ"
     url_credentials: "ضع اسم المستخدم وكلمة مرور التطبيق في حقول النموذج، وليس في الرابط"
+    url_not_encrypted: "هذا العنوان غير مشفّر، ويمكن قراءة كلمة مرورك على الشبكة. استخدم عنوانًا يبدأ بـ https://"
     ics_url_empty: "رابط ICS فارغ"
     ics_scheme: "نظام رابط ICS غير مدعوم: %{scheme}"
     caldav_password_missing: "كلمة مرور CalDAV مفقودة لـ%{user}: %{error}"
@@ -2840,6 +2846,11 @@ state:
     google_account_missing: "حساب Google مفقود"
     google_credentials_missing: "بيانات الاعتماد مفقودة؛ سجّل الدخول مرة أخرى"
     google_refresh_failed: "فشل تحديث رمز google: %{error}"
+  tags:
+    name_taken: "يوجد وسم بهذا الاسم في الفريق بالفعل."
+    not_allowed: "لا يمكنك تغيير وسوم هذا الفريق."
+    limit_reached: "تم بلوغ الحد الأقصى للوسوم في هذا الفريق أو للأشخاص في وسم واحد."
+    outdated: "غيّر شخص آخر هذا الوسم. أُعيد تحميل الوسوم."
   team:
     not_connected: "غير متصل بعد"
     members_failed: "تعذر تحميل الأعضاء. حاول مرة أخرى لاحقاً."
@@ -2942,6 +2953,7 @@ attachments:
   sent_as_file: "%{size}، تم الإرسال كملف"
   share_failed: "فشلت المشاركة."
   too_large: "%{name} أكبر من %{size} ميغابايت."
+  personal_upload_unsupported: "غير متاح لحسابات Teams Free الشخصية بعد."
   upload_failed: "فشل الرفع."
   uploading: "جارٍ الرفع %{percent} %"
 card:
@@ -2970,6 +2982,18 @@ team_dialog:
   limit_reached: "لم يتم إنشاء الفريق لأنك وصلت بالفعل إلى الحد المسموح به من الفرق."
   created_soon: "تم إنشاء فريق %{team}. سيظهر في القائمة قريبًا."
 channel_dialog:
+  layout: "تخطيط القناة"
+  posts_detail: "ابدأ منشورًا بموضوع واقرأ الردود تحته."
+  threads_detail: "اكتب في الأسفل وافتح الردود في لوحة جانبية."
+  layout_private: "هذه قناة خاصة. يتيح Rusty Teams تغيير تخطيط القنوات القياسية فقط."
+  layout_read_only: "لا يمكن تغيير التخطيط في وضع القراءة فقط."
+  layout_offline: "أعد الاتصال بـ Teams لتغيير التخطيط."
+  layout_partial: "تم حفظ التفاصيل. تعذر تأكيد التخطيط. حدّث القناة قبل إعادة المحاولة."
+  layout_saving: "جارٍ حفظ تخطيط القناة…"
+  layout_loading: "جارٍ التحقق من تخطيط القناة في Teams…"
+  layout_unavailable: "تعذر التحقق من الفريق أو نوع القناة القياسية أو أذونات التعديل. تحقق من القناة في Teams ثم حاول مرة أخرى."
+  layout_shared: "سيتغير التخطيط لجميع أعضاء القناة."
+  layout_failed: "تعذر على Teams تأكيد التغيير. حدّث القناة."
   channel_name: "اسم القناة"
   choose_type: "اختر نوع القناة"
   create_title: "إنشاء قناة لفريق \"%{team}\""
@@ -3014,6 +3038,7 @@ chat_menu:
   remove_history_title: "إزالة سجل الدردشة؟"
   unmute: "إلغاء الكتم"
 chat_pop_out:
+  close_again: "لم يُرسل بعد الملف أو الرسالة الصوتية أو التعديل أو الرد الموجود في هذه النافذة. أغلقها مرة أخرى لتجاهله."
   new_window: "فتح في نافذة جديدة"
   new_window_thread: "فتح المحادثة في نافذة جديدة"
   not_sent: "أرسل الملف أو الرسالة الصوتية أو التعديل أو الرد الموجود في هذه النافذة، أو أزله أولاً."
@@ -3191,6 +3216,43 @@ share_bar:
   keep_visible: "إبقاء الشريط ظاهرًا"
   unpin: "إلغاء تثبيت الشريط"
 shared_tab:
+  access_overview: "إدارة الوصول"
+  access_people: "الأشخاص"
+  access_groups: "المجموعات"
+  access_links: "الروابط"
+  access_search: "البحث في الأسماء المعروضة"
+  access_open_sharepoint: "فتح في SharePoint"
+  access_no_match: "لا توجد نتائج مطابقة"
+  access_upload_blocked: "أغلق نظرة عامة على الوصول قبل تحميل الملفات."
+  access_remove_direct: "إزالة الوصول المباشر"
+  access_confirm_remove: "هل تريد إزالة الإذن الذي تم إرجاعه لـ %{name}؟ قد يبقى وصول آخر، بما في ذلك وصول المجموعات."
+  access_confirm_self: "هل تريد تغيير وصولك (%{name})؟ قد تفقد الوصول إلى هذا الملف."
+  access_removed_grant: "تمت إزالة الإذن. قد يبقى وصول آخر، بما في ذلك وصول المجموعات."
+  access_updated_grant: "تم تحديث الإذن. قد يبقى وصول آخر."
+  access_mutation_unconfirmed: "تعذر تأكيد التغيير. حدّث القائمة قبل المتابعة."
+  access_mutation_forbidden: "رفضت Microsoft تغيير الإذن."
+  access_mutation_changed: "تغير الإذن أو الملف. راجع القائمة المحدّثة."
+  access_mutation_unproven: "تعذر التحقق من الإذن المباشر أو صلاحياتك."
+  access_mutation_stopped: "تم إيقاف الجلسة أو العملية."
+  access_disclaimer: "تُعرض الأذونات التي أُرجعت لحسابك. قد تكون النتائج غير مكتملة، والأذونات الموروثة مفقودة، والروابط منتهية الصلاحية. يمكن تغيير الأذونات المباشرة المتحقق منها فقط."
+  access_loading: "جارٍ تحميل معلومات الوصول…"
+  access_empty: "لم تُعد أذونات مشاركة لحسابك."
+  access_denied: "ليست لديك صلاحية الوصول إلى هذه المعلومات."
+  access_unavailable: "معلومات الوصول غير متاحة. افتح الملف في SharePoint."
+  access_changed: "تغيّر الملف أو الجلسة. حدّث المجلد."
+  access_limit: "تم تجاوز حد الحجم أو الوقت. افتح الملف في SharePoint."
+  access_view: "يمكنه العرض"
+  access_edit: "يمكنه التحرير"
+  access_group: "مجموعة"
+  access_application: "تطبيق"
+  access_link: "رابط المشاركة"
+  access_anyone: "أي شخص لديه الرابط"
+  access_org: "المؤسسة"
+  access_specific: "أشخاص محددون"
+  access_existing: "الوصول الحالي"
+  access_embed: "تضمين"
+  access_no_download: "هذا الرابط يمنع التنزيل"
+  access_inherited: "موروث"
   upload_folder: "مجلد"
   folder_incomplete: "المجلد %{name} غير مكتمل، العناصر الناقصة: %{count}"
   folder_left_out: "يتم تخطي الارتباطات والملفات الفارغة والملفات التي تزيد عن 250 ميغابايت"
@@ -3225,12 +3287,12 @@ shared_tab:
   color_light_pink: "وردي فاتح"
   folder_archive_download: "تنزيل المجلد (ZIP)"
   folder_archive_destination: "اختر مجلدًا لملف ZIP (%{count} ملفات، %{size})"
-  folder_archive_busy: "يتم بالفعل إعداد أرشيف مجلد أو تنزيله."
-  folder_archive_unsupported: "تنزيل المجلدات غير متاح في هذه المؤسسة. افتح المجلد في SharePoint لتنزيله."
-  folder_archive_limit: "لا يمكن أرشفة هذا المجلد بأمان. الحد: 500 عنصر، 3 GiB؛ تُرفض الأسماء غير المدعومة."
-  folder_archive_cancelled: "تم إلغاء تنزيل المجلد أو تغيّر السياق."
-  folder_archive_failed: "تعذر إكمال ملف ZIP. لم يُحفظ الأرشيف."
-  folder_archive_timeout: "انتهت المهلة الزمنية لتنزيل ZIP."
+  folder_archive_busy: "يتم حاليًا تنزيل مجلد آخر."
+  folder_archive_unsupported: "لا يمكن تنزيل هذا المجلد هنا. افتحه في SharePoint لتنزيله."
+  folder_archive_limit: "هذا المجلد كبير جدًا بالنسبة إلى ملف ZIP (500 عنصر و3 GB كحد أقصى) أو يحتوي على أسماء غير مدعومة."
+  folder_archive_cancelled: "تم إلغاء تنزيل المجلد."
+  folder_archive_failed: "تعذر تنزيل المجلد. لم يُحفظ أي ملف ZIP."
+  folder_archive_timeout: "استغرق تنزيل المجلد وقتًا طويلاً جدًا. لم يُحفظ أي ملف ZIP."
   bulk_delete_body: "سيتم نقل الملفات المحددة إلى سلة المحذوفات. تتوقف العملية عند أول خطأ."
   bulk_delete_result: "تم حذف %{count} من أصل %{total} ملفًا محددًا."
   bulk_delete_cancelled: "تم الإيقاف قبل إرسال طلب حذف آخر."
@@ -3279,7 +3341,7 @@ shared_tab:
   modified_by: "تم التعديل بواسطة"
   name: "الاسم"
   new_folder: "مجلد جديد"
-  open_sharepoint: "فتح في SharePoint ↗"
+  open_sharepoint: "فتح في SharePoint"
   saved: "تم الحفظ"
   size: "الحجم"
   move_to: "نقل إلى"
@@ -3306,6 +3368,14 @@ shared_tab:
   version_restore_title: "استعادة الإصدار %{id} من \"%{name}\"؟"
   version_restore_body: "يؤدي هذا إلى إنشاء إصدار حالي جديد بمحتويات الإصدار المحدد."
   version_restored: "تمت استعادة الإصدار %{id}."
+  share: "مشاركة"
+  share_title: "مشاركة: %{name}"
+  share_role_view: "يمكن العرض"
+  share_role_edit: "يمكن التعديل"
+  share_scope_org: "الأشخاص في مؤسستك"
+  share_scope_anyone: "أي شخص لديه الرابط"
+  share_create_link: "إنشاء ونسخ الرابط"
+  share_link_created: "تم إنشاء رابط المشاركة ونسخه."
 switcher:
   created_by: "تم الإنشاء بواسطة %{author}"
   find_in_this_channel: "البحث في هذه القناة"
@@ -3357,6 +3427,23 @@ team_page:
   search_placeholder: "ابحث عن الأعضاء"
   guest: "ضيف"
   remove: "إزالة %{name}"
+  tags: "الوسوم"
+  create_tag: "إنشاء وسم"
+  rename_tag: "إعادة تسمية الوسم"
+  delete_tag: "حذف الوسم"
+  add_to_tag: "إضافة أشخاص"
+  add_to_tag_title: "إضافة أشخاص إلى %{tag}"
+  tag_name: "اسم الوسم"
+  search_tags: "ابحث عن الوسوم"
+  loading_tags: "جارٍ تحميل الوسوم..."
+  no_tags: "لا توجد وسوم في هذا الفريق بعد."
+  no_tag_match: "لا توجد وسوم مطابقة لـ \"%{query}\""
+  tags_off: "أوقفت مؤسستك الوسوم."
+  tags_failed: "تعذر تحميل الوسوم. حاول مرة أخرى لاحقاً."
+  tag_person: "شخص واحد (%{count})"
+  tag_people: "عدد الأشخاص: %{count}"
+  delete_tag_title: "هل تريد حذف الوسم %{tag}؟"
+  delete_tag_text: "لن يتمكن أحد من الإشارة إليه باستخدام @ بعد الآن. سيبقى الأشخاص في الفريق."
 title_bar:
   back: "رجوع"
   demo: "عرض توضيحي"

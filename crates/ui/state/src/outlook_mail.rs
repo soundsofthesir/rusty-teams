@@ -547,6 +547,7 @@ impl AppState {
         self.outlook.counts_request += 1;
         let request = self.outlook.counts_request;
         let mark = self.outlook.writes.mark();
+        let log = self.diagnostics.clone();
         let receiver = crate::runtime::spawn(async move {
             graph::Graph::new(engine.remote().session().clone())
                 .mail_folders()
@@ -554,7 +555,7 @@ impl AppState {
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(folders)) = receiver.await else {
-                crate::diagnostics::record("the Outlook folder counts could not be read again");
+                log.record("the Outlook folder counts could not be read again");
                 return;
             };
             this.update(cx, |state, cx| {

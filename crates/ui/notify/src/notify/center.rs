@@ -609,6 +609,12 @@ impl NotificationCenter {
         self.startup
     }
 
+    /// After something else changed the entry of the system.
+    pub fn read_auto_start(&mut self, cx: &mut Context<Self>) {
+        self.startup.auto_start = autostart::is_enabled(&crate::app_name());
+        cx.notify();
+    }
+
     pub fn set_auto_start(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if !self.demo_mode
             && let Err(error) = autostart::set_enabled(&crate::app_name(), enabled)
@@ -1098,7 +1104,10 @@ impl NotificationCenter {
                 .as_ref()
                 .is_some_and(|selection| selection.conversation_id() == conversation_id);
         let own_do_not_disturb = own_do_not_disturb(state);
-        let own_busy = own_presence(state) == PresenceKind::Busy;
+        let own_busy = matches!(
+            own_presence(state),
+            PresenceKind::Busy | PresenceKind::BusyOutOfOffice
+        );
         let server_in_call = match (state.engine.as_ref(), state.directory.me.as_ref()) {
             (Some(engine), Some(me)) => data::in_call(engine, &me.user_id),
             _ => false,
@@ -4084,14 +4093,19 @@ fn own_presence(state: &AppState) -> PresenceKind {
 }
 
 fn own_do_not_disturb(state: &AppState) -> bool {
-    own_presence(state) == PresenceKind::DoNotDisturb
+    matches!(
+        own_presence(state),
+        PresenceKind::DoNotDisturb | PresenceKind::DoNotDisturbOutOfOffice
+    )
 }
 
 fn tray_presence_kind(kind: PresenceKind) -> TrayPresenceKind {
     match kind {
-        PresenceKind::Available => TrayPresenceKind::Available,
-        PresenceKind::Busy => TrayPresenceKind::Busy,
-        PresenceKind::DoNotDisturb => TrayPresenceKind::DoNotDisturb,
+        PresenceKind::Available | PresenceKind::AvailableOutOfOffice => TrayPresenceKind::Available,
+        PresenceKind::Busy | PresenceKind::BusyOutOfOffice => TrayPresenceKind::Busy,
+        PresenceKind::DoNotDisturb | PresenceKind::DoNotDisturbOutOfOffice => {
+            TrayPresenceKind::DoNotDisturb
+        }
         PresenceKind::Away => TrayPresenceKind::Away,
         PresenceKind::OutOfOffice => TrayPresenceKind::OutOfOffice,
         PresenceKind::Offline => TrayPresenceKind::Offline,

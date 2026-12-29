@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: Očistené diagnostické údaje a nedávne správy o hovoroch z tohto počítača
     create_bundle_button: Vytvoriť
     open_issue: Hlásenie na GitHube
-    open_issue_detail: Otvorí danieldaeschle/rusty-teams s predvyplneným návrhom
+    open_issue_detail: "Otvorí %{repository} s predvyplneným návrhom"
     open_issue_button: Otvoriť
     copy_summary: Súhrn klienta
     copy_summary_detail: Skopíruje rovnaký anglický text, ktorý sa používa v hlásení
@@ -684,6 +684,7 @@ app_menu:
 sign_out:
   title: "Odhlásiť sa?"
   body: "Aplikácia %{app} sa reštartuje a odstráni tento účet zo zariadenia vrátane prihlásenia, uložených chatov, konceptov a nastavení aplikácie. Vaše chaty zostanú v Teams."
+  stays: "Záznamy, hlásenia o zlyhaní a správy o hovoroch zostanú v tomto počítači a vaše ostatné zariadenia zostanú prihlásené."
   in_call: "Stále ste v hovore. Odhlásením sa hovor ukončí."
   other_account: "Ak sa prihlásite ako %{typed}, %{signed_in} sa najprv odhlási z tohto zariadenia."
   demo: "V demo režime sa nemožno odhlásiť."
@@ -751,7 +752,7 @@ install:
   not_now: Teraz nie
   dont_ask: "Znova sa nepýtať"
   failed: "Inštalácia zlyhala: %{detail}"
-  removed: Odstránené z ponuky aplikácií
+  removed: "Odstránené z ponuky aplikácií a z automatického spúšťania. Prihlásenie a správy zostávajú v tomto zariadení. Ak ich chcete odstrániť, odhláste sa pred ukončením aplikácie."
   remove_failed: "Odstránenie zlyhalo: %{detail}"
   menu_title: Ponuka aplikácií
   installed_detail: "Nainštalované v priečinku %{folder}"
@@ -778,6 +779,7 @@ install:
   hide: Skryť
   update_ready_title: Aktualizácia je pripravená
   update_ready_body: "Verzia %{version} je stiahnutá. Reštartujte Rusty Teams a dokončite aktualizáciu."
+  update_ready_body_macos: "Verzia %{version} je stiahnutá. Reštartujte Rusty Teams a dokončite aktualizáciu. Systém macOS po aktualizácii znova požiada o povolenia pre mikrofón, kameru a obrazovku."
   later: Neskôr
   restart_now: Reštartovať teraz
   open_release: Otvoriť vydanie
@@ -1619,7 +1621,7 @@ agents:
     allow_and_start: Povoliť a spustiť
     start: Spustiť
     message_placeholder: Zadajte správu na odoslanie
-    chat_invisible: "Agenti zatiaľ tento chat nevidia."
+    chat_invisible: "Agenti tu zatiaľ nemôžu čítať ani písať. Spustenie zapne server MCP, otvorí tento chat agentom a povolí im písať vo všetkých povolených chatoch."
     extra_placeholder: "napr. iba backend, po dokončení vytvoriť PR"
     action_default: predvolená akcia
     from_session: z relácie
@@ -1654,7 +1656,8 @@ agents:
     agent: "Agent"
     api_key: "Kľúč API"
     api_key_saved: "Kľúč je uložený. Ak ho chcete nahradiť, zadajte nový. Pri Ollame môže zostať prázdny."
-    api_key_stored: "Uložené v lokálnej databáze aplikácie. Pri Ollame môže zostať prázdne."
+    api_key_stored: "Uložené v zväzku kľúčov tohto počítača. Ak žiadny nie je, v lokálnej databáze aplikácie. Pri Ollame môže zostať prázdne."
+    api_key_unreadable: "Zväzok kľúčov tohto počítača nevrátil kľúč API. Odomknite zväzok kľúčov alebo zadajte kľúč znova v nastaveniach."
     ask_extra: "Vyžiadať ďalšie pokyny"
     ask_extra_detail: "Dialóg pred každým spustením"
     base_url: "Základná URL adresa"
@@ -1663,7 +1666,7 @@ agents:
     choose_model: "Vybrať model"
     command: "Príkaz"
     command_empty: "Príkaz je prázdny"
-    command_hint: "Zadanie sa odošle na štandardný vstup, pokiaľ príkaz neobsahuje {prompt}."
+    command_hint: "Zadanie sa odošle na štandardný vstup, pokiaľ príkaz neobsahuje {prompt}. Vtedy ho môžu ostatní používatelia tohto počítača čítať, kým agent beží."
     answer_without_tool_limit: "Pri „Answer this“ môže tento agent bez opýtania použiť všetky vaše nástroje a servery MCP. Správa od niekoho iného sa ho k tomu môže pokúsiť naviesť."
     distro_name: "Názov distribúcie"
     extra_args: "Ďalšie argumenty"
@@ -1730,6 +1733,7 @@ auth:
     reconnecting: Znova sa pripája...
     offline: Pri pripájaní k Teams sa niečo pokazilo. Znova sa pripojte, aby ste mohli pokračovať v konverzácii.
     sign_in: Vyžaduje sa prihlásenie. Prihláste sa do Teams v otvorenom okne prehliadača.
+    sign_in_again: "Vaša organizácia vyžaduje nové prihlásenie. Dovtedy sa hovory, kalendár a staršie správy nemusia načítať."
     back_to_org: "Späť na %{name}"
     personal_account_unsupported: "Prihlásili ste sa osobným účtom Microsoft. Aplikácia hľadá jeho reláciu Teams Free. Môžete sa prihlásiť aj pracovným alebo školským účtom."
     live_unavailable: Živé aktualizácie nie sú dostupné
@@ -2766,6 +2770,7 @@ state:
     delete: "Odstrániť kanál"
     add: "Pridať kanál"
     manage_team: "Spravovať tím"
+    manage_tags: "Spravovať značky"
     leave_team: "Opustiť tím"
     copy_failed: "Kopírovanie odkazu zlyhalo: %{reason}"
     open_web_failed: "Nepodarilo sa otvoriť Teams na webe: %{reason}"
@@ -2832,6 +2837,7 @@ state:
     caldav_no_calendars: "V tomto účte CalDAV sa nenašli žiadne kalendáre udalostí"
     caldav_url_empty: "Adresa URL CalDAV je prázdna"
     url_credentials: "Používateľské meno a heslo aplikácie zadajte do polí formulára, nie do adresy URL"
+    url_not_encrypted: "Táto adresa nie je šifrovaná a vaše heslo by sa dalo prečítať v sieti. Použite adresu s https://"
     ics_url_empty: "Adresa URL ICS je prázdna"
     ics_scheme: "Nepodporovaná schéma adresy URL ICS: %{scheme}"
     caldav_password_missing: "Chýba heslo CalDAV pre používateľa %{user}: %{error}"
@@ -2840,6 +2846,11 @@ state:
     google_account_missing: "Chýba účet Google"
     google_credentials_missing: "Chýbajú prihlasovacie údaje; prihláste sa znova"
     google_refresh_failed: "Obnovenie tokenu Google zlyhalo: %{error}"
+  tags:
+    name_taken: "Tím už má značku s týmto názvom."
+    not_allowed: "Značky tohto tímu nemôžete meniť."
+    limit_reached: "Dosiahol sa limit značiek v tíme alebo ľudí v značke."
+    outdated: "Túto značku zmenil niekto iný. Značky sa načítali znova."
   team:
     not_connected: "Zatiaľ nepripojené"
     members_failed: "Nepodarilo sa načítať členov. Skúste to znova neskôr."
@@ -2942,6 +2953,7 @@ attachments:
   sent_as_file: "%{size}, odoslané ako súbor"
   share_failed: "Zdieľanie zlyhalo."
   too_large: "%{name} je väčší ako %{size} MB."
+  personal_upload_unsupported: "Pre osobné účty Teams Free zatiaľ nie je k dispozícii."
   upload_failed: "Nahrávanie zlyhalo."
   uploading: "Nahráva sa %{percent} %"
 card:
@@ -2970,6 +2982,18 @@ team_dialog:
   limit_reached: "Tím nebol vytvorený, pretože ste už dosiahli povolený počet tímov."
   created_soon: "Tím %{team} bol vytvorený. Čoskoro sa zobrazí v zozname."
 channel_dialog:
+  layout: "Rozloženie kanála"
+  posts_detail: "Pridajte príspevok s predmetom a čítajte odpovede pod ním."
+  threads_detail: "Píšte dole a otvárajte odpovede na bočnom paneli."
+  layout_private: "Tento kanál je súkromný. Rusty Teams mení rozloženie len v štandardných kanáloch."
+  layout_read_only: "V režime čítania je rozloženie zamknuté."
+  layout_offline: "Ak chcete zmeniť rozloženie, znova sa pripojte k Teams."
+  layout_partial: "Podrobnosti uložené. Rozloženie sa nepotvrdilo. Pred ďalším pokusom obnovte kanál."
+  layout_saving: "Ukladá sa rozloženie kanála…"
+  layout_loading: "Overuje sa rozloženie kanála v Teams…"
+  layout_unavailable: "Nepodarilo sa overiť tím, štandardný typ kanála alebo povolenia na úpravy. Skontrolujte kanál v Teams a skúste to znova."
+  layout_shared: "Rozloženie sa zmení pre všetkých v kanáli."
+  layout_failed: "Teams nepotvrdil zmenu. Obnovte kanál."
   channel_name: "Názov kanála"
   choose_type: "Vyberte typ kanála"
   create_title: "Vytvoriť kanál pre \"%{team}\" tím"
@@ -3014,6 +3038,7 @@ chat_menu:
   remove_history_title: "Odstrániť históriu chatu?"
   unmute: "Zapnúť zvuk"
 chat_pop_out:
+  close_again: "Súbor, hlasová správa, úprava alebo odpoveď v tomto okne ešte nebola odoslaná. Ak to chcete zahodiť, zatvorte okno znova."
   new_window: "Otvoriť v novom okne"
   new_window_thread: "Otvoriť konverzáciu v novom okne"
   not_sent: "Najprv odošlite alebo odstráňte súbor, hlasovú správu, úpravu alebo odpoveď v tomto okne."
@@ -3191,6 +3216,43 @@ share_bar:
   keep_visible: "Ponechať panel viditeľný"
   unpin: "Odopnúť panel"
 shared_tab:
+  access_overview: "Spravovať prístup"
+  access_people: "Ľudia"
+  access_groups: "Skupiny"
+  access_links: "Prepojenia"
+  access_search: "Hľadať zobrazované mená"
+  access_open_sharepoint: "Otvoriť v SharePointe"
+  access_no_match: "Žiadne zodpovedajúce výsledky"
+  access_upload_blocked: "Pred nahrávaním súborov zatvorte prehľad prístupu."
+  access_remove_direct: "Odstrániť priamy prístup"
+  access_confirm_remove: "Odstrániť vrátené oprávnenie pre %{name}? Iný prístup vrátane skupinového môže zostať."
+  access_confirm_self: "Zmeniť vlastný prístup (%{name})? Môžete stratiť prístup k súboru."
+  access_removed_grant: "Oprávnenie odstránené. Iný prístup vrátane skupinového môže zostať."
+  access_updated_grant: "Oprávnenie aktualizované. Iný prístup môže zostať."
+  access_mutation_unconfirmed: "Zmenu sa nepodarilo potvrdiť. Najprv obnovte zobrazenie."
+  access_mutation_forbidden: "Microsoft zmenu oprávnenia odmietol."
+  access_mutation_changed: "Oprávnenie alebo súbor sa zmenili. Skontrolujte obnovený zoznam."
+  access_mutation_unproven: "Priame oprávnenie alebo vaše práva sa nepodarilo overiť."
+  access_mutation_stopped: "Relácia alebo operácia bola zastavená."
+  access_disclaimer: "Zobrazené sú oprávnenia vrátené vášmu účtu. Výsledky môžu byť neúplné, zdedené oprávnenia môžu chýbať a prepojenia môžu vypršať. Meniť možno iba overené priame oprávnenia."
+  access_loading: "Načítavajú sa informácie o prístupe…"
+  access_empty: "Pre váš účet neboli vrátené žiadne povolenia zdieľania."
+  access_denied: "Nemáte prístup k týmto informáciám."
+  access_unavailable: "Informácie o prístupe nie sú dostupné. Otvorte súbor v SharePointe."
+  access_changed: "Súbor alebo relácia sa zmenili. Obnovte priečinok."
+  access_limit: "Bol prekročený limit veľkosti alebo času. Otvorte súbor v SharePointe."
+  access_view: "Môže zobraziť"
+  access_edit: "Môže upraviť"
+  access_group: "Skupina"
+  access_application: "Aplikácia"
+  access_link: "Odkaz na zdieľanie"
+  access_anyone: "Ktokoľvek s odkazom"
+  access_org: "Organizácia"
+  access_specific: "Konkrétne osoby"
+  access_existing: "Existujúci prístup"
+  access_embed: "Vloženie"
+  access_no_download: "Sťahovanie zablokované týmto odkazom"
+  access_inherited: "Zdedené"
   upload_folder: "Priečinok"
   folder_incomplete: "Priečinok %{name} nie je úplný, chýbajúce položky: %{count}"
   folder_left_out: "Odkazy, prázdne súbory a súbory nad 250 MB sa vynechajú"
@@ -3225,12 +3287,12 @@ shared_tab:
   color_light_pink: "Svetloružová"
   folder_archive_download: "Stiahnuť priečinok (ZIP)"
   folder_archive_destination: "Vyberte priečinok pre ZIP (%{count} súborov, %{size})"
-  folder_archive_busy: "Archív priečinka sa už pripravuje alebo sťahuje."
-  folder_archive_unsupported: "Sťahovanie priečinkov nie je v tejto organizácii dostupné. Otvorte priečinok v SharePointe a stiahnite ho tam."
-  folder_archive_limit: "Tento priečinok nemožno bezpečne archivovať. Limit: 500 položiek, 3 GiB; nepodporované názvy sa odmietajú."
-  folder_archive_cancelled: "Sťahovanie priečinka bolo zrušené alebo sa zmenil kontext."
-  folder_archive_failed: "ZIP sa nepodarilo dokončiť. Archív nebol publikovaný."
-  folder_archive_timeout: "Časový limit pre ZIP uplynul."
+  folder_archive_busy: "Sťahuje sa iný priečinok."
+  folder_archive_unsupported: "Tento priečinok sa tu nedá stiahnuť. Otvorte ho v SharePointe a stiahnite ho tam."
+  folder_archive_limit: "Tento priečinok je príliš veľký na súbor ZIP (najviac 500 položiek a 3 GB) alebo obsahuje nepodporované názvy."
+  folder_archive_cancelled: "Sťahovanie priečinka bolo zrušené."
+  folder_archive_failed: "Priečinok sa nepodarilo stiahnuť. Neuložil sa žiadny súbor ZIP."
+  folder_archive_timeout: "Sťahovanie priečinka trvalo príliš dlho. Neuložil sa žiadny súbor ZIP."
   bulk_delete_body: "Vybrané súbory sa presunú do koša. Operácia sa zastaví pri prvej chybe."
   bulk_delete_result: "Odstránených %{count} z %{total} vybraných súborov."
   bulk_delete_cancelled: "Zastavené pred odoslaním ďalšej požiadavky na odstránenie."
@@ -3279,7 +3341,7 @@ shared_tab:
   modified_by: "Upravil"
   name: "Názov"
   new_folder: "Nový priečinok"
-  open_sharepoint: "Otvoriť v SharePointe ↗"
+  open_sharepoint: "Otvoriť v SharePointe"
   saved: "Uložené"
   size: "Veľkosť"
   move_to: "Presunúť do"
@@ -3306,6 +3368,14 @@ shared_tab:
   version_restore_title: "Obnoviť verziu %{id} súboru \"%{name}\"?"
   version_restore_body: "Týmto sa vytvorí nová aktuálna verzia s obsahom vybranej verzie."
   version_restored: "Verzia %{id} bola obnovená."
+  share: "Zdieľať"
+  share_title: "Zdieľať: %{name}"
+  share_role_view: "Môže zobraziť"
+  share_role_edit: "Môže upravovať"
+  share_scope_org: "Ľudia vo vašej organizácii"
+  share_scope_anyone: "Ktokoľvek s odkazom"
+  share_create_link: "Vytvoriť a skopírovať odkaz"
+  share_link_created: "Odkaz na zdieľanie bol vytvorený a skopírovaný."
 switcher:
   created_by: "Autor: %{author}"
   find_in_this_channel: "Hľadať v tomto kanáli"
@@ -3357,6 +3427,23 @@ team_page:
   search_placeholder: "Hľadať členov"
   guest: "Hosť"
   remove: "Odstrániť: %{name}"
+  tags: "Značky"
+  create_tag: "Vytvoriť značku"
+  rename_tag: "Premenovať značku"
+  delete_tag: "Odstrániť značku"
+  add_to_tag: "Pridať ľudí"
+  add_to_tag_title: "Pridať ľudí do značky %{tag}"
+  tag_name: "Názov značky"
+  search_tags: "Hľadať značky"
+  loading_tags: "Načítavajú sa značky..."
+  no_tags: "Tento tím zatiaľ nemá žiadne značky."
+  no_tag_match: "Žiadne značky sa nezhodujú s \"%{query}\""
+  tags_off: "Vaša organizácia vypla značky."
+  tags_failed: "Nepodarilo sa načítať značky. Skúste to znova neskôr."
+  tag_person: "%{count} osoba"
+  tag_people: "Počet osôb: %{count}"
+  delete_tag_title: "Odstrániť značku %{tag}?"
+  delete_tag_text: "Nikto ju už nebude môcť @spomenúť. Ľudia zostanú v tíme."
 title_bar:
   back: "Späť"
   demo: "Ukážka"

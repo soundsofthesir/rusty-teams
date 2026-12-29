@@ -29,7 +29,7 @@ pub use files::{
 pub use library::{
     DriveEntry, DriveItemVersion, FolderDownloadError, FolderDownloadOperation,
     FolderPublicationGuard, LibraryFolderManifest, LibraryManifestError, LibraryManifestItem,
-    LibraryManifestKind,
+    LibraryManifestKind, ShareLinkScope, ShareLinkType,
 };
 pub use mail::{
     MailAddress, MailBody, MailContent, MailFlag, MailFolder, MailMessage, MailRecipient, MailReply,

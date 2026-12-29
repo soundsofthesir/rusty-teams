@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: "Diagnostics anonymisés et rapports d'appels récents sur cet ordinateur"
     create_bundle_button: Créer
     open_issue: Ticket GitHub
-    open_issue_detail: Ouvre danieldaeschle/rusty-teams avec un brouillon prérempli
+    open_issue_detail: "Ouvre %{repository} avec un brouillon prérempli"
     open_issue_button: Ouvrir
     copy_summary: Résumé du client
     copy_summary_detail: Copie le même bloc anglais utilisé dans le ticket
@@ -685,6 +685,7 @@ app_menu:
 sign_out:
   title: "Se déconnecter ?"
   body: "%{app} redémarre et supprime ce compte de cet appareil : la connexion, les conversations en cache, les brouillons et les paramètres de l'application. Vos conversations restent dans Teams."
+  stays: "Les journaux, les rapports de plantage et les rapports d'appel restent sur cet ordinateur, et vos autres appareils restent connectés."
   in_call: "Vous êtes toujours en appel. La déconnexion raccroche."
   other_account: "Si vous vous connectez en tant que %{typed}, %{signed_in} est d'abord déconnecté de cet appareil."
   demo: "La déconnexion n'est pas disponible en mode démo."
@@ -752,7 +753,7 @@ install:
   not_now: Pas maintenant
   dont_ask: Ne plus demander
   failed: "Impossible d'installer : %{detail}"
-  removed: Retiré du menu des applications
+  removed: "Retiré du menu des applications et du démarrage automatique. Votre connexion et vos messages restent sur cet appareil. Pour les supprimer, déconnectez-vous avant de quitter."
   remove_failed: "Impossible de retirer : %{detail}"
   menu_title: Menu des applications
   installed_detail: "Installé dans %{folder}"
@@ -779,6 +780,7 @@ install:
   hide: Masquer
   update_ready_title: Mise à jour prête
   update_ready_body: "%{version} est téléchargé. Redémarrez Rusty Teams pour terminer la mise à jour."
+  update_ready_body_macos: "%{version} est téléchargé. Redémarrez Rusty Teams pour terminer la mise à jour. macOS demandera de nouveau les autorisations pour le microphone, la caméra et l'écran après la mise à jour."
   later: Plus tard
   restart_now: Redémarrer maintenant
   open_release: Ouvrir la version
@@ -1620,7 +1622,7 @@ agents:
     allow_and_start: Autoriser et démarrer
     start: Démarrer
     message_placeholder: Saisissez le message à envoyer
-    chat_invisible: Les agents ne peuvent pas encore voir cette conversation.
+    chat_invisible: "Les agents ne peuvent pas encore lire ni écrire ici. Le démarrage active le serveur MCP, ouvre cette conversation aux agents et leur permet d'écrire dans toutes les conversations autorisées."
     extra_placeholder: "p. ex. seulement le backend, ouvrir une PR une fois terminé"
     action_default: "valeur par défaut de l'action"
     from_session: de la session
@@ -1655,7 +1657,8 @@ agents:
     agent: "Agent"
     api_key: "Clé API"
     api_key_saved: "Une clé est enregistrée. Saisissez-en une nouvelle pour la remplacer. Ollama peut rester vide."
-    api_key_stored: "Stockée dans la base de données locale de l'application. Ollama peut rester vide."
+    api_key_stored: "Stockée dans le trousseau de cet ordinateur. S'il n'y en a pas, dans la base de données locale de l'application. Ollama peut rester vide."
+    api_key_unreadable: "Le trousseau de cet ordinateur n'a pas fourni la clé API. Déverrouillez le trousseau ou saisissez à nouveau la clé dans les paramètres."
     ask_extra: "Demander des instructions supplémentaires"
     ask_extra_detail: "Boîte de dialogue avant chaque exécution"
     base_url: "URL de base"
@@ -1664,7 +1667,7 @@ agents:
     choose_model: "Choisissez un modèle"
     command: "Commande"
     command_empty: "La commande est vide"
-    command_hint: "L'invite est envoyée sur l'entrée standard, sauf si la commande contient {prompt}."
+    command_hint: "L'invite est envoyée sur l'entrée standard, sauf si la commande contient {prompt}. Dans ce cas, les autres utilisateurs de cet ordinateur peuvent la lire pendant que l'agent s'exécute."
     answer_without_tool_limit: "Avec « Answer this », cet agent peut utiliser tous vos outils et serveurs MCP sans demander. Un message d'une autre personne pourrait tenter de l'y pousser."
     distro_name: "Nom de la distribution"
     extra_args: "Arguments supplémentaires"
@@ -1731,6 +1734,7 @@ auth:
     reconnecting: Reconnexion…
     offline: Un problème est survenu lors de la connexion à Teams. Reconnectez-vous pour continuer.
     sign_in: "Connexion requise. Connectez-vous à Teams dans la fenêtre de navigateur qui s'est ouverte."
+    sign_in_again: "Votre organisation vous demande de vous reconnecter. D'ici là, les appels, le calendrier et les anciens messages peuvent ne pas se charger."
     back_to_org: "Retour à %{name}"
     personal_account_unsupported: "Vous vous êtes connecté avec un compte Microsoft personnel. L'application recherche sa session Teams Free. Vous pouvez aussi vous connecter avec un compte professionnel ou scolaire."
     live_unavailable: Mises à jour en direct indisponibles
@@ -2767,6 +2771,7 @@ state:
     delete: "Supprimer le canal"
     add: "Ajouter un canal"
     manage_team: "Gérer l'équipe"
+    manage_tags: "Gérer les balises"
     leave_team: "Quitter l'équipe"
     copy_failed: "Échec de la copie du lien : %{reason}"
     open_web_failed: "Impossible d'ouvrir Teams sur le web : %{reason}"
@@ -2833,6 +2838,7 @@ state:
     caldav_no_calendars: "Aucun calendrier d'événements trouvé sur ce compte CalDAV"
     caldav_url_empty: "L'URL CalDAV est vide"
     url_credentials: "Saisissez le nom d'utilisateur et le mot de passe d'application dans les champs du formulaire, pas dans l'URL"
+    url_not_encrypted: "Cette adresse n'est pas chiffrée, votre mot de passe pourrait être lu sur le réseau. Utilisez une adresse en https://"
     ics_url_empty: "L'URL ICS est vide"
     ics_scheme: "Schéma d'URL ICS non pris en charge : %{scheme}"
     caldav_password_missing: "Mot de passe CalDAV introuvable pour %{user} : %{error}"
@@ -2841,6 +2847,11 @@ state:
     google_account_missing: "Compte Google introuvable"
     google_credentials_missing: "identifiants manquants ; reconnectez-vous"
     google_refresh_failed: "Échec de l'actualisation du jeton Google : %{error}"
+  tags:
+    name_taken: "L'équipe a déjà une balise de ce nom."
+    not_allowed: "Vous ne pouvez pas modifier les balises de cette équipe."
+    limit_reached: "La limite de balises dans cette équipe ou de personnes dans une balise est atteinte."
+    outdated: "Quelqu'un d'autre a modifié cette balise. Les balises ont été rechargées."
   team:
     not_connected: "Pas encore connecté"
     members_failed: "Impossible de charger les membres. Réessayez plus tard."
@@ -2943,6 +2954,7 @@ attachments:
   sent_as_file: "%{size}, envoyé en tant que fichier"
   share_failed: "Échec du partage."
   too_large: "%{name} dépasse %{size} Mo."
+  personal_upload_unsupported: "Pas encore disponible pour les comptes personnels Teams Free."
   upload_failed: "Échec de l'importation."
   uploading: "Importation %{percent} %"
 card:
@@ -2971,6 +2983,18 @@ team_dialog:
   limit_reached: "L'équipe n'a pas été créée, car vous avez déjà atteint le nombre d'équipes autorisé."
   created_soon: "L'équipe %{team} a été créée. Elle apparaîtra bientôt dans la liste."
 channel_dialog:
+  layout: "Disposition du canal"
+  posts_detail: "Donnez un titre à la publication. Les réponses s’affichent dessous."
+  threads_detail: "Écrivez en bas et ouvrez les réponses dans un volet latéral."
+  layout_private: "Ce canal est privé. Seuls les canaux standard permettent de changer de disposition dans Rusty Teams."
+  layout_read_only: "Disposition verrouillée en lecture seule."
+  layout_offline: "Reconnectez-vous à Teams pour modifier la disposition."
+  layout_partial: "Détails enregistrés. La disposition n’a pas été confirmée. Actualisez le canal avant de réessayer."
+  layout_saving: "Enregistrement de la disposition du canal…"
+  layout_loading: "Vérification de la disposition du canal dans Teams…"
+  layout_unavailable: "Impossible de vérifier l’équipe, le type de canal standard ou les droits de modification. Vérifiez le canal dans Teams et réessayez."
+  layout_shared: "La disposition changera pour tous les membres du canal."
+  layout_failed: "Teams n’a pas pu confirmer le changement. Actualisez le canal."
   channel_name: "Nom du canal"
   choose_type: "Choisir un type de canal"
   create_title: "Créer un canal pour l'équipe « %{team} »"
@@ -3015,6 +3039,7 @@ chat_menu:
   remove_history_title: "Supprimer l'historique de la conversation ?"
   unmute: "Réactiver le son"
 chat_pop_out:
+  close_again: "Le fichier, le message vocal, la modification ou la réponse dans cette fenêtre n'a pas encore été envoyé. Fermez à nouveau la fenêtre pour l'abandonner."
   new_window: "Ouvrir dans une nouvelle fenêtre"
   new_window_thread: "Ouvrir la conversation dans une nouvelle fenêtre"
   not_sent: "Envoyez ou supprimez d'abord le fichier, le message vocal, la modification ou la réponse dans cette fenêtre."
@@ -3192,6 +3217,43 @@ share_bar:
   keep_visible: "Garder la barre visible"
   unpin: "Désépingler la barre"
 shared_tab:
+  access_overview: "Gérer l’accès"
+  access_people: "Personnes"
+  access_groups: "Groupes"
+  access_links: "Liens"
+  access_search: "Rechercher des noms affichés"
+  access_open_sharepoint: "Ouvrir dans SharePoint"
+  access_no_match: "Aucun résultat correspondant"
+  access_upload_blocked: "Fermez l’aperçu des accès avant de charger des fichiers."
+  access_remove_direct: "Supprimer l’accès direct"
+  access_confirm_remove: "Supprimer l’autorisation retournée pour %{name} ? D’autres accès, notamment via des groupes, peuvent subsister."
+  access_confirm_self: "Modifier votre propre accès (%{name}) ? Vous pourriez perdre l’accès à ce fichier."
+  access_removed_grant: "Autorisation supprimée. D’autres accès, notamment via des groupes, peuvent subsister."
+  access_updated_grant: "Autorisation modifiée. D’autres accès peuvent subsister."
+  access_mutation_unconfirmed: "La modification n’a pas pu être confirmée. Actualisez avant de décider de la suite."
+  access_mutation_forbidden: "Microsoft a refusé la modification des autorisations."
+  access_mutation_changed: "L’autorisation ou le fichier a changé. Consultez la liste actualisée."
+  access_mutation_unproven: "L’autorisation directe ou vos droits n’ont pas pu être vérifiés."
+  access_mutation_stopped: "La session ou l’opération a été interrompue."
+  access_disclaimer: "Autorisations retournées à votre compte. Les résultats peuvent être incomplets, les autorisations héritées absentes et les liens expirés. Seules les autorisations directes vérifiées sont modifiables."
+  access_loading: "Chargement des informations d'accès…"
+  access_empty: "Aucune autorisation de partage n'a été retournée à votre compte."
+  access_denied: "Vous n'avez pas accès à ces informations."
+  access_unavailable: "Les informations d'accès sont indisponibles. Ouvrez le fichier dans SharePoint pour les consulter."
+  access_changed: "Le fichier ou la session a changé. Actualisez le dossier."
+  access_limit: "L'aperçu des accès a dépassé la limite de taille ou de temps. Ouvrez le fichier dans SharePoint."
+  access_view: "Peut afficher"
+  access_edit: "Peut modifier"
+  access_group: "Groupe"
+  access_application: "Application"
+  access_link: "Lien de partage"
+  access_anyone: "Toute personne disposant du lien"
+  access_org: "Organisation"
+  access_specific: "Personnes spécifiques"
+  access_existing: "Accès existant"
+  access_embed: "Intégration"
+  access_no_download: "Téléchargement bloqué par ce lien"
+  access_inherited: "Hérité"
   upload_folder: "Dossier"
   folder_incomplete: "%{name} est incomplet, éléments manquants : %{count}"
   folder_left_out: "Les liens, les fichiers vides et les fichiers de plus de 250 Mo sont ignorés"
@@ -3226,12 +3288,12 @@ shared_tab:
   color_light_pink: "Rose clair"
   folder_archive_download: "Télécharger le dossier (ZIP)"
   folder_archive_destination: "Choisir un dossier pour le ZIP (%{count} fichiers, %{size})"
-  folder_archive_busy: "Une archive de dossier est déjà en préparation ou en téléchargement."
-  folder_archive_unsupported: "Le téléchargement des dossiers est indisponible dans cette organisation. Ouvrez le dossier dans SharePoint pour le télécharger."
-  folder_archive_limit: "Ce dossier ne peut pas être archivé en toute sécurité. Limite : 500 éléments, 3 Gio ; les noms non pris en charge sont refusés."
-  folder_archive_cancelled: "Téléchargement du dossier annulé ou contexte modifié."
-  folder_archive_failed: "Impossible de terminer le ZIP du dossier. Aucune archive n'a été publiée."
-  folder_archive_timeout: "Le délai de téléchargement du ZIP a été dépassé."
+  folder_archive_busy: "Un autre dossier est en cours de téléchargement."
+  folder_archive_unsupported: "Ce dossier ne peut pas être téléchargé ici. Ouvrez-le dans SharePoint pour le télécharger."
+  folder_archive_limit: "Ce dossier est trop volumineux pour un fichier ZIP (500 éléments et 3 Go au maximum) ou contient des noms non pris en charge."
+  folder_archive_cancelled: "Le téléchargement du dossier a été annulé."
+  folder_archive_failed: "Impossible de télécharger le dossier. Aucun fichier ZIP n'a été enregistré."
+  folder_archive_timeout: "Le téléchargement du dossier a pris trop de temps. Aucun fichier ZIP n'a été enregistré."
   bulk_delete_body: "Les fichiers sélectionnés seront placés dans la corbeille. La suppression s’arrête à la première erreur."
   bulk_delete_result: "%{count} fichiers supprimés sur %{total} sélectionnés."
   bulk_delete_cancelled: "Arrêt avant l’envoi d’une nouvelle demande de suppression."
@@ -3280,7 +3342,7 @@ shared_tab:
   modified_by: "Modifié par"
   name: "Nom"
   new_folder: "Nouveau dossier"
-  open_sharepoint: "Ouvrir dans SharePoint ↗"
+  open_sharepoint: "Ouvrir dans SharePoint"
   saved: "Enregistré"
   size: "Taille"
   move_to: "Déplacer vers"
@@ -3307,6 +3369,14 @@ shared_tab:
   version_restore_title: "Restaurer la version %{id} de « %{name} » ?"
   version_restore_body: "Cela crée une nouvelle version actuelle avec le contenu de la version sélectionnée."
   version_restored: "Version %{id} restaurée."
+  share: "Partager"
+  share_title: "Partager : %{name}"
+  share_role_view: "Peut consulter"
+  share_role_edit: "Peut modifier"
+  share_scope_org: "Membres de votre organisation"
+  share_scope_anyone: "Toute personne disposant du lien"
+  share_create_link: "Créer et copier le lien"
+  share_link_created: "Lien de partage créé et copié."
 switcher:
   created_by: "Créé par %{author}"
   find_in_this_channel: "Rechercher dans ce canal"
@@ -3358,6 +3428,23 @@ team_page:
   search_placeholder: "Rechercher des membres"
   guest: "Invité"
   remove: "Supprimer %{name}"
+  tags: "Balises"
+  create_tag: "Créer une balise"
+  rename_tag: "Renommer la balise"
+  delete_tag: "Supprimer la balise"
+  add_to_tag: "Ajouter des personnes"
+  add_to_tag_title: "Ajouter des personnes à %{tag}"
+  tag_name: "Nom de la balise"
+  search_tags: "Rechercher des balises"
+  loading_tags: "Chargement des balises..."
+  no_tags: "Cette équipe n'a pas encore de balises."
+  no_tag_match: "Aucune balise ne correspond à \"%{query}\""
+  tags_off: "Votre organisation a désactivé les balises."
+  tags_failed: "Impossible de charger les balises. Réessayez plus tard."
+  tag_person: "%{count} personne"
+  tag_people: "%{count} personnes"
+  delete_tag_title: "Supprimer la balise %{tag} ?"
+  delete_tag_text: "Personne ne pourra plus la @mentionner. Les personnes restent dans l'équipe."
 title_bar:
   back: "Précédent"
   demo: "Démo"

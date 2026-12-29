@@ -282,6 +282,70 @@ fn folder_color_request(item: &serde_json::Value, color: u8) -> Option<(Request,
 const COPY_CHECKS: [u64; 12] = [0, 1, 2, 3, 5, 8, 11, 15, 15, 20, 20, 20];
 
 impl Graph {
+    /// Caller-visible access overview for one exact ordinary library file.
+    /// No permission changes, link resolution, recipient lookup or home-drive
+    /// fallback. A non-owner may receive only applicable grants.
+    pub async fn library_access_overview(
+        &self,
+        parent: &DriveFolder,
+        listed: &DriveEntry,
+        expected_key: (u64, u64),
+        cancelled: &AtomicBool,
+    ) -> std::result::Result<session::LibraryAccessOverview, session::AccessOverviewError> {
+        if listed.is_folder()
+            || listed.drive_id != parent.drive_id
+            || listed.parent_item_id.as_deref() != Some(parent.item_id.as_str())
+            || listed.id == parent.item_id
+        {
+            return Err(session::AccessOverviewError::Changed);
+        }
+        let session = self.session();
+        session
+            .read_library_access_overview(
+                expected_key,
+                &parent.drive_id,
+                &parent.item_id,
+                &listed.id,
+                &listed.name,
+                cancelled,
+            )
+            .await
+    }
+
+    pub async fn mutate_library_permission(
+        &self,
+        parent: &DriveFolder,
+        listed: &DriveEntry,
+        expected_key: (u64, u64),
+        proof: session::PermissionMutationProof,
+        change: session::PermissionChange,
+        confirm_self: bool,
+        cancelled: &AtomicBool,
+    ) -> session::PermissionMutationResult {
+        if listed.is_folder()
+            || listed.drive_id != parent.drive_id
+            || listed.parent_item_id.as_deref() != Some(parent.item_id.as_str())
+            || listed.id == parent.item_id
+        {
+            return session::PermissionMutationResult::Refused(
+                session::PermissionMutationRefusal::Changed,
+            );
+        }
+        self.session()
+            .mutate_library_permission(
+                expected_key,
+                &parent.drive_id,
+                &parent.item_id,
+                &listed.id,
+                &listed.name,
+                proof,
+                change,
+                confirm_self,
+                cancelled,
+            )
+            .await
+    }
+
     /// Graph DELETE of a driveItem sends it to the SharePoint recycle bin.
     /// PATCH updates only the name. Never use a path or a wildcard version for a mutation.
     pub async fn change_library_item(
@@ -576,6 +640,65 @@ impl Graph {
             .send(Request::with_body(Method::Post, url, json!({})), &scope)
             .await?;
         Ok(())
+    }
+
+    /// The address of a link that lets `scope` in. The same settings give the same link again.
+    /// <https://learn.microsoft.com/graph/api/driveitem-createlink>
+    pub async fn create_library_sharing_link(
+        &self,
+        entry: &DriveEntry,
+        link_type: ShareLinkType,
+        scope: ShareLinkScope,
+    ) -> Result<String> {
+        if entry.drive_id.is_empty() || entry.id.is_empty() {
+            return Err(Error::LibraryItemChanged);
+        }
+        let url = urls::drive_item_create_link(&entry.drive_id, &entry.id);
+        let body = json!({"type": link_type.as_str(), "scope": scope.as_str()});
+        let answer = self
+            .session()
+            .send(
+                Request::with_body(Method::Post, url, body),
+                &Scope::graph(FILES_SCOPE),
+            )
+            .await
+            .map_err(crate::files::share_error)?;
+        answer
+            .body
+            .pointer("/link/webUrl")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| Error::Upload("sharing answered without a link".into()))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareLinkType {
+    View,
+    Edit,
+}
+
+impl ShareLinkType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShareLinkType::View => "view",
+            ShareLinkType::Edit => "edit",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareLinkScope {
+    Organization,
+    Anonymous,
+}
+
+impl ShareLinkScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShareLinkScope::Organization => "organization",
+            ShareLinkScope::Anonymous => "anonymous",
+        }
     }
 }
 
@@ -1631,5 +1754,43 @@ mod tests {
         })
         .await
         .expect("scripted versions did not finish");
+    }
+
+    #[tokio::test]
+    async fn a_sharing_link_asks_for_the_chosen_settings_only() {
+        let (_, entry) = listed_item();
+        let (graph, mut tab) = test_graph().await;
+        let address = "https://contoso.sharepoint.com/:w:/s/eng/new";
+        let serve = async {
+            let mut create = tab.commands.recv().await.expect("expected createLink POST");
+            let expression = create.params["expression"].as_str().unwrap();
+            let offset = expression.rfind(")({").unwrap() + 2;
+            let payload: serde_json::Value =
+                serde_json::from_str(&expression[offset..expression.len() - 1]).unwrap();
+            let request = &payload["requests"][0];
+            assert_eq!(request["method"], "POST");
+            assert_eq!(
+                request["url"],
+                urls::drive_item_create_link("drive", "item")
+            );
+            let sent: serde_json::Value =
+                serde_json::from_str(request["body"].as_str().unwrap()).unwrap();
+            assert_eq!(sent, json!({"type": "view", "scope": "organization"}));
+            assert!(create.begin_dispatch());
+            create.respond(Ok(json!({"result": {"value": {"results": [{
+                "status": 200,
+                "body": {"link": {"type": "view", "webUrl": address}}
+            }]}}})));
+        };
+        let work = graph.create_library_sharing_link(
+            &entry,
+            ShareLinkType::View,
+            ShareLinkScope::Organization,
+        );
+        let both = async { tokio::join!(work, serve) };
+        let (created, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), both)
+            .await
+            .expect("scripted createLink did not finish");
+        assert_eq!(created.unwrap(), address);
     }
 }

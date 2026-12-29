@@ -104,7 +104,7 @@ settings:
     noise_suppression: "Supressão de ruído"
     noise_suppression_detail: "Remove ruídos de fundo do seu microfone"
     incoming_noise: "Supressão de ruído nas vozes recebidas"
-    incoming_noise_detail: "Remove ruídos de fundo das vozes que você ouve. Música e som do computador compartilhado ficam piores"
+    incoming_noise_detail: "Remove ruídos de fundo das vozes que você ouve. Música e som compartilhado do computador ficam piores"
     off_in_music_mode: "Desativado enquanto o modo música estiver ligado"
     auto_framing: "Enquadramento automático"
     camera_in_use: "A câmera está em uso pela chamada"
@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: Diagnósticos higienizados e relatórios de chamada recentes neste computador
     create_bundle_button: Criar
     open_issue: Issue no GitHub
-    open_issue_detail: Abre danieldaeschle/rusty-teams com um rascunho preenchido
+    open_issue_detail: "Abre %{repository} com um rascunho preenchido"
     open_issue_button: Abrir
     copy_summary: Resumo do cliente
     copy_summary_detail: Copia o mesmo bloco em inglês usado na issue
@@ -684,6 +684,7 @@ app_menu:
 sign_out:
   title: "Sair?"
   body: "%{app} será reiniciado e removerá esta conta deste dispositivo: o login, chats em cache, rascunhos e configurações do app. Seus chats permanecem no Teams."
+  stays: "Os logs, os relatórios de falhas e os relatórios de chamadas permanecem neste computador, e seus outros dispositivos continuam conectados."
   in_call: "Você ainda está em uma chamada. Sair encerrará a chamada."
   other_account: "Ao entrar como %{typed}, %{signed_in} será desconectado deste dispositivo primeiro."
   demo: "Sair não está disponível no modo de demonstração."
@@ -751,7 +752,7 @@ install:
   not_now: Agora não
   dont_ask: "Não perguntar novamente"
   failed: "Não foi possível instalar: %{detail}"
-  removed: Removido do menu de aplicativos
+  removed: "Removido do menu de aplicativos e da inicialização automática. Seu login e suas mensagens ficam neste dispositivo. Para excluí-los, saia da conta antes de encerrar o aplicativo."
   remove_failed: "Não foi possível remover: %{detail}"
   menu_title: Menu de aplicativos
   installed_detail: "Instalado em %{folder}"
@@ -775,6 +776,7 @@ install:
   hide: Ocultar
   update_ready_title: Atualização pronta
   update_ready_body: "%{version} foi baixada. Reinicie o Rusty Teams para concluir a atualização."
+  update_ready_body_macos: "%{version} foi baixada. Reinicie o Rusty Teams para concluir a atualização. O macOS pedirá novamente permissões de microfone, câmera e tela após a atualização."
   later: Mais tarde
   restart_now: Reiniciar agora
   open_release: Abrir release
@@ -1619,7 +1621,7 @@ agents:
     allow_and_start: Permitir e iniciar
     start: Iniciar
     message_placeholder: Digite a mensagem para enviar
-    chat_invisible: "Os agentes ainda não conseguem ver este chat."
+    chat_invisible: "Os agentes ainda não podem ler nem escrever aqui. Ao iniciar, o servidor MCP é ativado, este chat é aberto para os agentes e eles podem escrever em todos os chats permitidos."
     extra_placeholder: "ex.: só o backend, abrir um PR ao terminar"
     action_default: padrão da ação
     from_session: da sessão
@@ -1650,7 +1652,8 @@ agents:
     agent: "Agente"
     api_key: "Chave de API"
     api_key_saved: "Há uma chave salva. Digite uma nova para substituí-la. No Ollama, pode ficar em branco."
-    api_key_stored: "Armazenada no banco de dados local do app. No Ollama, pode ficar em branco."
+    api_key_stored: "Armazenada no chaveiro deste computador. Se não houver um, no banco de dados local do app. No Ollama, pode ficar em branco."
+    api_key_unreadable: "O chaveiro deste computador não retornou a chave de API. Desbloqueie o chaveiro ou digite a chave novamente nas configurações."
     ask_extra: "Pedir instruções extras"
     ask_extra_detail: "Caixa de diálogo antes de cada execução"
     base_url: "URL base"
@@ -1659,7 +1662,7 @@ agents:
     choose_model: "Escolha um modelo"
     command: "Comando"
     command_empty: "O comando está vazio"
-    command_hint: "O prompt vai para stdin, a menos que o comando tenha {prompt}."
+    command_hint: "O prompt vai para stdin, a menos que o comando tenha {prompt}. Nesse caso, outros usuários deste computador podem lê-lo enquanto o agente é executado."
     answer_without_tool_limit: "Com \"Responder a isto\", este agente pode usar todas as suas ferramentas e servidores MCP sem perguntar. Uma mensagem de outra pessoa pode tentar induzi-lo a fazer isso."
     distro_name: "Nome da distribuição"
     extra_args: "Argumentos extras"
@@ -1730,6 +1733,7 @@ auth:
     reconnecting: Reconectando...
     offline: Algo deu errado ao conectar ao Teams. Reconecte para continuar a conversa.
     sign_in: Login necessário. Entre no Teams na janela do navegador que foi aberta.
+    sign_in_again: "Sua organização pede que você entre novamente. Até lá, chamadas, calendário e mensagens antigas podem não carregar."
     back_to_org: "Voltar para %{name}"
     personal_account_unsupported: "Você entrou com uma conta pessoal da Microsoft. O app está procurando a sessão do Teams Free dessa conta. Você também pode entrar com uma conta corporativa ou de estudante."
     live_unavailable: Atualizações em tempo real indisponíveis
@@ -2478,7 +2482,7 @@ composer:
     delete_column: "Excluir coluna"
     delete_table: "Excluir tabela"
   code_plain_text: "Texto sem formatação"
-  code_auto_detect_language: "Detectar idioma automaticamente"
+  code_auto_detect_language: "Idioma de detecção automática"
 fun_picker:
   popular: "Populares"
   recent: "Usados recentemente"
@@ -2766,6 +2770,7 @@ state:
     delete: "Excluir canal"
     add: "Adicionar canal"
     manage_team: "Gerenciar equipe"
+    manage_tags: "Gerenciar marcas"
     leave_team: "Sair da equipe"
     copy_failed: "Não foi possível copiar o link: %{reason}"
     open_web_failed: "Não foi possível abrir o Teams na Web: %{reason}"
@@ -2832,6 +2837,7 @@ state:
     caldav_no_calendars: "Nenhum calendário de eventos encontrado nesta conta CalDAV"
     caldav_url_empty: "A URL do CalDAV está vazia"
     url_credentials: "Coloque o nome de usuário e a senha de app nos campos do formulário, não na URL"
+    url_not_encrypted: "Este endereço não é criptografado, e sua senha poderia ser lida na rede. Use um endereço com https://"
     ics_url_empty: "A URL do ICS está vazia"
     ics_scheme: "Esquema de URL do ICS não compatível: %{scheme}"
     caldav_password_missing: "Senha do CalDAV ausente para %{user}: %{error}"
@@ -2840,6 +2846,11 @@ state:
     google_account_missing: "Conta Google ausente"
     google_credentials_missing: "credenciais ausentes; entre novamente"
     google_refresh_failed: "falha ao renovar o token do Google: %{error}"
+  tags:
+    name_taken: "A equipe já tem uma marca com esse nome."
+    not_allowed: "Você não pode alterar as marcas desta equipe."
+    limit_reached: "O limite de marcas nesta equipe ou de pessoas em uma marca foi atingido."
+    outdated: "Outra pessoa alterou esta marca. As marcas foram recarregadas."
   team:
     not_connected: "Ainda não conectado"
     members_failed: "Não foi possível carregar os membros. Tente novamente mais tarde."
@@ -2942,6 +2953,7 @@ attachments:
   sent_as_file: "%{size}, enviado como arquivo"
   share_failed: "Falha ao compartilhar."
   too_large: "%{name} tem mais de %{size} MB."
+  personal_upload_unsupported: "Ainda não disponível para contas pessoais do Teams Free."
   upload_failed: "Falha no carregamento."
   uploading: "Carregando %{percent} %"
 card:
@@ -2970,6 +2982,18 @@ team_dialog:
   limit_reached: "A equipe não foi criada porque você já atingiu o limite de equipes permitidas."
   created_soon: "A equipe %{team} foi criada. Ela aparecerá na lista em breve."
 channel_dialog:
+  layout: "Layout do canal"
+  posts_detail: "Crie uma postagem com assunto e leia as respostas abaixo."
+  threads_detail: "Escreva embaixo e abra as respostas no painel lateral."
+  layout_private: "Este canal é privado. O Rusty Teams só altera o layout de canais padrão."
+  layout_read_only: "Layout bloqueado no modo somente leitura."
+  layout_offline: "Reconecte-se ao Teams para alterar o layout."
+  layout_partial: "Detalhes salvos. Layout não confirmado. Atualize o canal antes de tentar novamente."
+  layout_saving: "Salvando o layout do canal…"
+  layout_loading: "Verificando o layout do canal no Teams…"
+  layout_unavailable: "Não foi possível confirmar a equipe, o tipo de canal padrão ou as permissões de edição. Confira o canal no Teams e tente novamente."
+  layout_shared: "O layout mudará para todos no canal."
+  layout_failed: "O Teams não confirmou a alteração do layout. Atualize o canal antes de tentar novamente."
   channel_name: "Nome do canal"
   choose_type: "Escolher um tipo de canal"
   create_title: "Criar um canal para a equipe \"%{team}\""
@@ -3014,6 +3038,7 @@ chat_menu:
   remove_history_title: "Remover histórico do chat?"
   unmute: "Desativar mudo"
 chat_pop_out:
+  close_again: "O arquivo, a mensagem de voz, a edição ou a resposta nesta janela ainda não foi enviado. Feche a janela novamente para descartar."
   new_window: "Abrir em nova janela"
   new_window_thread: "Abrir conversa em nova janela"
   not_sent: "Primeiro envie ou remova o arquivo, a mensagem de voz, a edição ou a resposta nesta janela."
@@ -3191,6 +3216,43 @@ share_bar:
   keep_visible: "Manter a barra visível"
   unpin: "Desafixar a barra"
 shared_tab:
+  access_overview: "Gerenciar acesso"
+  access_people: "Pessoas"
+  access_groups: "Grupos"
+  access_links: "Links"
+  access_search: "Pesquisar nomes de exibição"
+  access_open_sharepoint: "Abrir no SharePoint"
+  access_no_match: "Nenhum resultado correspondente"
+  access_upload_blocked: "Feche a visão geral de acesso antes de carregar arquivos."
+  access_remove_direct: "Remover acesso direto"
+  access_confirm_remove: "Remover a permissão retornada para %{name}? Outros acessos, inclusive por grupos, podem permanecer."
+  access_confirm_self: "Alterar seu próprio acesso (%{name})? Você pode perder o acesso ao arquivo."
+  access_removed_grant: "Permissão removida. Outros acessos, inclusive por grupos, podem permanecer."
+  access_updated_grant: "Permissão atualizada. Outros acessos podem permanecer."
+  access_mutation_unconfirmed: "Não foi possível confirmar a alteração. Atualize antes de continuar."
+  access_mutation_forbidden: "A Microsoft recusou a alteração de permissão."
+  access_mutation_changed: "A permissão ou o arquivo mudou. Confira a lista atualizada."
+  access_mutation_unproven: "Não foi possível verificar a permissão direta ou sua autoridade."
+  access_mutation_stopped: "A sessão ou operação foi interrompida."
+  access_disclaimer: "Mostrando permissões retornadas à sua conta. Os resultados podem estar incompletos, permissões herdadas podem faltar e links podem ter expirado. Somente permissões diretas verificadas podem ser alteradas."
+  access_loading: "Carregando informações de acesso…"
+  access_empty: "Nenhuma permissão de compartilhamento foi retornada para sua conta."
+  access_denied: "Você não tem acesso a estas informações."
+  access_unavailable: "Informações de acesso indisponíveis. Abra o arquivo no SharePoint."
+  access_changed: "O arquivo ou a sessão mudou. Atualize a pasta."
+  access_limit: "Limite de tamanho ou tempo excedido. Abra o arquivo no SharePoint."
+  access_view: "Pode exibir"
+  access_edit: "Pode editar"
+  access_group: "Grupo"
+  access_application: "Aplicativo"
+  access_link: "Link de compartilhamento"
+  access_anyone: "Qualquer pessoa com o link"
+  access_org: "Organização"
+  access_specific: "Pessoas específicas"
+  access_existing: "Acesso existente"
+  access_embed: "Inserir"
+  access_no_download: "Download bloqueado por este link"
+  access_inherited: "Herdado"
   upload_folder: "Pasta"
   folder_incomplete: "%{name} não está completa, itens ausentes: %{count}"
   folder_left_out: "Links, arquivos vazios e arquivos acima de 250 MB são ignorados"
@@ -3225,12 +3287,12 @@ shared_tab:
   color_light_pink: "Rosa-claro"
   folder_archive_download: "Baixar pasta (ZIP)"
   folder_archive_destination: "Escolha uma pasta para o ZIP (%{count} arquivos, %{size})"
-  folder_archive_busy: "Um arquivo de pasta já está sendo preparado ou baixado."
-  folder_archive_unsupported: "O download de pastas não está disponível nesta organização. Abra a pasta no SharePoint para baixá-la."
-  folder_archive_limit: "Não é possível arquivar esta pasta com segurança. Limite: 500 itens, 3 GiB; nomes não suportados são recusados."
-  folder_archive_cancelled: "Download da pasta cancelado ou contexto alterado."
-  folder_archive_failed: "Não foi possível concluir o ZIP. Nenhum arquivo foi publicado."
-  folder_archive_timeout: "O tempo limite do ZIP foi excedido."
+  folder_archive_busy: "Outra pasta já está sendo baixada."
+  folder_archive_unsupported: "Não é possível baixar esta pasta aqui. Abra-a no SharePoint para baixá-la."
+  folder_archive_limit: "Esta pasta é grande demais para um arquivo ZIP (no máximo 500 itens e 3 GB) ou tem nomes não compatíveis."
+  folder_archive_cancelled: "O download da pasta foi cancelado."
+  folder_archive_failed: "Não foi possível baixar a pasta. Nenhum arquivo ZIP foi salvo."
+  folder_archive_timeout: "O download da pasta demorou demais. Nenhum arquivo ZIP foi salvo."
   bulk_delete_body: "Os arquivos selecionados serão movidos para a lixeira. A operação para no primeiro erro."
   bulk_delete_result: "%{count} de %{total} arquivos selecionados foram excluídos."
   bulk_delete_cancelled: "Interrompido antes de enviar outra solicitação de exclusão."
@@ -3241,7 +3303,7 @@ shared_tab:
   bulk_download_hint: "Salvar os arquivos selecionados sem substituir os existentes. Downloads já salvos ou em andamento são ignorados."
   bulk_destination: "Escolher uma pasta de destino"
   bulk_queued: "%{count} de %{total} arquivos selecionados na fila."
-  sort: "Ordenar"
+  sort: "Classificar"
   sort_type: "Tipo"
   filter_folder: "Filtrar esta pasta"
   filter_loaded: "Filtrar itens compartilhados carregados"
@@ -3279,7 +3341,7 @@ shared_tab:
   modified_by: "Modificado por"
   name: "Nome"
   new_folder: "Nova pasta"
-  open_sharepoint: "Abrir no SharePoint ↗"
+  open_sharepoint: "Abrir no SharePoint"
   saved: "Salvo"
   size: "Tamanho"
   move_to: "Mover para"
@@ -3306,6 +3368,14 @@ shared_tab:
   version_restore_title: "Restaurar a versão %{id} de \"%{name}\"?"
   version_restore_body: "Isso cria uma nova versão atual com o conteúdo da versão selecionada."
   version_restored: "Versão %{id} restaurada."
+  share: "Compartilhar"
+  share_title: "Compartilhar: %{name}"
+  share_role_view: "Pode visualizar"
+  share_role_edit: "Pode editar"
+  share_scope_org: "Pessoas na sua organização"
+  share_scope_anyone: "Qualquer pessoa com o link"
+  share_create_link: "Criar e copiar link"
+  share_link_created: "Link de compartilhamento criado e copiado."
 switcher:
   created_by: "Criado por %{author}"
   find_in_this_channel: "Encontre neste canal"
@@ -3357,6 +3427,23 @@ team_page:
   search_placeholder: "Pesquisar membros"
   guest: "Convidado"
   remove: "Remover %{name}"
+  tags: "Marcas"
+  create_tag: "Criar marca"
+  rename_tag: "Renomear marca"
+  delete_tag: "Excluir marca"
+  add_to_tag: "Adicionar pessoas"
+  add_to_tag_title: "Adicionar pessoas a %{tag}"
+  tag_name: "Nome da marca"
+  search_tags: "Pesquisar marcas"
+  loading_tags: "Carregando marcas..."
+  no_tags: "Esta equipe ainda não tem marcas."
+  no_tag_match: "Nenhuma marca corresponde a \"%{query}\""
+  tags_off: "Sua organização desativou as marcas."
+  tags_failed: "Não foi possível carregar as marcas. Tente novamente mais tarde."
+  tag_person: "%{count} pessoa"
+  tag_people: "%{count} pessoas"
+  delete_tag_title: "Excluir a marca %{tag}?"
+  delete_tag_text: "Ninguém poderá mais @mencioná-la. As pessoas continuam na equipe."
 title_bar:
   back: "Voltar"
   demo: "Demonstração"
@@ -3413,7 +3500,7 @@ agent_run:
   follows_up: "Retoma às %{time} se ninguém responder"
   followed_up: "Retomado - ninguém respondeu"
   follow_up_replied: "Retomada descartada - alguém respondeu"
-  follow_up_unreadable: "Retomada descartada - conversa ilegível"
+  follow_up_unreadable: "Retomada descartada - o chat não pode mais ser lido"
   age_now: "agora"
   age_minutes: "%{n}min"
   age_hours: "%{n}h"

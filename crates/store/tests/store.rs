@@ -2327,6 +2327,10 @@ fn display_names_prefer_members_then_latest_sender_name() {
     let unresolved = stored.iter().find(|record| record.message_id == "m6");
     assert_eq!(unresolved.unwrap().sender_name, None);
     assert!(store.display_names(&[]).unwrap().is_empty());
+    let known = store.known_names().unwrap();
+    for name in ["Ada Example", "Ada Sender", "Sam New"] {
+        assert!(known.iter().any(|known| known == name), "{name}");
+    }
 }
 
 #[test]
@@ -3608,4 +3612,75 @@ fn a_read_only_store_reads_and_changes_nothing() {
     version(current + 1);
     assert!(Store::open_read_only(&path).is_err());
     assert!(Store::open_read_only(&folder.path().join("missing.db")).is_err());
+}
+
+#[test]
+fn a_cleared_history_goes_from_the_messages_and_the_search_and_stays_away() {
+    let store = Store::open_in_memory().unwrap();
+    let ids = |chat_id| -> Vec<String> {
+        let messages = store.messages(chat_id, None, 10).unwrap();
+        messages
+            .into_iter()
+            .map(|record| record.message_id)
+            .collect()
+    };
+    let found = || {
+        let hits = store.search_messages("message", None, 10).unwrap();
+        let mut ids: Vec<String> = hits.into_iter().map(|hit| hit.message_id).collect();
+        ids.sort();
+        ids
+    };
+    store
+        .upsert_chats(&[chat("a", "A", Some(at(3))), chat("b", "B", Some(at(1)))])
+        .unwrap();
+    let old = [message("a", "m1", 1), message("a", "m2", 2)];
+    store.upsert_messages(&old).unwrap();
+    store
+        .upsert_messages(&[message("a", "m3", 3), message("b", "other", 1)])
+        .unwrap();
+    let state = SyncState {
+        newest_seen: Some(at(1)),
+        oldest_loaded: Some(at(1)),
+        has_more: true,
+        older_cursor: Some("older".to_owned()),
+        delta_link: None,
+    };
+    store.set_sync_state("a", &state).unwrap();
+
+    let until = at(2).timestamp_millis();
+    let mut row = store.chat("a").unwrap().unwrap();
+    row.last_message_preview = Some("message m2".to_owned());
+    row.preview_at = Some(at(2));
+    store.upsert_chats(&[row]).unwrap();
+    assert_eq!(store.newest_known_at("a").unwrap(), Some(at(3)));
+    let mut changed = Vec::new();
+    store
+        .clear_histories(&[("a".to_owned(), until)], |id| changed.push(id.to_owned()))
+        .unwrap();
+    assert_eq!(changed, ["a"]);
+    let row = store.chat("a").unwrap().unwrap();
+    assert_eq!((row.last_message_preview, row.preview_at), (None, None));
+    assert_eq!(row.last_message_at, Some(at(3)));
+    // An earlier time from a late answer brings nothing back.
+    store
+        .clear_histories(&[("a".to_owned(), at(1).timestamp_millis())], |_| {
+            panic!("nothing changed")
+        })
+        .unwrap();
+    assert_eq!(ids("a"), ["m3"]);
+    assert_eq!(ids("b"), ["other"]);
+    assert_eq!(found(), ["m3", "other"]);
+    let state = store.sync_state("a").unwrap().unwrap();
+    assert_eq!(state.newest_seen, Some(at(2)));
+    assert!(!state.has_more);
+    assert_eq!(state.older_cursor, None);
+
+    let changes = store.upsert_message_changes(&old, false).unwrap();
+    assert!(changes.added.is_empty() && changes.updated.is_empty());
+    assert_eq!(ids("a"), ["m3"]);
+
+    store.forget_history("a").unwrap();
+    assert!(ids("a").is_empty());
+    assert_eq!(found(), ["other"]);
+    assert!(store.sync_state("a").unwrap().is_none());
 }

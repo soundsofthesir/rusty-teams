@@ -416,6 +416,8 @@ impl AppState {
         let Some(engine_or_demo) = self.chat_action_engine(cx) else {
             return;
         };
+        // Teams removes the history up to the last message, which only the chat's row knows.
+        let last_message_at = self.store.newest_known_at(chat_id).ok().flatten();
         self.remove_chat_locally(chat_id, cx);
         let Some(engine) = engine_or_demo else {
             return;
@@ -425,7 +427,7 @@ impl AppState {
             app_base::ui_locale::tr("state.label.remove_history"),
             async move {
                 engine
-                    .remove_chat_history(&clear_chat.id)
+                    .remove_chat_history_until(&clear_chat.id, last_message_at)
                     .await
                     .or_else(|error| ignore_missing_one_on_one(&engine, &clear_chat, error))
             },
@@ -516,12 +518,13 @@ impl AppState {
         self.pictures_in_flight.insert(chat_id.to_owned());
         let owned_id = chat_id.to_owned();
         let (failed_id, done_id) = (owned_id.clone(), owned_id.clone());
+        let log = self.diagnostics.clone();
         self.run_chat_action(
             app_base::ui_locale::tr("state.label.change_picture"),
             async move {
                 let outcome = engine.set_chat_picture(&owned_id, picture).await;
                 if let Err(error) = &outcome {
-                    crate::diagnostics::record(format!("group picture: not set: {error}"));
+                    log.record(format!("group picture: not set: {error}"));
                 }
                 outcome
             },

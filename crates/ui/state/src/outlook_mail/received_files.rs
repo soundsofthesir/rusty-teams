@@ -125,6 +125,7 @@ impl AppState {
             self.outlook.received.finish(request, None);
             return;
         };
+        let log = self.diagnostics.clone();
         let receiver = crate::runtime::spawn(async move {
             Graph::new(engine.remote().session().clone())
                 .mail_files(&message_id)
@@ -134,7 +135,7 @@ impl AppState {
             let listed = match receiver.await {
                 Ok(Ok(files)) => Some(files),
                 Ok(Err(error)) => {
-                    crate::diagnostics::record(format!(
+                    log.record(format!(
                         "the files of an Outlook mail could not be listed: {}",
                         short_error(&error)
                     ));

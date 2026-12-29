@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: Oczyszczona diagnostyka i ostatnie raporty połączeń na tym komputerze
     create_bundle_button: Utwórz
     open_issue: Zgłoszenie na GitHubie
-    open_issue_detail: Otwiera danieldaeschle/rusty-teams z wypełnionym szkicem
+    open_issue_detail: "Otwiera %{repository} z wypełnionym szkicem"
     open_issue_button: Otwórz
     copy_summary: Podsumowanie klienta
     copy_summary_detail: Kopiuje ten sam angielski blok, który trafia do zgłoszenia
@@ -684,6 +684,7 @@ app_menu:
 sign_out:
   title: "Wylogować się?"
   body: "%{app} uruchomi się ponownie i usunie to konto z tego urządzenia: logowanie, zapisane czaty, wersje robocze i ustawienia aplikacji. Twoje czaty zostają w Teams."
+  stays: "Dzienniki, raporty o awariach i raporty z połączeń zostają na tym komputerze, a inne Twoje urządzenia pozostają zalogowane."
   in_call: "Nadal trwa połączenie. Wylogowanie je zakończy."
   other_account: "Logowanie jako %{typed} najpierw wyloguje konto %{signed_in} z tego urządzenia."
   demo: "Wylogowanie nie jest dostępne w trybie demonstracyjnym."
@@ -751,7 +752,7 @@ install:
   not_now: Nie teraz
   dont_ask: "Nie pytaj więcej"
   failed: "Nie udało się zainstalować: %{detail}"
-  removed: Usunięto z menu aplikacji
+  removed: "Usunięto z menu aplikacji i z autostartu. Logowanie i wiadomości pozostają na tym urządzeniu. Aby je usunąć, wyloguj się przed zamknięciem aplikacji."
   remove_failed: "Nie udało się usunąć: %{detail}"
   menu_title: Menu aplikacji
   installed_detail: "Zainstalowano w %{folder}"
@@ -778,6 +779,7 @@ install:
   hide: Ukryj
   update_ready_title: Aktualizacja gotowa
   update_ready_body: "Pobrano %{version}. Uruchom Rusty Teams ponownie, aby dokończyć aktualizację."
+  update_ready_body_macos: "Pobrano %{version}. Uruchom Rusty Teams ponownie, aby dokończyć aktualizację. Po aktualizacji system macOS ponownie poprosi o uprawnienia do mikrofonu, kamery i ekranu."
   later: Później
   restart_now: Uruchom ponownie
   open_release: Otwórz wydanie
@@ -1619,7 +1621,7 @@ agents:
     allow_and_start: Zezwól i uruchom
     start: Uruchom
     message_placeholder: Wpisz wiadomość do wysłania
-    chat_invisible: "Agenci nie widzą jeszcze tego czatu."
+    chat_invisible: "Agenci nie mogą jeszcze tu czytać ani pisać. Uruchomienie włącza serwer MCP, otwiera ten czat dla agentów i pozwala im pisać we wszystkich dozwolonych czatach."
     extra_placeholder: "np. tylko backend, po zakończeniu otwórz PR"
     action_default: domyślne dla akcji
     from_session: z sesji
@@ -1654,7 +1656,8 @@ agents:
     agent: "Agent"
     api_key: "Klucz API"
     api_key_saved: "Klucz jest zapisany. Wpisz nowy, aby go zastąpić. Dla Ollamy pole może zostać puste."
-    api_key_stored: "Przechowywany w lokalnej bazie aplikacji. Dla Ollamy pole może zostać puste."
+    api_key_stored: "Przechowywany w pęku kluczy tego komputera. Jeśli go nie ma, w lokalnej bazie aplikacji. Dla Ollamy pole może zostać puste."
+    api_key_unreadable: "Pęk kluczy tego komputera nie zwrócił klucza API. Odblokuj pęk kluczy lub wpisz klucz ponownie w ustawieniach."
     ask_extra: "Pytaj o dodatkowe instrukcje"
     ask_extra_detail: "Okno przed każdym uruchomieniem"
     base_url: "Bazowy URL"
@@ -1663,7 +1666,7 @@ agents:
     choose_model: "Wybierz model"
     command: "Polecenie"
     command_empty: "Polecenie jest puste"
-    command_hint: "Prompt trafia na stdin, chyba że polecenie zawiera {prompt}."
+    command_hint: "Prompt trafia na stdin, chyba że polecenie zawiera {prompt}. Wtedy inni użytkownicy tego komputera mogą go odczytać, gdy agent działa."
     answer_without_tool_limit: "Przy „Answer this” ten agent może bez pytania używać wszystkich Twoich narzędzi i serwerów MCP. Wiadomość od innej osoby może próbować go do tego skłonić."
     distro_name: "Nazwa dystrybucji"
     extra_args: "Dodatkowe argumenty"
@@ -1730,6 +1733,7 @@ auth:
     reconnecting: Ponowne łączenie...
     offline: Podczas łączenia z Teams coś poszło nie tak. Połącz ponownie, aby kontynuować rozmowę.
     sign_in: Wymagane logowanie. Zaloguj się do Teams w otwartym oknie przeglądarki.
+    sign_in_again: "Twoja organizacja wymaga ponownego zalogowania. Do tego czasu połączenia, kalendarz i starsze wiadomości mogą się nie wczytywać."
     back_to_org: "Wróć do %{name}"
     personal_account_unsupported: "Zalogowano się osobistym kontem Microsoft. Aplikacja szuka jego sesji Teams Free. Możesz też zalogować się kontem służbowym lub szkolnym."
     live_unavailable: Aktualizacje na żywo są niedostępne
@@ -2766,6 +2770,7 @@ state:
     delete: "Usuń kanał"
     add: "Dodaj kanał"
     manage_team: "Zarządzaj zespołem"
+    manage_tags: "Zarządzaj tagami"
     leave_team: "Opuść zespół"
     copy_failed: "Nie udało się skopiować linku: %{reason}"
     open_web_failed: "Nie udało się otworzyć Teams w przeglądarce: %{reason}"
@@ -2832,6 +2837,7 @@ state:
     caldav_no_calendars: "Na tym koncie CalDAV nie znaleziono kalendarzy wydarzeń"
     caldav_url_empty: "Adres CalDAV jest pusty"
     url_credentials: "Wpisz nazwę użytkownika i hasło aplikacji w polach formularza, nie w adresie"
+    url_not_encrypted: "Ten adres nie jest szyfrowany, więc hasło można odczytać w sieci. Użyj adresu z https://"
     ics_url_empty: "Adres ICS jest pusty"
     ics_scheme: "Nieobsługiwany schemat adresu ICS: %{scheme}"
     caldav_password_missing: "Brak hasła CalDAV dla %{user}: %{error}"
@@ -2840,6 +2846,11 @@ state:
     google_account_missing: "Brak konta Google"
     google_credentials_missing: "brak danych logowania; zaloguj się ponownie"
     google_refresh_failed: "nie udało się odświeżyć tokenu Google: %{error}"
+  tags:
+    name_taken: "Zespół ma już tag o tej nazwie."
+    not_allowed: "Nie możesz zmieniać tagów tego zespołu."
+    limit_reached: "Osiągnięto limit tagów w tym zespole lub osób w tagu."
+    outdated: "Ktoś inny zmienił ten tag. Tagi wczytano ponownie."
   team:
     not_connected: "Jeszcze brak połączenia"
     members_failed: "Nie udało się wczytać członków. Spróbuj ponownie później."
@@ -2942,6 +2953,7 @@ attachments:
   sent_as_file: "%{size}, wysłano jako plik"
   share_failed: "Udostępnianie nie powiodło się."
   too_large: "%{name} jest większy niż %{size} MB."
+  personal_upload_unsupported: "Jeszcze niedostępne dla osobistych kont Teams Free."
   upload_failed: "Przekazywanie nie powiodło się."
   uploading: "Przekazywanie %{percent} %"
 card:
@@ -2970,6 +2982,18 @@ team_dialog:
   limit_reached: "Zespół nie został utworzony, ponieważ osiągnięto już limit dozwolonych zespołów."
   created_soon: "Zespół %{team} został utworzony. Wkrótce pojawi się na liście."
 channel_dialog:
+  layout: "Układ kanału"
+  posts_detail: "Dodaj wpis z tematem. Odpowiedzi pojawią się pod nim."
+  threads_detail: "Pisz na dole i otwieraj odpowiedzi w panelu bocznym."
+  layout_private: "To kanał prywatny. Rusty Teams zmienia układ tylko w kanałach standardowych."
+  layout_read_only: "Układ jest zablokowany w trybie tylko do odczytu."
+  layout_offline: "Połącz się ponownie z Teams, aby zmienić układ."
+  layout_partial: "Zapisano szczegóły. Nie potwierdzono układu. Odśwież kanał przed ponowną próbą."
+  layout_saving: "Zapisywanie układu kanału…"
+  layout_loading: "Sprawdzanie układu kanału w Teams…"
+  layout_unavailable: "Nie udało się potwierdzić zespołu, standardowego typu kanału lub uprawnień do edycji. Sprawdź kanał w Teams i spróbuj ponownie."
+  layout_shared: "Układ zmieni się dla wszystkich osób na kanale."
+  layout_failed: "Teams nie potwierdził zmiany. Odśwież kanał."
   channel_name: "Nazwa kanału"
   choose_type: "Wybierz typ kanału"
   create_title: "Utwórz kanał w zespole \"%{team}\""
@@ -3014,6 +3038,7 @@ chat_menu:
   remove_history_title: "Usunąć historię czatu?"
   unmute: "Wyłącz wyciszenie"
 chat_pop_out:
+  close_again: "Nie wysłano jeszcze pliku, wiadomości głosowej, edycji lub odpowiedzi w tym oknie. Zamknij okno ponownie, aby odrzucić."
   new_window: "Otwórz w nowym oknie"
   new_window_thread: "Otwórz konwersację w nowym oknie"
   not_sent: "Najpierw wyślij lub usuń plik, wiadomość głosową, edycję lub odpowiedź w tym oknie."
@@ -3191,6 +3216,43 @@ share_bar:
   keep_visible: "Zostaw pasek widoczny"
   unpin: "Odepnij pasek"
 shared_tab:
+  access_overview: "Zarządzaj dostępem"
+  access_people: "Osoby"
+  access_groups: "Grupy"
+  access_links: "Linki"
+  access_search: "Wyszukaj nazwy wyświetlane"
+  access_open_sharepoint: "Otwórz w SharePoint"
+  access_no_match: "Brak pasujących wyników"
+  access_upload_blocked: "Zamknij przegląd dostępu przed przesłaniem plików."
+  access_remove_direct: "Usuń dostęp bezpośredni"
+  access_confirm_remove: "Usunąć zwrócone uprawnienie dla %{name}? Inne dostępy, w tym przez grupy, mogą pozostać."
+  access_confirm_self: "Zmienić własny dostęp (%{name})? Możesz utracić dostęp do pliku."
+  access_removed_grant: "Uprawnienie usunięto. Inne dostępy, w tym przez grupy, mogą pozostać."
+  access_updated_grant: "Uprawnienie zaktualizowano. Inne dostępy mogą pozostać."
+  access_mutation_unconfirmed: "Nie można potwierdzić zmiany. Najpierw odśwież."
+  access_mutation_forbidden: "Microsoft odmówił zmiany uprawnienia."
+  access_mutation_changed: "Uprawnienie lub plik uległy zmianie. Sprawdź odświeżoną listę."
+  access_mutation_unproven: "Nie udało się potwierdzić uprawnienia bezpośredniego lub Twoich praw."
+  access_mutation_stopped: "Sesja lub operacja została zatrzymana."
+  access_disclaimer: "Wyświetlane są uprawnienia zwrócone dla Twojego konta. Wyniki mogą być niepełne, uprawnienia dziedziczone mogą być pominięte, a linki wygasłe. Zmieniać można tylko zweryfikowane uprawnienia bezpośrednie."
+  access_loading: "Ładowanie informacji o dostępie…"
+  access_empty: "Nie zwrócono uprawnień udostępniania dla konta."
+  access_denied: "Nie masz dostępu do tych informacji."
+  access_unavailable: "Informacje o dostępie są niedostępne. Otwórz plik w SharePoint."
+  access_changed: "Plik lub sesja uległy zmianie. Odśwież folder."
+  access_limit: "Przekroczono limit rozmiaru lub czasu. Otwórz plik w SharePoint."
+  access_view: "Może wyświetlać"
+  access_edit: "Może edytować"
+  access_group: "Grupa"
+  access_application: "Aplikacja"
+  access_link: "Link udostępniania"
+  access_anyone: "Każdy z linkiem"
+  access_org: "Organizacja"
+  access_specific: "Określone osoby"
+  access_existing: "Istniejący dostęp"
+  access_embed: "Osadzanie"
+  access_no_download: "Pobieranie zablokowane przez ten link"
+  access_inherited: "Dziedziczone"
   upload_folder: "Folder"
   folder_incomplete: "Folder %{name} jest niekompletny, brakujące elementy: %{count}"
   folder_left_out: "Linki, puste pliki i pliki powyżej 250 MB są pomijane"
@@ -3225,12 +3287,12 @@ shared_tab:
   color_light_pink: "Jasnoróżowy"
   folder_archive_download: "Pobierz folder (ZIP)"
   folder_archive_destination: "Wybierz folder dla ZIP (%{count} plików, %{size})"
-  folder_archive_busy: "Archiwum folderu jest już przygotowywane lub pobierane."
-  folder_archive_unsupported: "Pobieranie folderów jest niedostępne w tej organizacji. Otwórz folder w SharePoint, aby go pobrać."
-  folder_archive_limit: "Nie można bezpiecznie zarchiwizować folderu. Limit: 500 elementów, 3 GiB; nieobsługiwane nazwy są odrzucane."
-  folder_archive_cancelled: "Pobieranie folderu anulowane lub zmieniono kontekst."
-  folder_archive_failed: "Nie udało się utworzyć ZIP. Nie opublikowano archiwum."
-  folder_archive_timeout: "Przekroczono limit czasu pobierania ZIP."
+  folder_archive_busy: "Trwa pobieranie innego folderu."
+  folder_archive_unsupported: "Tego folderu nie można tutaj pobrać. Otwórz go w SharePoint, aby go pobrać."
+  folder_archive_limit: "Ten folder jest za duży na plik ZIP (maksymalnie 500 elementów i 3 GB) lub zawiera nieobsługiwane nazwy."
+  folder_archive_cancelled: "Pobieranie folderu zostało anulowane."
+  folder_archive_failed: "Nie udało się pobrać folderu. Nie zapisano pliku ZIP."
+  folder_archive_timeout: "Pobieranie folderu trwało zbyt długo. Nie zapisano pliku ZIP."
   bulk_delete_body: "Wybrane pliki zostaną przeniesione do kosza. Operacja zostanie przerwana przy pierwszym błędzie."
   bulk_delete_result: "Usunięto %{count} z %{total} wybranych plików."
   bulk_delete_cancelled: "Zatrzymano przed wysłaniem kolejnego żądania usunięcia."
@@ -3279,7 +3341,7 @@ shared_tab:
   modified_by: "Zmodyfikowane przez"
   name: "Nazwa"
   new_folder: "Nowy folder"
-  open_sharepoint: "Otwórz w SharePoint ↗"
+  open_sharepoint: "Otwórz w SharePoint"
   saved: "Zapisano"
   size: "Rozmiar"
   move_to: "Przenieś do"
@@ -3306,6 +3368,14 @@ shared_tab:
   version_restore_title: "Przywrócić wersję %{id} pliku \"%{name}\"?"
   version_restore_body: "Tworzy nową bieżącą wersję z zawartością wybranej wersji."
   version_restored: "Przywrócono wersję %{id}."
+  share: "Udostępnij"
+  share_title: "Udostępnij: %{name}"
+  share_role_view: "Może wyświetlać"
+  share_role_edit: "Może edytować"
+  share_scope_org: "Osoby w Twojej organizacji"
+  share_scope_anyone: "Każdy z linkiem"
+  share_create_link: "Utwórz i skopiuj link"
+  share_link_created: "Utworzono i skopiowano link udostępniania."
 switcher:
   created_by: "Utworzone przez %{author}"
   find_in_this_channel: "Znajdź w tym kanale"
@@ -3357,6 +3427,23 @@ team_page:
   search_placeholder: "Szukaj członków"
   guest: "Gość"
   remove: "Usuń: %{name}"
+  tags: "Tagi"
+  create_tag: "Utwórz tag"
+  rename_tag: "Zmień nazwę tagu"
+  delete_tag: "Usuń tag"
+  add_to_tag: "Dodaj osoby"
+  add_to_tag_title: "Dodaj osoby do: %{tag}"
+  tag_name: "Nazwa tagu"
+  search_tags: "Szukaj tagów"
+  loading_tags: "Wczytywanie tagów..."
+  no_tags: "Ten zespół nie ma jeszcze tagów."
+  no_tag_match: "Żaden tag nie pasuje do \"%{query}\""
+  tags_off: "Twoja organizacja wyłączyła tagi."
+  tags_failed: "Nie udało się wczytać tagów. Spróbuj ponownie później."
+  tag_person: "%{count} osoba"
+  tag_people: "Osoby: %{count}"
+  delete_tag_title: "Usunąć tag %{tag}?"
+  delete_tag_text: "Nikt nie będzie już mógł go @wzmiankować. Osoby pozostaną w zespole."
 title_bar:
   back: "Wstecz"
   demo: "Demo"

@@ -20,6 +20,8 @@ mod layout_guard;
 mod linux_browser;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux_park;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod linux_park_personal;
 mod loaded_orgs;
 #[cfg(any(target_os = "macos", test))]
 mod mac_open_browser;
@@ -366,7 +368,7 @@ fn main() {
     );
     diagnostics::install(
         app_base::support::diagnostics_log_path()
-            .unwrap_or_else(|| data_path(diagnostics::DIAGNOSTICS_FILE)),
+            .unwrap_or_else(|| data_path(diagnostics::PROCESS_FILE)),
     );
     let _ = diagnostics::enable_from_override();
     if let Some(Err(error)) = folder_move {
@@ -435,7 +437,7 @@ fn main() {
             agent_api::files::keep_clean(folder);
         }
     }
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     updater::clean_up_old_binary();
     #[cfg(windows)]
     if !arguments.demo {

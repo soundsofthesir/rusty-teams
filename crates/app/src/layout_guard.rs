@@ -10253,32 +10253,32 @@ const OUTLINE_ALLOWLIST: &[(&str, &str, &str)] = &[
     (
         "views/outlook_view.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0124)",
+        "outline of Outlook on the web, which this tab copies (ADR 0129)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0124)",
+        "outline of Outlook on the web, which this tab copies (ADR 0129)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.brand",
-        "outline of Outlook on the web, which this tab copies (ADR 0124)",
+        "outline of Outlook on the web, which this tab copies (ADR 0129)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0124)",
+        "outline of Outlook on the web, which this tab copies (ADR 0129)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0124)",
+        "outline of Outlook on the web, which this tab copies (ADR 0129)",
     ),
     (
         "views/outlook_view/compose.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0124)",
+        "outline of Outlook on the web, which this tab copies (ADR 0129)",
     ),
     (
         "notify/ring_view.rs",

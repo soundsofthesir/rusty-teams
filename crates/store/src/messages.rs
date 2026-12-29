@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet, hash_map::Entry};
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, Row, TransactionBehavior, params, params_from_iter};
 
+use crate::chat_history::cleared_until;
 use crate::error::Result;
 use crate::models::{
     MessageImportance, MessageRecord, RecentScope, SavedRecording, SyncState, UNKNOWN_USER_NAME,
@@ -727,6 +728,25 @@ impl Store {
         Ok(people)
     }
 
+    /// The name of everybody in a cached chat or message.
+    pub fn known_names(&self) -> Result<Vec<String>> {
+        let connection = self.read()?;
+        let mut statement = connection.prepare(
+            "SELECT display_name FROM chat_members
+             UNION
+             SELECT (SELECT sender_name FROM messages
+                     WHERE sender_id = sender.id AND sender_name NOT IN ('', '?')
+                       AND sender_name NOT LIKE 'orgid:%'
+                     ORDER BY created_at DESC LIMIT 1)
+             FROM (SELECT DISTINCT sender_id AS id FROM messages INDEXED BY messages_by_sender) sender",
+        )?;
+        let names = statement
+            .query_map([], |row| row.get::<_, Option<String>>(0))?
+            .filter_map(|name| name.transpose())
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(names)
+    }
+
     pub fn display_names(&self, user_ids: &[String]) -> Result<HashMap<String, String>> {
         if user_ids.is_empty() {
             return Ok(HashMap::new());
@@ -845,7 +865,21 @@ fn upsert_messages_in_tx<'a>(
     let mut current = transaction.prepare_cached(&format!(
         "SELECT {MESSAGE_COLUMNS} FROM messages WHERE conversation_id = ?1 AND message_id = ?2"
     ))?;
+    let mut cleared: HashMap<&str, Option<i64>> = HashMap::new();
     for (message, body) in messages.iter().zip(plain_bodies) {
+        let conversation_id = message.conversation_id.as_str();
+        let until = match cleared.get(conversation_id) {
+            Some(until) => *until,
+            None => {
+                let until = cleared_until(transaction, conversation_id)?;
+                cleared.insert(conversation_id, until);
+                until
+            }
+        };
+        if until.is_some_and(|until| to_millis(message.created_at) <= until) {
+            kept.insert(message.message_id.clone());
+            continue;
+        }
         let mut stored_sender_id: Option<String> = None;
         let stored: Option<(bool, Option<i64>, Option<String>, String)> = stored_row
             .query_row(

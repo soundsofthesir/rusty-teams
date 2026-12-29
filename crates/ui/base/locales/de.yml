@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: Bereinigte Diagnosen und aktuelle Anrufberichte auf diesem Computer
     create_bundle_button: Erstellen
     open_issue: GitHub-Issue
-    open_issue_detail: Öffnet danieldaeschle/rusty-teams mit vorausgefülltem Entwurf
+    open_issue_detail: "Öffnet %{repository} mit vorausgefülltem Entwurf"
     open_issue_button: Öffnen
     copy_summary: Client-Zusammenfassung
     copy_summary_detail: Denselben englischen Block wie im Issue kopieren
@@ -684,6 +684,7 @@ app_menu:
 sign_out:
   title: "Abmelden?"
   body: "%{app} startet neu und entfernt dieses Konto von diesem Gerät: die Anmeldung, zwischengespeicherte Chats, Entwürfe und App-Einstellungen. Ihre Chats bleiben in Teams."
+  stays: "Protokolle, Absturzberichte und Anrufberichte bleiben auf diesem Computer, und Ihre anderen Geräte bleiben angemeldet."
   in_call: "Sie sind noch in einem Anruf. Beim Abmelden legen Sie auf."
   other_account: "Wenn Sie sich als %{typed} anmelden, wird %{signed_in} zuerst von diesem Gerät abgemeldet."
   demo: "Abmelden ist im Demomodus nicht verfügbar."
@@ -751,7 +752,7 @@ install:
   not_now: Nicht jetzt
   dont_ask: Nicht mehr fragen
   failed: "Installation fehlgeschlagen: %{detail}"
-  removed: Aus dem Anwendungsmenü entfernt
+  removed: "Aus dem Anwendungsmenü und dem Autostart entfernt. Anmeldung und Nachrichten bleiben auf diesem Gerät. Um sie zu löschen, melden Sie sich vor dem Beenden ab."
   remove_failed: "Entfernen fehlgeschlagen: %{detail}"
   menu_title: Anwendungsmenü
   installed_detail: "Installiert in %{folder}"
@@ -778,6 +779,7 @@ install:
   hide: Ausblenden
   update_ready_title: Update bereit
   update_ready_body: "%{version} ist heruntergeladen. Starten Sie Rusty Teams neu, um das Update abzuschliessen."
+  update_ready_body_macos: "%{version} ist heruntergeladen. Starten Sie Rusty Teams neu, um das Update abzuschliessen. macOS fragt nach dem Update erneut nach den Berechtigungen für Mikrofon, Kamera und Bildschirm."
   later: Später
   restart_now: Jetzt neu starten
   open_release: Release öffnen
@@ -1619,7 +1621,7 @@ agents:
     allow_and_start: Erlauben und starten
     start: Starten
     message_placeholder: Nachricht zum Senden eingeben
-    chat_invisible: Agents sehen diesen Chat noch nicht.
+    chat_invisible: "Agents können hier noch nicht lesen und schreiben. Mit dem Start wird der MCP-Server eingeschaltet, dieser Chat für Agents geöffnet und das Schreiben in allen erlaubten Chats eingeschaltet."
     extra_placeholder: "z. B. nur das Backend, nach Abschluss einen PR öffnen"
     action_default: Standard der Aktion
     from_session: aus der Sitzung
@@ -1654,7 +1656,8 @@ agents:
     agent: "Agent"
     api_key: "API-Schlüssel"
     api_key_saved: "Ein Schlüssel ist gespeichert. Geben Sie einen neuen ein, um ihn zu ersetzen. Bei Ollama kann das Feld leer bleiben."
-    api_key_stored: "In der lokalen App-Datenbank gespeichert. Bei Ollama kann das Feld leer bleiben."
+    api_key_stored: "Im Schlüsselbund dieses Computers gespeichert. Gibt es keinen, in der lokalen App-Datenbank. Bei Ollama kann das Feld leer bleiben."
+    api_key_unreadable: "Der Schlüsselbund dieses Computers hat den API-Schlüssel nicht zurückgegeben. Entsperren Sie den Schlüsselbund, oder geben Sie den Schlüssel in den Einstellungen neu ein."
     ask_extra: "Zusätzliche Anweisungen abfragen"
     ask_extra_detail: "Dialog vor jeder Ausführung"
     base_url: "Basis-URL"
@@ -1663,7 +1666,7 @@ agents:
     choose_model: "Modell auswählen"
     command: "Befehl"
     command_empty: "Der Befehl ist leer"
-    command_hint: "Der Prompt geht an stdin, ausser der Befehl enthält {prompt}."
+    command_hint: "Der Prompt geht an stdin, ausser der Befehl enthält {prompt}. Dann können andere Benutzer dieses Computers ihn lesen, solange der Agent läuft."
     answer_without_tool_limit: "Bei \"Answer this\" kann dieser Agent alle Ihre Werkzeuge und MCP-Server ohne Rückfrage nutzen. Eine Nachricht von jemand anderem könnte versuchen, ihn dazu zu bringen."
     distro_name: "Distributionsname"
     extra_args: "Zusätzliche Argumente"
@@ -1730,6 +1733,7 @@ auth:
     reconnecting: Verbindung wird wiederhergestellt...
     offline: "Beim Verbinden mit Teams ist etwas schiefgelaufen. Stelle die Verbindung wieder her, um weiterzuschreiben."
     sign_in: Anmeldung nötig. Melden Sie sich in dem geöffneten Browserfenster bei Teams an.
+    sign_in_again: "Ihre Organisation verlangt eine neue Anmeldung. Bis dahin laden Anrufe, Kalender und ältere Nachrichten eventuell nicht."
     back_to_org: "Zurück zu %{name}"
     personal_account_unsupported: "Sie haben sich mit einem persönlichen Microsoft-Konto angemeldet. Die App sucht dessen Teams-Free-Sitzung. Sie können sich auch mit einem Arbeits- oder Schulkonto anmelden."
     live_unavailable: Live-Updates nicht verfügbar
@@ -2766,6 +2770,7 @@ state:
     delete: "Kanal löschen"
     add: "Kanal hinzufügen"
     manage_team: "Team verwalten"
+    manage_tags: "Tags verwalten"
     leave_team: "Team verlassen"
     copy_failed: "Link konnte nicht kopiert werden: %{reason}"
     open_web_failed: "Teams im Web konnte nicht geöffnet werden: %{reason}"
@@ -2832,6 +2837,7 @@ state:
     caldav_no_calendars: "Auf diesem CalDAV-Konto wurden keine Ereigniskalender gefunden"
     caldav_url_empty: "Die CalDAV-URL ist leer"
     url_credentials: "Geben Sie Benutzername und App-Passwort in die Formularfelder ein, nicht in der URL"
+    url_not_encrypted: "Diese Adresse ist nicht verschlüsselt, Ihr Passwort wäre im Netzwerk lesbar. Verwenden Sie eine Adresse mit https://"
     ics_url_empty: "Die ICS-URL ist leer"
     ics_scheme: "Nicht unterstütztes ICS-URL-Schema: %{scheme}"
     caldav_password_missing: "CalDAV-Passwort für %{user} fehlt: %{error}"
@@ -2840,6 +2846,11 @@ state:
     google_account_missing: "Google-Konto fehlt"
     google_credentials_missing: "Anmeldedaten fehlen; melden Sie sich erneut an"
     google_refresh_failed: "Aktualisierung des Google-Tokens fehlgeschlagen: %{error}"
+  tags:
+    name_taken: "Das Team hat bereits ein Tag mit diesem Namen."
+    not_allowed: "Sie können die Tags dieses Teams nicht ändern."
+    limit_reached: "Die Höchstzahl der Tags in diesem Team oder der Personen in einem Tag ist erreicht."
+    outdated: "Jemand anderes hat dieses Tag geändert. Die Tags wurden neu geladen."
   team:
     not_connected: "Noch nicht verbunden"
     members_failed: "Die Mitglieder konnten nicht geladen werden. Versuchen Sie es später erneut."
@@ -2942,6 +2953,7 @@ attachments:
   sent_as_file: "%{size}, als Datei gesendet"
   share_failed: "Teilen fehlgeschlagen."
   too_large: "%{name} ist grösser als %{size} MB."
+  personal_upload_unsupported: "Für persönliche Teams Free-Konten noch nicht verfügbar."
   upload_failed: "Hochladen fehlgeschlagen."
   uploading: "Hochladen %{percent} %"
 card:
@@ -2970,6 +2982,18 @@ team_dialog:
   limit_reached: "Das Team wurde nicht erstellt, weil Sie die erlaubte Anzahl an Teams bereits erreicht haben."
   created_soon: "Das Team %{team} wurde erstellt. Es erscheint in Kürze in der Liste."
 channel_dialog:
+  layout: "Kanallayout"
+  posts_detail: "Beiträge mit Betreff und Antworten direkt darunter."
+  threads_detail: "Unten schreiben und Antworten im Seitenbereich öffnen."
+  layout_private: "Dies ist ein privater Kanal. In Rusty Teams lässt sich das Layout nur für Standardkanäle ändern."
+  layout_read_only: "Im Lesemodus ist das Layout gesperrt."
+  layout_offline: "Verbinden Sie sich erneut mit Teams, um das Layout zu ändern."
+  layout_partial: "Details gespeichert. Layout nicht bestätigt. Aktualisieren Sie den Kanal vor dem nächsten Versuch."
+  layout_saving: "Kanallayout wird gespeichert…"
+  layout_loading: "Kanallayout wird in Teams geprüft…"
+  layout_unavailable: "Team, Standardkanaltyp oder Bearbeitungsrechte konnten nicht bestätigt werden. Prüfen Sie den Kanal in Teams und versuchen Sie es erneut."
+  layout_shared: "Dies ändert das Layout für alle im Kanal."
+  layout_failed: "Teams konnte die Änderung des Layouts nicht bestätigen. Aktualisieren Sie den Kanal, bevor Sie es erneut versuchen."
   channel_name: "Kanalname"
   choose_type: "Kanaltyp wählen"
   create_title: "Kanal für das Team «%{team}» erstellen"
@@ -3014,6 +3038,7 @@ chat_menu:
   remove_history_title: "Chatverlauf entfernen?"
   unmute: "Stummschaltung aufheben"
 chat_pop_out:
+  close_again: "Die Datei, Sprachnachricht, Bearbeitung oder Antwort in diesem Fenster ist noch nicht gesendet. Schliessen Sie es noch einmal, um sie zu verwerfen."
   new_window: "In neuem Fenster öffnen"
   new_window_thread: "Unterhaltung in neuem Fenster öffnen"
   not_sent: "Senden oder entfernen Sie zuerst die Datei, Sprachnachricht, Bearbeitung oder Antwort in diesem Fenster."
@@ -3191,6 +3216,43 @@ share_bar:
   keep_visible: "Leiste sichtbar halten"
   unpin: "Leiste lösen"
 shared_tab:
+  access_overview: "Zugriff verwalten"
+  access_people: "Personen"
+  access_groups: "Gruppen"
+  access_links: "Links"
+  access_search: "Anzeigenamen suchen"
+  access_open_sharepoint: "In SharePoint öffnen"
+  access_no_match: "Keine passenden Ergebnisse"
+  access_upload_blocked: "Schliesse die Zugriffsübersicht, bevor du Dateien hochlädst."
+  access_remove_direct: "Direkten Zugriff entfernen"
+  access_confirm_remove: "Die zurückgegebene Berechtigung für %{name} entfernen? Anderer Zugriff, etwa über Gruppen, kann bestehen bleiben."
+  access_confirm_self: "Eigenen Zugriff (%{name}) ändern? Sie könnten den Zugriff auf diese Datei verlieren."
+  access_removed_grant: "Berechtigung entfernt. Anderer Zugriff, etwa über Gruppen, kann bestehen bleiben."
+  access_updated_grant: "Berechtigung geändert. Anderer Zugriff kann bestehen bleiben."
+  access_mutation_unconfirmed: "Die Änderung konnte nicht bestätigt werden. Aktualisieren Sie zuerst."
+  access_mutation_forbidden: "Microsoft hat die Berechtigungsänderung verweigert."
+  access_mutation_changed: "Berechtigung oder Datei wurde geändert. Prüfen Sie die aktualisierte Zugriffsliste."
+  access_mutation_unproven: "Direkte Berechtigung oder Befugnis konnte nicht überprüft werden."
+  access_mutation_stopped: "Sitzung oder Vorgang wurde beendet."
+  access_disclaimer: "Angezeigt werden die für Ihr Konto zurückgegebenen Berechtigungen. Ergebnisse können unvollständig, geerbte Berechtigungen fehlen und Links abgelaufen sein. Nur überprüfte direkte Berechtigungen sind änderbar."
+  access_loading: "Zugriffsinformationen werden geladen…"
+  access_empty: "Für Ihr Konto wurden keine Freigabeberechtigungen zurückgegeben."
+  access_denied: "Sie haben keinen Zugriff auf diese Informationen."
+  access_unavailable: "Zugriffsinformationen sind nicht verfügbar. Öffnen Sie die Datei in SharePoint."
+  access_changed: "Datei oder Sitzung wurde geändert. Aktualisieren Sie den Ordner."
+  access_limit: "Grössen- oder Zeitlimit der Zugriffsübersicht überschritten. Öffnen Sie die Datei in SharePoint."
+  access_view: "Kann anzeigen"
+  access_edit: "Kann bearbeiten"
+  access_group: "Gruppe"
+  access_application: "Anwendung"
+  access_link: "Freigabelink"
+  access_anyone: "Jeder mit dem Link"
+  access_org: "Organisation"
+  access_specific: "Bestimmte Personen"
+  access_existing: "Bestehender Zugriff"
+  access_embed: "Einbetten"
+  access_no_download: "Download durch diesen Link blockiert"
+  access_inherited: "Geerbt"
   upload_folder: "Ordner"
   folder_incomplete: "%{name} ist nicht vollständig, fehlende Elemente: %{count}"
   folder_left_out: "Verknüpfungen, leere Dateien und Dateien über 250 MB werden ausgelassen"
@@ -3279,7 +3341,7 @@ shared_tab:
   modified_by: "Geändert von"
   name: "Name"
   new_folder: "Neuer Ordner"
-  open_sharepoint: "In SharePoint öffnen ↗"
+  open_sharepoint: "In SharePoint öffnen"
   saved: "Gespeichert"
   size: "Grösse"
   move_to: "Verschieben nach"
@@ -3306,6 +3368,14 @@ shared_tab:
   version_restore_title: "Version %{id} von \"%{name}\" wiederherstellen?"
   version_restore_body: "Dadurch wird eine neue aktuelle Version mit dem Inhalt der ausgewählten Version erstellt."
   version_restored: "Version %{id} wiederhergestellt."
+  share: "Teilen"
+  share_title: "Teilen: %{name}"
+  share_role_view: "Kann anzeigen"
+  share_role_edit: "Kann bearbeiten"
+  share_scope_org: "Personen in Ihrer Organisation"
+  share_scope_anyone: "Jeder mit dem Link"
+  share_create_link: "Link erstellen & kopieren"
+  share_link_created: "Freigabelink erstellt und kopiert."
 switcher:
   created_by: "Erstellt von %{author}"
   find_in_this_channel: "In diesem Kanal suchen"
@@ -3357,6 +3427,23 @@ team_page:
   search_placeholder: "Mitglieder suchen"
   guest: "Gast"
   remove: "%{name} entfernen"
+  tags: "Tags"
+  create_tag: "Tag erstellen"
+  rename_tag: "Tag umbenennen"
+  delete_tag: "Tag löschen"
+  add_to_tag: "Personen hinzufügen"
+  add_to_tag_title: "Personen zu %{tag} hinzufügen"
+  tag_name: "Name des Tags"
+  search_tags: "Nach Tags suchen"
+  loading_tags: "Tags werden geladen..."
+  no_tags: "Dieses Team hat noch keine Tags."
+  no_tag_match: "Keine Tags entsprechen \"%{query}\""
+  tags_off: "Ihre Organisation hat Tags deaktiviert."
+  tags_failed: "Die Tags konnten nicht geladen werden. Versuchen Sie es später noch einmal."
+  tag_person: "%{count} Person"
+  tag_people: "%{count} Personen"
+  delete_tag_title: "Tag %{tag} löschen?"
+  delete_tag_text: "Danach kann es niemand mehr mit @ erwähnen. Die Personen bleiben im Team."
 title_bar:
   back: "Zurück"
   demo: "Demo"

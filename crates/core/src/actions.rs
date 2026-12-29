@@ -975,16 +975,29 @@ impl<R: Remote> SyncEngine<R> {
 
     /// Teams' "Remove chat history": the chat stays hidden until a message newer than the last one.
     pub async fn remove_chat_history(&self, chat_id: &str) -> Result<()> {
-        let last_message_at = self.store.newest_listed_at(chat_id)?;
+        let last_message_at = self.store.newest_known_at(chat_id)?;
+        self.remove_chat_history_until(chat_id, last_message_at)
+            .await
+    }
+
+    /// `last_message_at`: from before the caller took the chat off the list (`newest_known_at`).
+    pub async fn remove_chat_history_until(
+        &self,
+        chat_id: &str,
+        last_message_at: Option<DateTime<Utc>>,
+    ) -> Result<()> {
         let cleared_until_ms = cleared_until_ms(last_message_at, Utc::now());
         match self
             .remote
             .clear_chat_history(chat_id, cleared_until_ms)
             .await
         {
-            Ok(()) => self.with_locally_hidden(|locally| {
-                locally.hide(chat_id, last_message_at.unwrap_or_else(Utc::now))
-            })?,
+            Ok(()) => {
+                self.with_locally_hidden(|locally| {
+                    locally.hide(chat_id, last_message_at.unwrap_or_else(Utc::now))
+                })?;
+                self.clear_histories(&[(chat_id.to_owned(), cleared_until_ms)])?;
+            }
             Err(error) if self.is_missing_stored_unconfirmed_one_on_one(chat_id, &error)? => {}
             Err(error) => return Err(error),
         }
@@ -1042,6 +1055,7 @@ impl<R: Remote> SyncEngine<R> {
             .unwrap_or_else(Utc::now);
         self.with_locally_hidden(|locally| locally.hide(chat_id, hidden_after))?;
         self.store.remove_chats(&[chat_id.to_owned()])?;
+        self.store.forget_history(chat_id)?;
         let _ = self.events.send(crate::events::CoreEvent::SidebarChanged);
         Ok(())
     }
@@ -1292,7 +1306,17 @@ impl<R: Remote> SyncEngine<R> {
             .messages_by_id(conversation_id, &[message_id.to_owned()])?
             .remove(message_id)
         {
-            let preserved = crate::stored::edit_preserved(&record);
+            let mut preserved = crate::stored::edit_preserved(&record);
+            // A channel post with a team or tag mention is edited through Graph, which knows its
+            // own links. Teams' chat service does not, so a picture read through Graph goes back
+            // as the Teams image behind its link.
+            let via_graph = matches!(target, MessageTarget::Channel { .. })
+                && mention_entries(&mentions).is_none();
+            if !via_graph {
+                for media in &mut preserved.media {
+                    media.html = crate::chat_send::graph_picture_as_ams(&media.html);
+                }
+            }
             html = format!("{}{}", preserved.quote_html, preserved.with_media(&html));
             extras.files = preserved.files;
             extras.kept = preserved.kept;
@@ -1338,6 +1362,22 @@ impl<R: Remote> SyncEngine<R> {
     ) -> Result<()> {
         self.write_soft_delete(conversation_id, message_id).await?;
         let _ = self.refresh_message(conversation_id, message_id).await;
+        // Teams can still serve the message right after the delete: it is gone all the same.
+        if let Some(record) = self
+            .store
+            .messages_by_id(conversation_id, &[message_id.to_owned()])?
+            .remove(message_id)
+            && !record.deleted
+        {
+            let deleted = MessageRecord {
+                deleted: true,
+                body_html: String::new(),
+                shared_in_main: false,
+                ..record
+            };
+            let delta = self.ingest(conversation_id, vec![deleted])?;
+            self.announce(conversation_id, !delta.is_empty());
+        }
         Ok(())
     }
 

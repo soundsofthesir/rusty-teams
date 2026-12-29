@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: Diagnostica ripulita e report recenti delle chiamate su questo computer
     create_bundle_button: Crea
     open_issue: Segnalazione GitHub
-    open_issue_detail: "Apre danieldaeschle/rusty-teams con una bozza precompilata"
+    open_issue_detail: "Apre %{repository} con una bozza precompilata"
     open_issue_button: Apri
     copy_summary: Riepilogo del client
     copy_summary_detail: Copia lo stesso blocco in inglese usato nella segnalazione
@@ -684,6 +684,7 @@ app_menu:
 sign_out:
   title: "Disconnettersi?"
   body: "%{app} si riavvia e rimuove questo account da questo dispositivo: l'accesso, le chat memorizzate nella cache, le bozze e le impostazioni dell'app. Le tue chat restano in Teams."
+  stays: "I log, i report degli arresti anomali e i report delle chiamate restano su questo computer e gli altri tuoi dispositivi restano connessi."
   in_call: Sei ancora in una chiamata. La disconnessione termina la chiamata.
   other_account: "Se accedi come %{typed}, %{signed_in} viene prima disconnesso da questo dispositivo."
   demo: La disconnessione non è disponibile in modalità demo.
@@ -751,7 +752,7 @@ install:
   not_now: Non ora
   dont_ask: Non chiedere più
   failed: "Impossibile installare: %{detail}"
-  removed: Rimosso dal menu delle applicazioni
+  removed: "Rimosso dal menu delle applicazioni e dall'avvio automatico. L'accesso e i messaggi restano su questo dispositivo. Per eliminarli, disconnettiti prima di uscire."
   remove_failed: "Impossibile rimuovere: %{detail}"
   menu_title: Menu delle applicazioni
   installed_detail: "Installato in %{folder}"
@@ -778,6 +779,7 @@ install:
   hide: Nascondi
   update_ready_title: Aggiornamento pronto
   update_ready_body: "%{version} è stata scaricata. Riavvia Rusty Teams per completare l'aggiornamento."
+  update_ready_body_macos: "%{version} è stata scaricata. Riavvia Rusty Teams per completare l'aggiornamento. Dopo l'aggiornamento macOS chiederà di nuovo le autorizzazioni per microfono, fotocamera e schermo."
   later: Più tardi
   restart_now: Riavvia ora
   open_release: Apri versione
@@ -1619,7 +1621,7 @@ agents:
     allow_and_start: Consenti e avvia
     start: Avvia
     message_placeholder: Digita il messaggio da inviare
-    chat_invisible: Gli agenti non possono ancora vedere questa chat.
+    chat_invisible: "Gli agenti non possono ancora leggere e scrivere qui. L'avvio attiva il server MCP, apre questa chat agli agenti e consente loro di scrivere in tutte le chat autorizzate."
     extra_placeholder: "es. solo il backend, apri una PR al termine"
     action_default: "predefinito dell'azione"
     from_session: dalla sessione
@@ -1654,7 +1656,8 @@ agents:
     agent: Agente
     api_key: Chiave API
     api_key_saved: È già salvata una chiave. Digitane una nuova per sostituirla. Per Ollama può restare vuota.
-    api_key_stored: "Archiviata nel database locale dell'app. Per Ollama può restare vuota."
+    api_key_stored: "Archiviata nel portachiavi di questo computer. Se non c'è, nel database locale dell'app. Per Ollama può restare vuota."
+    api_key_unreadable: "Il portachiavi di questo computer non ha restituito la chiave API. Sbloccare il portachiavi o inserire di nuovo la chiave nelle impostazioni."
     ask_extra: Richiedi istruzioni aggiuntive
     ask_extra_detail: Finestra di dialogo prima di ogni esecuzione
     base_url: URL di base
@@ -1663,7 +1666,7 @@ agents:
     choose_model: Scegli un modello
     command: Comando
     command_empty: Il comando è vuoto
-    command_hint: "Il prompt viene inviato a stdin, a meno che il comando non contenga {prompt}."
+    command_hint: "Il prompt viene inviato a stdin, a meno che il comando non contenga {prompt}. In tal caso gli altri utenti di questo computer possono leggerlo mentre l'agente è in esecuzione."
     answer_without_tool_limit: "Con \"Answer this\" questo agente può usare tutti i tuoi strumenti e server MCP senza chiedere. Un messaggio di un'altra persona potrebbe cercare di indurlo a farlo."
     distro_name: Nome distribuzione
     extra_args: Argomenti aggiuntivi
@@ -1730,6 +1733,7 @@ auth:
     reconnecting: Riconnessione in corso...
     offline: Si è verificato un problema durante la connessione a Teams. Riconnettiti per continuare la conversazione.
     sign_in: È necessario accedere. Accedi a Teams nella finestra del browser che si è aperta.
+    sign_in_again: "La tua organizzazione richiede un nuovo accesso. Fino ad allora chiamate, calendario e messaggi meno recenti potrebbero non caricarsi."
     back_to_org: "Torna a %{name}"
     personal_account_unsupported: "Hai eseguito l'accesso con un account Microsoft personale. L'app sta cercando la relativa sessione di Teams Free. Puoi anche accedere con un account aziendale o dell'istituto di istruzione."
     live_unavailable: Aggiornamenti in tempo reale non disponibili
@@ -2766,6 +2770,7 @@ state:
     delete: Elimina canale
     add: Aggiungi canale
     manage_team: Gestisci team
+    manage_tags: "Gestisci tag"
     leave_team: "Lascia il team"
     copy_failed: "Copia del link non riuscita: %{reason}"
     open_web_failed: "Impossibile aprire Teams sul web: %{reason}"
@@ -2832,6 +2837,7 @@ state:
     caldav_no_calendars: Nessun calendario eventi trovato in questo account CalDAV
     caldav_url_empty: "L'URL CalDAV è vuoto"
     url_credentials: "Inserisci nome utente e password per le app nei campi del modulo, non nell'URL"
+    url_not_encrypted: "Questo indirizzo non è crittografato e la password potrebbe essere letta in rete. Usa un indirizzo con https://"
     ics_url_empty: "L'URL ICS è vuoto"
     ics_scheme: "Schema URL ICS non supportato: %{scheme}"
     caldav_password_missing: "Password CalDAV mancante per %{user}: %{error}"
@@ -2840,6 +2846,11 @@ state:
     google_account_missing: Account Google mancante
     google_credentials_missing: credenziali mancanti; accedi di nuovo
     google_refresh_failed: "aggiornamento del token Google non riuscito: %{error}"
+  tags:
+    name_taken: "Il team ha già un tag con questo nome."
+    not_allowed: "Non puoi modificare i tag di questo team."
+    limit_reached: "È stato raggiunto il limite di tag in questo team o di persone in un tag."
+    outdated: "Qualcun altro ha modificato questo tag. I tag sono stati ricaricati."
   team:
     not_connected: Non ancora connesso
     members_failed: Impossibile caricare i membri. Riprova più tardi.
@@ -2942,6 +2953,7 @@ attachments:
   sent_as_file: "%{size}, inviato come file"
   share_failed: Condivisione non riuscita.
   too_large: "%{name} supera %{size} MB."
+  personal_upload_unsupported: "Non ancora disponibile per gli account personali Teams Free."
   upload_failed: Caricamento non riuscito.
   uploading: "Caricamento %{percent}%"
 card:
@@ -2970,6 +2982,18 @@ team_dialog:
   limit_reached: "Il team non è stato creato perché hai già raggiunto il numero massimo di team consentiti."
   created_soon: "Il team %{team} è stato creato. A breve comparirà nell'elenco."
 channel_dialog:
+  layout: "Layout del canale"
+  posts_detail: "Crea un post con oggetto e leggi le risposte sotto."
+  threads_detail: "Scrivi in basso e apri le risposte nel pannello laterale."
+  layout_private: "Questo canale è privato. Rusty Teams può cambiare il layout solo dei canali standard."
+  layout_read_only: "Layout bloccato in sola lettura."
+  layout_offline: "Riconnettiti a Teams per modificare il layout."
+  layout_partial: "Dettagli salvati. Layout non confermato. Aggiorna il canale prima di riprovare."
+  layout_saving: "Salvataggio del layout del canale…"
+  layout_loading: "Verifica del layout del canale in Teams…"
+  layout_unavailable: "Impossibile verificare il team, il tipo di canale standard o le autorizzazioni di modifica. Controlla il canale in Teams e riprova."
+  layout_shared: "Il layout cambierà per tutti i membri del canale."
+  layout_failed: "Teams non ha confermato la modifica. Aggiorna il canale."
   channel_name: Nome del canale
   choose_type: Scegli un tipo di canale
   create_title: "Crea un canale per il team \"%{team}\""
@@ -3014,6 +3038,7 @@ chat_menu:
   remove_history_title: "Rimuovere la cronologia della chat?"
   unmute: Riattiva notifiche
 chat_pop_out:
+  close_again: "Il file, il messaggio vocale, la modifica o la risposta in questa finestra non è ancora stato inviato. Chiudila di nuovo per eliminarlo."
   new_window: "Apri in una nuova finestra"
   new_window_thread: "Apri la conversazione in una nuova finestra"
   not_sent: "Prima invia o rimuovi il file, il messaggio vocale, la modifica o la risposta in questa finestra."
@@ -3191,6 +3216,43 @@ share_bar:
   keep_visible: Mantieni visibile la barra
   unpin: Non fissare più la barra
 shared_tab:
+  access_overview: "Gestisci accesso"
+  access_people: "Persone"
+  access_groups: "Gruppi"
+  access_links: "Collegamenti"
+  access_search: "Cerca nomi visualizzati"
+  access_open_sharepoint: "Apri in SharePoint"
+  access_no_match: "Nessun risultato corrispondente"
+  access_upload_blocked: "Chiudi la panoramica degli accessi prima di caricare i file."
+  access_remove_direct: "Rimuovi accesso diretto"
+  access_confirm_remove: "Rimuovere l’autorizzazione restituita per %{name}? Altri accessi, anche tramite gruppi, possono rimanere."
+  access_confirm_self: "Modificare il proprio accesso (%{name})? Potresti perdere l’accesso al file."
+  access_removed_grant: "Autorizzazione rimossa. Altri accessi, anche tramite gruppi, possono rimanere."
+  access_updated_grant: "Autorizzazione aggiornata. Altri accessi possono rimanere."
+  access_mutation_unconfirmed: "Impossibile confermare la modifica. Aggiorna prima di procedere."
+  access_mutation_forbidden: "Microsoft ha rifiutato la modifica dell’autorizzazione."
+  access_mutation_changed: "L’autorizzazione o il file è cambiato. Controlla l’elenco aggiornato."
+  access_mutation_unproven: "Impossibile verificare l’autorizzazione diretta o i tuoi diritti."
+  access_mutation_stopped: "La sessione o l’operazione è stata interrotta."
+  access_disclaimer: "Sono mostrate le autorizzazioni restituite al tuo account. I risultati possono essere incompleti, le autorizzazioni ereditate mancanti e i collegamenti scaduti. Solo le autorizzazioni dirette verificate sono modificabili."
+  access_loading: "Caricamento delle informazioni di accesso…"
+  access_empty: "Nessuna autorizzazione di condivisione restituita al tuo account."
+  access_denied: "Non hai accesso a queste informazioni."
+  access_unavailable: "Informazioni di accesso non disponibili. Apri il file in SharePoint."
+  access_changed: "Il file o la sessione è cambiato. Aggiorna la cartella."
+  access_limit: "Limite di dimensione o tempo superato. Apri il file in SharePoint."
+  access_view: "Può visualizzare"
+  access_edit: "Può modificare"
+  access_group: "Gruppo"
+  access_application: "Applicazione"
+  access_link: "Collegamento di condivisione"
+  access_anyone: "Chiunque abbia il collegamento"
+  access_org: "Organizzazione"
+  access_specific: "Persone specifiche"
+  access_existing: "Accesso esistente"
+  access_embed: "Incorpora"
+  access_no_download: "Download bloccato da questo collegamento"
+  access_inherited: "Ereditato"
   upload_folder: "Cartella"
   folder_incomplete: "%{name} non è completa, elementi mancanti: %{count}"
   folder_left_out: "I collegamenti, i file vuoti e i file oltre 250 MB vengono esclusi"
@@ -3225,12 +3287,12 @@ shared_tab:
   color_light_pink: "Rosa chiaro"
   folder_archive_download: "Scarica cartella (ZIP)"
   folder_archive_destination: "Scegli una cartella per lo ZIP (%{count} file, %{size})"
-  folder_archive_busy: "È già in preparazione o in download un archivio di cartella."
-  folder_archive_unsupported: "Il download delle cartelle non è disponibile in questa organizzazione. Apri la cartella in SharePoint per scaricarla."
-  folder_archive_limit: "Impossibile archiviare questa cartella in sicurezza. Limite: 500 elementi, 3 GiB; i nomi non supportati vengono rifiutati."
-  folder_archive_cancelled: "Download della cartella annullato o contesto modificato."
-  folder_archive_failed: "Impossibile completare lo ZIP. Nessun archivio pubblicato."
-  folder_archive_timeout: "Tempo di download dello ZIP scaduto."
+  folder_archive_busy: "È già in corso il download di un'altra cartella."
+  folder_archive_unsupported: "Questa cartella non può essere scaricata qui. Aprila in SharePoint per scaricarla."
+  folder_archive_limit: "Questa cartella è troppo grande per un file ZIP (al massimo 500 elementi e 3 GB) o contiene nomi non supportati."
+  folder_archive_cancelled: "Il download della cartella è stato annullato."
+  folder_archive_failed: "Impossibile scaricare la cartella. Nessun file ZIP è stato salvato."
+  folder_archive_timeout: "Il download della cartella ha richiesto troppo tempo. Nessun file ZIP è stato salvato."
   bulk_delete_body: "I file selezionati verranno spostati nel cestino. L'operazione si interrompe al primo errore."
   bulk_delete_result: "Eliminati %{count} di %{total} file selezionati."
   bulk_delete_cancelled: "Interrotto prima di inviare un’altra richiesta di eliminazione."
@@ -3279,7 +3341,7 @@ shared_tab:
   modified_by: Modificato da
   name: Nome
   new_folder: Nuova cartella
-  open_sharepoint: Apri in SharePoint ↗
+  open_sharepoint: Apri in SharePoint
   saved: Salvato
   size: Dimensioni
   move_to: "Sposta in"
@@ -3306,6 +3368,14 @@ shared_tab:
   version_restore_title: "Ripristinare la versione %{id} di \"%{name}\"?"
   version_restore_body: "Questo crea una nuova versione attuale con il contenuto della versione selezionata."
   version_restored: "Versione %{id} ripristinata."
+  share: "Condividi"
+  share_title: "Condividi: %{name}"
+  share_role_view: "Può visualizzare"
+  share_role_edit: "Può modificare"
+  share_scope_org: "Persone nell'organizzazione"
+  share_scope_anyone: "Chiunque abbia il collegamento"
+  share_create_link: "Crea e copia collegamento"
+  share_link_created: "Collegamento di condivisione creato e copiato."
 switcher:
   created_by: "Creato da %{author}"
   find_in_this_channel: "Trova nel canale"
@@ -3357,6 +3427,23 @@ team_page:
   search_placeholder: Cerca membri
   guest: "Guest"
   remove: "Rimuovi %{name}"
+  tags: "Tag"
+  create_tag: "Crea tag"
+  rename_tag: "Rinomina tag"
+  delete_tag: "Elimina tag"
+  add_to_tag: "Aggiungi persone"
+  add_to_tag_title: "Aggiungi persone a %{tag}"
+  tag_name: "Nome del tag"
+  search_tags: "Cerca tag"
+  loading_tags: "Caricamento dei tag..."
+  no_tags: "Questo team non ha ancora tag."
+  no_tag_match: "Nessun tag corrisponde a \"%{query}\""
+  tags_off: "La tua organizzazione ha disattivato i tag."
+  tags_failed: "Impossibile caricare i tag. Riprova più tardi."
+  tag_person: "%{count} persona"
+  tag_people: "%{count} persone"
+  delete_tag_title: "Eliminare il tag %{tag}?"
+  delete_tag_text: "Nessuno potrà più menzionarlo con @. Le persone restano nel team."
 title_bar:
   back: Indietro
   demo: Demo

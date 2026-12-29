@@ -150,7 +150,7 @@ settings:
     create_bundle_detail: Bu bilgisayardaki temizlenmiş tanılama verileri ve son arama raporları
     create_bundle_button: Oluştur
     open_issue: GitHub issue
-    open_issue_detail: danieldaeschle/rusty-teams'i önceden doldurulmuş bir taslakla açar
+    open_issue_detail: "%{repository}'i önceden doldurulmuş bir taslakla açar"
     open_issue_button: Aç
     copy_summary: İstemci özeti
     copy_summary_detail: Issue'da kullanılan İngilizce bloğun aynısını kopyalayın
@@ -684,6 +684,7 @@ app_menu:
 sign_out:
   title: Oturum kapatılsın mı?
   body: "%{app} yeniden başlar ve bu hesabı bu cihazdan kaldırır: oturum, önbelleğe alınmış sohbetler, taslaklar ve uygulama ayarları. Sohbetleriniz Teams'te kalır."
+  stays: "Günlükler, çökme raporları ve arama raporları bu bilgisayarda kalır, diğer cihazlarınızda oturumunuz açık kalır."
   in_call: Hâlâ bir aramadasınız. Oturumu kapatmak aramayı sonlandırır.
   other_account: "%{typed} olarak oturum açınca önce %{signed_in} hesabının bu cihazdaki oturumu kapatılır."
   demo: Demo modunda oturum kapatılamaz.
@@ -751,7 +752,7 @@ install:
   not_now: Şimdi değil
   dont_ask: Bir daha sorma
   failed: "Yüklenemedi: %{detail}"
-  removed: Uygulama menüsünden kaldırıldı
+  removed: "Uygulama menüsünden ve otomatik başlatmadan kaldırıldı. Oturumunuz ve iletileriniz bu cihazda kalır. Silmek için uygulamadan çıkmadan önce oturumu kapatın."
   remove_failed: "Kaldırılamadı: %{detail}"
   menu_title: Uygulama menüsü
   installed_detail: "%{folder} konumuna yüklendi"
@@ -778,6 +779,7 @@ install:
   hide: Gizle
   update_ready_title: Güncelleme hazır
   update_ready_body: "%{version} indirildi. Güncellemeyi tamamlamak için Rusty Teams'i yeniden başlatın."
+  update_ready_body_macos: "%{version} indirildi. Güncellemeyi tamamlamak için Rusty Teams'i yeniden başlatın. Güncellemeden sonra macOS mikrofon, kamera ve ekran izinlerini yeniden isteyecektir."
   later: Sonra
   restart_now: Şimdi yeniden başlat
   open_release: Sürümü aç
@@ -1619,7 +1621,7 @@ agents:
     allow_and_start: İzin ver ve başlat
     start: Başlat
     message_placeholder: Gönderilecek iletiyi yazın
-    chat_invisible: Agent'lar bu sohbeti henüz göremiyor.
+    chat_invisible: "Agent'lar burada henüz okuyup yazamıyor. Başlatmak MCP sunucusunu açar, bu sohbeti agent'lara açar ve izin verdiğiniz tüm sohbetlerde yazmalarına izin verir."
     extra_placeholder: ör. yalnızca backend, bitince bir PR aç
     action_default: eylem varsayılanı
     from_session: oturumdan
@@ -1654,7 +1656,8 @@ agents:
     agent: Agent
     api_key: API anahtarı
     api_key_saved: Bir anahtar kayıtlı. Değiştirmek için yenisini yazın. Ollama boş kalabilir.
-    api_key_stored: Yerel uygulama veritabanında saklanır. Ollama boş kalabilir.
+    api_key_stored: "Bu bilgisayarın anahtarlığında saklanır. Anahtarlık yoksa yerel uygulama veritabanında saklanır. Ollama boş kalabilir."
+    api_key_unreadable: "Bu bilgisayarın anahtarlığı API anahtarını vermedi. Anahtarlığın kilidini açın veya anahtarı ayarlarda yeniden girin."
     ask_extra: Ek talimat iste
     ask_extra_detail: Her çalıştırmadan önce pencere
     base_url: Temel URL
@@ -1663,7 +1666,7 @@ agents:
     choose_model: Bir model seçin
     command: Komut
     command_empty: Komut boş
-    command_hint: Komutta {prompt} yoksa istem stdin'e gider.
+    command_hint: "Komutta {prompt} yoksa istem stdin'e gider. Varsa, agent çalışırken bu bilgisayarın diğer kullanıcıları istemi okuyabilir."
     answer_without_tool_limit: "\"Answer this\" ile bu ajan tüm araçlarınızı ve MCP sunucularınızı sormadan kullanabilir. Başka birinin mesajı onu buna yöneltmeye çalışabilir."
     distro_name: Dağıtım adı
     extra_args: Ek argümanlar
@@ -1730,6 +1733,7 @@ auth:
     reconnecting: Yeniden bağlanılıyor...
     offline: Teams'e bağlanırken bir sorun oluştu. Konuşmaya devam etmek için yeniden bağlanın.
     sign_in: Oturum açmanız gerekiyor. Açılan tarayıcı penceresinde Teams'te oturum açın.
+    sign_in_again: "Kuruluşunuz yeniden oturum açmanızı istiyor. O zamana kadar aramalar, takvim ve eski iletiler yüklenmeyebilir."
     back_to_org: "%{name} kuruluşuna dön"
     personal_account_unsupported: "Kişisel bir Microsoft hesabıyla oturum açtınız. Uygulama bu hesabın Teams Free oturumunu arıyor. İş veya okul hesabıyla da oturum açabilirsiniz."
     live_unavailable: Canlı güncellemeler kullanılamıyor
@@ -2766,6 +2770,7 @@ state:
     delete: Kanalı sil
     add: Kanal ekle
     manage_team: Ekibi yönet
+    manage_tags: "Etiketleri yönet"
     leave_team: "Ekipten ayrıl"
     copy_failed: "Bağlantı kopyalanamadı: %{reason}"
     open_web_failed: "Teams web'de açılamadı: %{reason}"
@@ -2832,6 +2837,7 @@ state:
     caldav_no_calendars: Bu CalDAV hesabında etkinlik takvimi bulunamadı
     caldav_url_empty: CalDAV URL'si boş
     url_credentials: Kullanıcı adını ve uygulama parolasını URL'ye değil form alanlarına yazın
+    url_not_encrypted: "Bu adres şifrelenmiyor, parolanız ağda okunabilir. https:// ile başlayan bir adres kullanın"
     ics_url_empty: ICS URL'si boş
     ics_scheme: "Desteklenmeyen ICS URL şeması: %{scheme}"
     caldav_password_missing: "%{user} için CalDAV parolası eksik: %{error}"
@@ -2840,6 +2846,11 @@ state:
     google_account_missing: Google hesabı eksik
     google_credentials_missing: kimlik bilgileri eksik; yeniden oturum açın
     google_refresh_failed: "google belirteci yenilenemedi: %{error}"
+  tags:
+    name_taken: "Ekipte bu adda bir etiket zaten var."
+    not_allowed: "Bu ekibin etiketlerini değiştiremezsiniz."
+    limit_reached: "Bu ekipteki etiket veya bir etiketteki kişi sınırına ulaşıldı."
+    outdated: "Bu etiketi başka biri değiştirdi. Etiketler yeniden yüklendi."
   team:
     not_connected: Henüz bağlı değil
     members_failed: Üyeler yüklenemedi. Daha sonra yeniden deneyin.
@@ -2942,6 +2953,7 @@ attachments:
   sent_as_file: "%{size}, dosya olarak gönderildi"
   share_failed: Paylaşım başarısız oldu.
   too_large: "%{name}, %{size} MB'tan büyük."
+  personal_upload_unsupported: "Kişisel Teams Free hesapları için henüz kullanılamıyor."
   upload_failed: Karşıya yükleme başarısız oldu.
   uploading: Karşıya yükleniyor %{percent} %
 card:
@@ -2970,6 +2982,18 @@ team_dialog:
   limit_reached: "İzin verilen ekip sayısına zaten ulaştığınız için ekip oluşturulmadı."
   created_soon: "%{team} ekibi oluşturuldu. Kısa süre içinde listede görünecek."
 channel_dialog:
+  layout: "Kanal düzeni"
+  posts_detail: "Konu başlığıyla gönderi yazın. Yanıtlar altında görünür."
+  threads_detail: "Altta yazın ve yanıtları yan panelde açın."
+  layout_private: "Bu kanal özel. Rusty Teams yalnızca standart kanalların düzenini değiştirebilir."
+  layout_read_only: "Salt okunur modda düzen değiştirilemez."
+  layout_offline: "Düzeni değiştirmek için Teams’e yeniden bağlanın."
+  layout_partial: "Ayrıntılar kaydedildi. Düzen doğrulanamadı. Tekrar denemeden önce kanalı yenileyin."
+  layout_saving: "Kanal düzeni kaydediliyor…"
+  layout_loading: "Kanal düzeni Teams üzerinden kontrol ediliyor…"
+  layout_unavailable: "Ekip, standart kanal türü veya düzenleme izinleri doğrulanamadı. Kanalı Teams üzerinden kontrol edip tekrar deneyin."
+  layout_shared: "Düzen kanaldaki herkes için değişir."
+  layout_failed: "Teams değişikliği doğrulayamadı. Kanalı yenileyin."
   channel_name: Kanal adı
   choose_type: Bir kanal türü seçin
   create_title: "\"%{team}\" ekibi için kanal oluşturun"
@@ -3014,6 +3038,7 @@ chat_menu:
   remove_history_title: Sohbet geçmişi kaldırılsın mı?
   unmute: Sesi aç
 chat_pop_out:
+  close_again: "Bu penceredeki dosya, sesli mesaj, düzenleme veya yanıt henüz gönderilmedi. Atmak için pencereyi yeniden kapatın."
   new_window: "Yeni pencerede aç"
   new_window_thread: "Konuşmayı yeni pencerede aç"
   not_sent: "Önce bu penceredeki dosyayı, sesli mesajı, düzenlemeyi veya yanıtı gönderin ya da kaldırın."
@@ -3191,6 +3216,43 @@ share_bar:
   keep_visible: Çubuğu görünür tut
   unpin: Çubuğun sabitlemesini kaldır
 shared_tab:
+  access_overview: "Erişimi yönet"
+  access_people: "Kişiler"
+  access_groups: "Gruplar"
+  access_links: "Bağlantılar"
+  access_search: "Görünen adları ara"
+  access_open_sharepoint: "SharePoint’te aç"
+  access_no_match: "Eşleşen sonuç yok"
+  access_upload_blocked: "Dosya yüklemeden önce erişim özetini kapatın."
+  access_remove_direct: "Doğrudan erişimi kaldır"
+  access_confirm_remove: "%{name} için döndürülen izni kaldırmak istiyor musunuz? Grup erişimi dahil diğer erişimler kalabilir."
+  access_confirm_self: "Kendi erişiminizi (%{name}) değiştirmek istiyor musunuz? Bu dosyaya erişiminizi kaybedebilirsiniz."
+  access_removed_grant: "İzin kaldırıldı. Grup erişimi dahil diğer erişimler kalabilir."
+  access_updated_grant: "İzin güncellendi. Diğer erişimler kalabilir."
+  access_mutation_unconfirmed: "Değişiklik doğrulanamadı. Devam etmeden önce yenileyin."
+  access_mutation_forbidden: "Microsoft izin değişikliğini reddetti."
+  access_mutation_changed: "İzin veya dosya değişti. Güncellenen listeyi inceleyin."
+  access_mutation_unproven: "Doğrudan izin veya yetkiniz doğrulanamadı."
+  access_mutation_stopped: "Oturum veya işlem durduruldu."
+  access_disclaimer: "Hesabınıza döndürülen izinler gösteriliyor. Sonuçlar eksik, devralınan izinler yok veya bağlantılar süresi dolmuş olabilir. Yalnızca doğrulanmış doğrudan izinler değiştirilebilir."
+  access_loading: "Erişim bilgileri yükleniyor…"
+  access_empty: "Hesabınız için paylaşım izni döndürülmedi."
+  access_denied: "Bu bilgilere erişiminiz yok."
+  access_unavailable: "Erişim bilgileri kullanılamıyor. Dosyayı SharePoint'te açın."
+  access_changed: "Dosya veya oturum değişti. Klasörü yenileyin."
+  access_limit: "Boyut veya süre sınırı aşıldı. Dosyayı SharePoint'te açın."
+  access_view: "Görüntüleyebilir"
+  access_edit: "Düzenleyebilir"
+  access_group: "Grup"
+  access_application: "Uygulama"
+  access_link: "Paylaşım bağlantısı"
+  access_anyone: "Bağlantıya sahip herkes"
+  access_org: "Kuruluş"
+  access_specific: "Belirli kişiler"
+  access_existing: "Mevcut erişim"
+  access_embed: "Yerleştirme bağlantısı"
+  access_no_download: "Bu bağlantıyla indirme engellendi"
+  access_inherited: "Devralınan"
   upload_folder: "Klasör"
   folder_incomplete: "%{name} eksik, yüklenmeyen öğe sayısı: %{count}"
   folder_left_out: "Bağlantılar, boş dosyalar ve 250 MB üzerindeki dosyalar atlanır"
@@ -3225,12 +3287,12 @@ shared_tab:
   color_light_pink: "Açık pembe"
   folder_archive_download: "Klasörü indir (ZIP)"
   folder_archive_destination: "ZIP için bir klasör seç (%{count} dosya, %{size})"
-  folder_archive_busy: "Bir klasör arşivi zaten hazırlanıyor veya indiriliyor."
-  folder_archive_unsupported: "Bu kuruluşta klasör indirme kullanılamıyor. Klasörü indirmek için SharePoint'te açın."
-  folder_archive_limit: "Bu klasör güvenli şekilde arşivlenemiyor. Sınır: 500 öğe, 3 GiB; desteklenmeyen adlar reddedilir."
-  folder_archive_cancelled: "Klasör indirme iptal edildi veya bağlam değişti."
-  folder_archive_failed: "ZIP tamamlanamadı. Arşiv yayımlanmadı."
-  folder_archive_timeout: "ZIP için süre sınırı aşıldı."
+  folder_archive_busy: "Başka bir klasör indiriliyor."
+  folder_archive_unsupported: "Bu klasör burada indirilemez. İndirmek için SharePoint'te açın."
+  folder_archive_limit: "Bu klasör bir ZIP dosyası için çok büyük (en fazla 500 öğe ve 3 GB) veya desteklenmeyen adlar içeriyor."
+  folder_archive_cancelled: "Klasör indirme işlemi iptal edildi."
+  folder_archive_failed: "Klasör indirilemedi. ZIP dosyası kaydedilmedi."
+  folder_archive_timeout: "Klasörün indirilmesi çok uzun sürdü. ZIP dosyası kaydedilmedi."
   bulk_delete_body: "Seçili dosyalar geri dönüşüm kutusuna taşınacak. İşlem ilk hatada durur."
   bulk_delete_result: "Seçilen %{total} dosyanın %{count} kadarı silindi."
   bulk_delete_cancelled: "Sonraki silme isteği gönderilmeden durduruldu."
@@ -3279,7 +3341,7 @@ shared_tab:
   modified_by: Değiştiren
   name: Ad
   new_folder: Yeni klasör
-  open_sharepoint: SharePoint'te aç ↗
+  open_sharepoint: SharePoint'te aç
   saved: Kaydedildi
   size: Boyut
   move_to: "Taşı"
@@ -3306,6 +3368,14 @@ shared_tab:
   version_restore_title: "\"%{name}\" dosyasının %{id} sürümü geri yüklensin mi?"
   version_restore_body: "Bu işlem, seçilen sürümün içeriğiyle yeni bir geçerli sürüm oluşturur."
   version_restored: "%{id} sürümü geri yüklendi."
+  share: "Paylaş"
+  share_title: "Paylaş: %{name}"
+  share_role_view: "Görüntüleyebilir"
+  share_role_edit: "Düzenleyebilir"
+  share_scope_org: "Kuruluşunuzdaki kişiler"
+  share_scope_anyone: "Bağlantıya sahip herkes"
+  share_create_link: "Bağlantı oluştur ve kopyala"
+  share_link_created: "Paylaşım bağlantısı oluşturuldu ve kopyalandı."
 switcher:
   created_by: "Oluşturan %{author}"
   find_in_this_channel: "Bu kanalda bulun"
@@ -3357,6 +3427,23 @@ team_page:
   search_placeholder: Üye ara
   guest: "Konuk"
   remove: "Kaldır: %{name}"
+  tags: "Etiketler"
+  create_tag: "Etiket oluştur"
+  rename_tag: "Etiketi yeniden adlandır"
+  delete_tag: "Etiketi sil"
+  add_to_tag: "Kişi ekle"
+  add_to_tag_title: "%{tag} etiketine kişi ekle"
+  tag_name: "Etiket adı"
+  search_tags: "Etiket ara"
+  loading_tags: "Etiketler yükleniyor..."
+  no_tags: "Bu ekibin henüz etiketi yok."
+  no_tag_match: "\"%{query}\" ile eşleşen etiket yok"
+  tags_off: "Kuruluşunuz etiketleri kapattı."
+  tags_failed: "Etiketler yüklenemedi. Daha sonra yeniden deneyin."
+  tag_person: "%{count} kişi"
+  tag_people: "%{count} kişi"
+  delete_tag_title: "%{tag} etiketi silinsin mi?"
+  delete_tag_text: "Artık kimse ondan @bahsedemez. Kişiler ekipte kalır."
 title_bar:
   back: "Geri"
   demo: Demo

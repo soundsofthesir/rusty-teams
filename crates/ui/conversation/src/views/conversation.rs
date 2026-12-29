@@ -345,6 +345,13 @@ impl CallChat {
     }
 }
 
+/// How a window of its own was asked to go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Leaving {
+    Return,
+    Close,
+}
+
 pub struct ConversationView {
     app: Entity<AppState>,
     pinned: bool,
@@ -437,8 +444,8 @@ pub struct ConversationView {
     pin_previews: HashMap<String, pins::PinPreview>,
     pin_fetches: HashSet<String>,
     notice: Option<String>,
-    /// The user wanted to return this window to the main one while it held something unstored.
-    return_refused: Cell<bool>,
+    /// The user wanted this window away while it held something unstored.
+    stays_for: Cell<Option<Leaving>>,
     /// The notice raised by a failed older-messages load, to clear it once a load works.
     older_failed_notice: Option<String>,
     scheduled_failure: Option<scheduled::ScheduledFailure>,
@@ -1080,7 +1087,7 @@ impl ConversationView {
             cx.subscribe_in(&app, window, Self::on_app_event),
             cx.subscribe_in(&composer, window, Self::on_composer_event),
             cx.observe(&composer, |this, _, cx| {
-                if this.return_refused.get() {
+                if this.stays_for.get().is_some() {
                     cx.notify();
                 }
             }),
@@ -1230,7 +1237,7 @@ impl ConversationView {
             pin_previews: HashMap::new(),
             pin_fetches: HashSet::new(),
             notice: None,
-            return_refused: Cell::new(false),
+            stays_for: Cell::new(None),
             older_failed_notice: None,
             scheduled_failure: None,
             scheduled_in_flight: HashSet::new(),
@@ -1731,9 +1738,6 @@ impl ConversationView {
     }
 
     fn set_hover(&mut self, slot: HoverSlot, key: &str, hovered: bool, cx: &mut Context<Self>) {
-        if hovered && matches!(slot, HoverSlot::Row) {
-            self.request_post_follow(key, cx);
-        }
         let pointer = self.pointer_on.slot(slot);
         if !hovered {
             if pointer.as_deref() == Some(key) {
@@ -2193,6 +2197,7 @@ impl ConversationView {
             .unwrap_or_default();
         let (heading, detail) = drop_overlay_text(title, target, self.drag_file_count.max(1));
         let composer = self.composer.clone();
+        let access_overview_active = self.access_overview_active(cx);
         div()
             .id("drop-overlay")
             .absolute()
@@ -2202,7 +2207,7 @@ impl ConversationView {
             .opacity(0.)
             .bg(theme::drop_background())
             .drag_over::<ExternalPaths>(move |style, _, _, cx| {
-                if composer.read(cx).is_editing() {
+                if access_overview_active || composer.read(cx).is_editing() {
                     style
                 } else {
                     style.opacity(1.)
@@ -2836,7 +2841,11 @@ impl Render for ConversationView {
                     })),
             )
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.reaction_details.is_some() {
+                if this.access_overview_active(cx) {
+                    if this.escape_access_panel(window, cx) {
+                        cx.stop_propagation();
+                    }
+                } else if this.reaction_details.is_some() {
                     this.close_reaction_details(cx);
                     cx.stop_propagation();
                 } else if this.close_shared_search_on_escape(window, cx) {

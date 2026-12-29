@@ -415,9 +415,9 @@ impl AppState {
                     .await
                     .map_err(|error| short_error(&error))
             },
-            move |_, listed: Result<_, String>, _| match listed {
+            move |state, listed: Result<_, String>, _| match listed {
                 Ok(listed) => files.set_attached(listed),
-                Err(reason) => crate::diagnostics::record(format!(
+                Err(reason) => state.diagnostics.record(format!(
                     "the files of an Outlook draft could not be listed: {reason}"
                 )),
             },

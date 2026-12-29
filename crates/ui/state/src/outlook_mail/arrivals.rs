@@ -149,7 +149,7 @@ impl AppState {
                             state.outlook_changed(cx);
                         }
                     }
-                    Ok(Err(error)) if !failed_before => crate::diagnostics::record(format!(
+                    Ok(Err(error)) if !failed_before => state.diagnostics.record(format!(
                         "Outlook could not be checked for new mail: {}",
                         short_error(&error)
                     )),
