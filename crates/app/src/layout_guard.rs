@@ -183,6 +183,7 @@ pub(crate) mod frames {
     use crate::settings_section::SettingsSection;
     use crate::user_activity::UserInput;
     use crate::views::activity_panel::ACTIVITY_PROPOSALS_TAG;
+    use crate::views::call_banner::SPEAKER_BANNER_TAG;
     use crate::views::call_mic_meter::MIC_LEVEL_TAG;
     use crate::views::call_share_prompt::{PRESENT_CANCEL_TAG, PRESENT_INSTEAD_TAG};
     use crate::views::call_speaker::{SPEAKER_PERCENT_TAG, SPEAKER_VOLUME_TAG};
@@ -210,8 +211,8 @@ pub(crate) mod frames {
     };
     use crate::views::conversation::{
         FEED_EDGE_TAG, FORWARD_FOOTER_BAR_TAG, FORWARD_FOOTER_COUNT_TAG, FORWARD_FOOTER_NEXT_TAG,
-        FORWARD_FOOTER_TAG, HEADER_DIVIDER, MEMBERS_BUTTON, THREAD_PANE_HANDLE_TAG,
-        THREAD_PANE_SEND_TO_TAG, THREAD_PANE_TAG, TIMELINE_TAG, TYPING_TAG,
+        FORWARD_FOOTER_TAG, HEADER_DIVIDER, MEMBERS_BUTTON, THREAD_PANE_FOLLOW_TAG,
+        THREAD_PANE_HANDLE_TAG, THREAD_PANE_SEND_TO_TAG, THREAD_PANE_TAG, TIMELINE_TAG, TYPING_TAG,
     };
     use crate::views::downloads_dialog::{
         DOWNLOADS_DIALOG_TAG, DOWNLOADS_EMPTY_TAG, row_selector as downloads_row_selector,
@@ -261,7 +262,8 @@ pub(crate) mod frames {
     use crate::views::sidebar::chat_filter_bar::{
         FILTER_EMPTY_TAG, FILTER_INPUT_TAG, FILTER_PILLS_TAG, FILTER_TAG,
     };
-    use crate::views::sidebar::{chat_row_selector, section_header_selector};
+    use crate::views::sidebar::list_cursor::LIST_CURSOR_TAG;
+    use crate::views::sidebar::{channel_row_selector, chat_row_selector, section_header_selector};
     use crate::views::status_menu::{OWN_AVATAR_DISC, TITLE_AVATAR_SIZE};
     use crate::views::text_viewer::{
         TEXT_VIEWER_BODY_TAG, TEXT_VIEWER_CLOSE_TAG, TEXT_VIEWER_DOWNLOAD_TAG,
@@ -312,7 +314,7 @@ pub(crate) mod frames {
     const CALENDAR: &str = "shell/islands/calendar";
     use crate::views::calendar_picker::{
         CALENDAR_PANE_TAG, MINI_MONTH_TAG, ORG_TEAM_GROUP_TAG, OTHER_PEOPLE_GROUP_TAG,
-        PEOPLE_FAILED_TAG, PEOPLE_GROUP_TAG, PERSON_LOADING_TAG,
+        OWN_GROUP_MENU_TAG, PEOPLE_FAILED_TAG, PEOPLE_GROUP_TAG, PERSON_LOADING_TAG,
     };
     use crate::views::calendar_view::{
         CALENDAR_DAY_HEADERS_TAG, CALENDAR_FILTER_TAG, CALENDAR_HEADER_TAG,
@@ -427,8 +429,9 @@ pub(crate) mod frames {
         SettingsSection::Agents,
         "Agents pages carry their own PAGE_PADDING side inset, the body narrows its side padding to keep the text edge",
     )];
-    const SETTINGS_SECTIONS: [SettingsSection; 13] = [
+    const SETTINGS_SECTIONS: [SettingsSection; 14] = [
         SettingsSection::General,
+        SettingsSection::Privacy,
         SettingsSection::Notifications,
         SettingsSection::Appearance,
         SettingsSection::Files,
@@ -1034,7 +1037,7 @@ pub(crate) mod frames {
         open(&mut visual, Selection::Channel(channel.to_owned()));
         let at_channel = shown(&mut visual);
         assert_eq!(at_channel.1.as_deref(), Some(channel));
-        visual.simulate_keystrokes("ctrl-shift-4");
+        visual.simulate_keystrokes("ctrl-4");
         assert_eq!(shown(&mut visual).0, "calendar");
 
         visual.dispatch_action(GoBack);
@@ -1052,7 +1055,7 @@ pub(crate) mod frames {
         visual.dispatch_action(GoForward);
         assert_eq!(shown(&mut visual).1.as_deref(), Some(chat));
         // Saved is not a place: Back closes it and stays on the chat.
-        visual.simulate_keystrokes("ctrl-4");
+        visual.simulate_keystrokes("ctrl-shift-4");
         visual.run_until_parked();
         assert!(state.read_with(&visual, |state, _| state.quick_view.is_some()));
         visual.dispatch_action(GoBack);
@@ -1061,11 +1064,11 @@ pub(crate) mod frames {
         assert_eq!(shown(&mut visual).1.as_deref(), Some(chat));
         // Activity without an item opened is no place, as in the Teams web client: Calendar,
         // Activity, Calendar again, then Back returns to the chat, not to Activity.
-        visual.simulate_keystrokes("ctrl-shift-4");
+        visual.simulate_keystrokes("ctrl-4");
         assert_eq!(shown(&mut visual).0, "calendar");
         visual.simulate_keystrokes("ctrl-1");
         assert_eq!(shown(&mut visual).0, "activity");
-        visual.simulate_keystrokes("ctrl-shift-4");
+        visual.simulate_keystrokes("ctrl-4");
         assert_eq!(shown(&mut visual).0, "calendar");
         visual.dispatch_action(GoBack);
         let back = shown(&mut visual);
@@ -1131,6 +1134,209 @@ pub(crate) mod frames {
         );
         visual.dispatch_action(GoForward);
         assert!(in_front(&mut visual));
+    }
+
+    #[gpui_kit::test]
+    fn the_history_menu_goes_back_over_several_places(cx: &mut TestAppContext) {
+        let (window, state) = mount(cx);
+        cx.run_until_parked();
+        let mut visual = VisualTestContext::from_window(window, cx);
+        let chats = ["demo-chat-priya", "demo-chat-jonas", "demo-chat-mara"];
+        for chat in chats {
+            state.update(&mut visual, |state, cx| {
+                state.select(Selection::Chat(chat.to_owned()), cx)
+            });
+            visual.run_until_parked();
+        }
+        let shown = |visual: &mut VisualTestContext| {
+            visual.run_until_parked();
+            state.read_with(visual, |state, _| state.selection.clone())
+        };
+        let menu = |visual: &mut VisualTestContext| {
+            visual.run_until_parked();
+            visual.debug_bounds("shell/title-bar/history-menu")
+        };
+        visual.simulate_keystrokes("ctrl-h");
+        assert!(menu(&mut visual).is_some());
+        visual.simulate_keystrokes("ctrl-h");
+        assert!(menu(&mut visual).is_none(), "the same key closes it");
+        visual.simulate_keystrokes("ctrl-h");
+        assert!(menu(&mut visual).is_some());
+        visual.simulate_keystrokes("down down enter");
+        assert!(menu(&mut visual).is_none());
+        assert_eq!(
+            shown(&mut visual),
+            Some(Selection::Chat(chats[0].to_owned()))
+        );
+        visual.dispatch_action(GoForward);
+        assert_eq!(
+            shown(&mut visual),
+            Some(Selection::Chat(chats[1].to_owned()))
+        );
+        // Too narrow for the arrows: the list shows all the same.
+        let hidden = (10..32).rev().any(|step| {
+            visual.simulate_resize(size(px(step as f32 * 20.), px(700.)));
+            visual.run_until_parked();
+            visual.debug_bounds("shell/title-bar/back").is_none()
+        });
+        assert!(hidden);
+        visual.simulate_keystrokes("ctrl-h");
+        assert!(menu(&mut visual).is_some());
+    }
+
+    fn leaked(tag: String) -> &'static str {
+        Box::leak(tag.into_boxed_str())
+    }
+
+    /// Walks down the whole list and up again. The ring has to lie on a row at every step.
+    fn walk_the_list(visual: &mut VisualTestContext, state: &Entity<AppState>, steps: usize) {
+        use crate::views::sidebar::{CHANNEL_ROW_TAG, TEAM_ROW_TAG, TEAMS_SECTION_ID};
+
+        let mut tags: Vec<&'static str> = state.read_with(visual, |state, _| {
+            let folders = (state.directory.folders.iter()).map(|folder| folder.id.clone());
+            let teams = state.sidebar.teams.iter();
+            let channels = teams.flat_map(|team| &team.channels);
+            (state
+                .sidebar
+                .chats
+                .iter()
+                .map(|chat| chat_row_selector(&chat.id)))
+            .chain(channels.map(|channel| channel_row_selector(&channel.id)))
+            .chain(folders.map(|id| section_header_selector(&id)))
+            .map(leaked)
+            .collect()
+        });
+        tags.push(leaked(section_header_selector(TEAMS_SECTION_ID)));
+        tags.extend([TEAM_ROW_TAG, CHANNEL_ROW_TAG]);
+        let mut met = HashSet::new();
+        for key in ["down", "up"] {
+            for step in 0..steps {
+                visual.simulate_keystrokes(key);
+                visual.run_until_parked();
+                let sidebar = visual.debug_bounds("shell/islands/sidebar").expect("list");
+                let ring = visual.debug_bounds(LIST_CURSOR_TAG);
+                let ring = ring.unwrap_or_else(|| panic!("no ring, {key} {step}"));
+                assert!(contains(sidebar, ring), "{key} {step}: {ring:?}");
+                for tag in tags.iter().copied() {
+                    let Some(row) = visual.debug_bounds(tag) else {
+                        continue;
+                    };
+                    let apart =
+                        row.bottom() <= ring.top() + px(1.) || row.top() >= ring.bottom() - px(1.);
+                    if !apart {
+                        assert!(
+                            (row.top() - ring.top()).abs() < px(1.)
+                                && (row.bottom() - ring.bottom()).abs() < px(1.),
+                            "{key} {step} {tag}: {row:?} {ring:?}"
+                        );
+                        met.insert(tag);
+                    }
+                }
+            }
+        }
+        assert!(met.len() > 2, "{met:?}");
+    }
+
+    #[gpui_kit::test]
+    fn keys_walk_the_chat_list_and_open_a_chat(cx: &mut TestAppContext) {
+        let (window, state) = mount(cx);
+        cx.run_until_parked();
+        let mut visual = VisualTestContext::from_window(window, cx);
+        // The start screen fades by the real clock and keeps the keys until then.
+        collect(&mut visual, None);
+        let mara = "demo-chat-mara";
+        state.update(&mut visual, |state, cx| {
+            state.select(Selection::Chat(mara.to_owned()), cx)
+        });
+        visual.run_until_parked();
+        let ring = |visual: &mut VisualTestContext| {
+            visual.run_until_parked();
+            visual.debug_bounds(LIST_CURSOR_TAG)
+        };
+        assert!(ring(&mut visual).is_none());
+        visual.simulate_keystrokes("ctrl-l");
+        let first = ring(&mut visual).expect("the open chat has the ring");
+        let row = visual.debug_bounds(leaked(chat_row_selector(mara)));
+        assert_eq!(row.map(|row| row.top()), Some(first.top()));
+
+        visual.simulate_keystrokes("down");
+        assert_ne!(ring(&mut visual), Some(first));
+        let open = |visual: &VisualTestContext| {
+            state.read_with(visual, |state, _| state.selection.clone())
+        };
+        assert_eq!(open(&visual), Some(Selection::Chat(mara.to_owned())));
+        visual.simulate_keystrokes("enter");
+        visual.run_until_parked();
+        assert_ne!(open(&visual), Some(Selection::Chat(mara.to_owned())));
+
+        let closed =
+            |visual: &VisualTestContext| state.read_with(visual, |state, _| state.collapsed.len());
+        visual.simulate_keystrokes("alt-pagedown");
+        let header = ring(&mut visual).expect("the next section has the ring");
+        let before = closed(&visual);
+        visual.simulate_keystrokes("enter");
+        assert_eq!(ring(&mut visual), Some(header));
+        assert_ne!(closed(&visual), before);
+        visual.simulate_keystrokes("enter");
+        assert_eq!(closed(&visual), before);
+        visual.simulate_keystrokes("alt-pageup");
+        assert_ne!(ring(&mut visual), Some(header));
+
+        walk_the_list(&mut visual, &state, 60);
+        visual.simulate_keystrokes("escape");
+        assert!(ring(&mut visual).is_none());
+
+        // The calls page has no list: its keys still work, and the list's do nothing.
+        visual.simulate_keystrokes("ctrl-l ctrl-5");
+        assert!(ring(&mut visual).is_none());
+        let before = visual.update(|window, cx| window.focused(cx));
+        visual.simulate_keystrokes("ctrl-l");
+        visual.run_until_parked();
+        assert!(visual.update(|window, cx| window.focused(cx)) == before);
+        visual.simulate_keystrokes("ctrl-2 ctrl-l");
+        assert!(ring(&mut visual).is_some());
+        visual.simulate_keystrokes("enter");
+        assert!(ring(&mut visual).is_none(), "the open chat takes the focus");
+    }
+
+    #[gpui_kit::test]
+    fn keys_walk_the_teams(cx: &mut TestAppContext) {
+        walk_the_teams(cx, false);
+    }
+
+    #[gpui_kit::test]
+    fn keys_walk_chats_and_teams_in_one_list(cx: &mut TestAppContext) {
+        walk_the_teams(cx, true);
+    }
+
+    fn walk_the_teams(cx: &mut TestAppContext, combined: bool) {
+        let (window, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(window, cx);
+        state.update(&mut visual, |state, cx| {
+            state.set_chat_section(ChatSection::CombinedView, combined, cx)
+        });
+        collect(&mut visual, None);
+        visual.simulate_keystrokes(if combined { "ctrl-2" } else { "ctrl-3" });
+        visual.run_until_parked();
+        visual.simulate_keystrokes("ctrl-l");
+        visual.run_until_parked();
+        walk_the_list(&mut visual, &state, if combined { 45 } else { 18 });
+    }
+
+    #[gpui_kit::test]
+    fn message_keys_do_nothing_behind_the_calendar(cx: &mut TestAppContext) {
+        let (window, _) = mount(cx);
+        cx.run_until_parked();
+        let mut visual = VisualTestContext::from_window(window, cx);
+        visual.simulate_keystrokes("ctrl-4");
+        visual.run_until_parked();
+        for keys in ["ctrl-alt-r", "ctrl-m"] {
+            let before = visual.update(|window, cx| window.focused(cx));
+            visual.simulate_keystrokes(keys);
+            visual.run_until_parked();
+            let after = visual.update(|window, cx| window.focused(cx));
+            assert!(before == after, "{keys}");
+        }
     }
 
     /// Back that only closes a view on top: the arrow is on with nothing behind, and the channel
@@ -2074,7 +2280,7 @@ pub(crate) mod frames {
         });
     }
 
-    fn header_name_width(name: &'static str, window: &gpui_kit::Window) -> f32 {
+    fn header_name_width(name: String, window: &gpui_kit::Window) -> f32 {
         use app_ui_kit::channel_tabs::TITLE_TEXT_SIZE;
         let mut style = window.text_style();
         style.font_weight = gpui_kit::FontWeight::SEMIBOLD;
@@ -2108,10 +2314,13 @@ pub(crate) mod frames {
         for locale in app_base::ui_locale::available_locales() {
             app_base::ui_locale::apply_locale(locale);
             for (channel, name, conversation) in places {
-                let whole = visual
-                    .update(|window, _| header_name_width(name, window))
-                    .min(HEADER_TITLE_MIN_WIDTH);
                 show_channel(&app, channel, conversation, &mut visual);
+                let shown_name = app.read_with(&visual, |state, _| state.channel_name(channel));
+                let whole = visual
+                    .update(|window, _| {
+                        header_name_width(shown_name.unwrap_or_else(|| name.to_owned()), window)
+                    })
+                    .min(HEADER_TITLE_MIN_WIDTH);
                 let mut title_width = |width: f32| {
                     visual.simulate_resize(size(px(width), px(800.)));
                     collect(&mut visual, Some(CHAT_HEADER_TITLE_TAG));
@@ -2156,7 +2365,7 @@ pub(crate) mod frames {
             })
         });
         let whole = visual
-            .update(|window, _| header_name_width("Daily standup", window))
+            .update(|window, _| header_name_width("Daily standup".to_owned(), window))
             .min(HEADER_TITLE_MIN_WIDTH);
         for locale in app_base::ui_locale::available_locales() {
             app_base::ui_locale::apply_locale(locale);
@@ -5779,6 +5988,23 @@ pub(crate) mod frames {
                     describe(preview)
                 ));
             }
+            // The list lies over the dialog, which keeps its size.
+            for search in ["", "Release"] {
+                visual.simulate_input(search);
+                collect(&mut visual, Some(FORWARD_PREVIEW_TAG));
+                let searched = visual.debug_bounds(FORWARD_CARD_TAG).expect("dialog card");
+                let first_row = visual
+                    .debug_bounds("chat-target-0")
+                    .expect("a chat to pick");
+                if searched != card || !contains(window, first_row) {
+                    found.push(format!(
+                        "forward@{width}x{height}: card {} moved to {} or row {} clipped after \"{search}\"",
+                        describe(card),
+                        describe(searched),
+                        describe(first_row)
+                    ));
+                }
+            }
             let (left, right) = (
                 inset(card, preview, Edge::Left),
                 inset(card, preview, Edge::Right),
@@ -6325,7 +6551,7 @@ pub(crate) mod frames {
             .expect("view button");
         let header = visual.debug_bounds(CALENDAR_HEADER_TAG).expect("header");
         assert!(
-            !crate::views::calendar_view::header_labels(f32::from(header.size.width)).primary,
+            !crate::views::calendar_view::header_labels(f32::from(header.size.width), 0.).primary,
             "the view button must be icon-only at {width} px for this test"
         );
         // An icon-only small button is a 1.5 rem square, too narrow for the icon, the gap
@@ -6512,6 +6738,31 @@ pub(crate) mod frames {
         collect(&mut visual, Some(PEOPLE_NOTICE_TAG));
         assert!(visual.debug_bounds(CALENDAR_PANE_TAG).is_none());
         assert!(visual.debug_bounds(PEOPLE_NOTICE_TAG).is_some());
+    }
+
+    /// Teams shows the classic calendar, without groups, for a mailbox on the organization's server.
+    #[gpui_kit::test]
+    fn an_on_premises_mailbox_is_offered_no_calendar_groups(cx: &mut TestAppContext) {
+        let (handle, _) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenCalendar);
+        visual.run_until_parked();
+        collect(&mut visual, None);
+        assert!(visual.debug_bounds(OWN_GROUP_MENU_TAG).is_some());
+
+        visual.update(|_, cx| {
+            let app = cx.global::<AppHandle>().0.clone();
+            app_calendar_state::calendar(&app, cx).update(cx, |state, cx| {
+                state.people_calendars.list = Default::default();
+                state.people_calendars.list.on_premises = true;
+                cx.notify();
+            })
+        });
+        visual.run_until_parked();
+        collect(&mut visual, None);
+        assert!(visual.debug_bounds(CALENDAR_PANE_TAG).is_some());
+        assert!(visual.debug_bounds(OWN_GROUP_MENU_TAG).is_none());
     }
 
     /// Somebody Outlook lists under "Other calendars" has that heading, which goes with the last one.
@@ -7016,6 +7267,93 @@ pub(crate) mod frames {
         collect(&mut visual, None);
         assert!(visual.debug_bounds(SYNC_LINE_TAG).is_none());
         assert_eq!(row(&mut visual), before);
+    }
+
+    #[gpui_kit::test]
+    fn the_people_in_a_running_group_call_are_listed_without_joining(cx: &mut TestAppContext) {
+        use crate::views::call_controls::HEADER_JOIN_CALL_TAG;
+        use crate::views::call_people::{
+            CALL_PEOPLE_LIST, CALL_PEOPLE_POPUP, HEADER_CALL_PEOPLE_TAG,
+        };
+        const CHAT: &str = "demo-chat-muted-lunch";
+        let (handle, app) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.update(|_, cx| {
+            app.update(cx, |state, cx| {
+                state.select(Selection::Chat(CHAT.to_owned()), cx)
+            })
+        });
+        let mut widths = Vec::new();
+        for width in [1280., 760.] {
+            visual.simulate_resize(size(px(width), px(800.)));
+            collect(&mut visual, Some(HEADER_CALL_PEOPLE_TAG));
+            let people = visual.debug_bounds(HEADER_CALL_PEOPLE_TAG).unwrap();
+            widths.push(people.size.width);
+            let join = visual.debug_bounds(HEADER_JOIN_CALL_TAG).unwrap();
+            assert!(people.right() <= join.left(), "at {width}");
+            visual.simulate_click(people.center(), Default::default());
+            collect(&mut visual, Some(CALL_PEOPLE_LIST));
+            let popup = visual.debug_bounds(CALL_PEOPLE_POPUP).unwrap();
+            assert!(popup.left() >= px(0.) && popup.right() <= px(width));
+            assert!(popup.top() >= people.bottom(), "at {width}");
+            let list = visual.debug_bounds(CALL_PEOPLE_LIST).unwrap();
+            visual.simulate_event(ScrollWheelEvent {
+                position: list.center(),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-2_000.))),
+                ..Default::default()
+            });
+            collect(&mut visual, None);
+            let last = visual.debug_bounds("call-people-popup/row-10").unwrap();
+            assert!(last.bottom() <= list.bottom() + px(0.5), "at {width}");
+            visual
+                .update(|_, cx| assert!(app.read(cx).prejoin.is_none(), "looking is not joining"));
+            visual.simulate_keystrokes("escape");
+            visual.run_until_parked();
+            assert!(visual.debug_bounds(CALL_PEOPLE_POPUP).is_none());
+        }
+        assert!(widths[1] < widths[0], "a narrow header shows no faces");
+        let join = visual.debug_bounds(HEADER_JOIN_CALL_TAG).unwrap();
+        visual.simulate_click(join.center(), Default::default());
+        visual.update(|_, cx| assert!(app.read(cx).prejoin.is_some(), "Join joins"));
+    }
+
+    #[gpui_kit::test]
+    fn the_chat_header_unfolds_again_when_people_leave_its_call(cx: &mut TestAppContext) {
+        use crate::views::conversation::chat_header_actions::{
+            CHAT_HEADER_FIND_TAG, CHAT_HEADER_MORE_TAG,
+        };
+        const CHAT: &str = "demo-chat-muted-lunch";
+        const STEP: f32 = 20.;
+        let (handle, app) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        let call = visual.update(|_, cx| {
+            app.update(cx, |state, cx| {
+                state.select(Selection::Chat(CHAT.to_owned()), cx);
+                state.live_meetings[CHAT].clone()
+            })
+        });
+        let mut shows_every_button = |people: usize, width: f32| {
+            let mut call = call.clone();
+            call.attendance.people.truncate(people);
+            call.attendance.count = people;
+            visual.update(|_, cx| {
+                app.update(cx, |state, cx| {
+                    state.apply_live_meeting(CHAT.to_owned(), Some(call), cx)
+                })
+            });
+            visual.simulate_resize(size(px(width), px(800.)));
+            collect(&mut visual, Some(CHAT_HEADER_MORE_TAG));
+            let more = visual.debug_bounds(CHAT_HEADER_MORE_TAG).expect("More");
+            let main = visual.debug_bounds("shell/islands/main").expect("main");
+            assert!(more.right() <= main.right(), "{people} at {width} px");
+            visual.debug_bounds(CHAT_HEADER_FIND_TAG).is_some()
+        };
+        let mut fits = 1600.;
+        while shows_every_button(1, fits - STEP) {
+            fits -= STEP;
+        }
+        assert!(!shows_every_button(3, fits), "three faces need more room");
+        assert!(shows_every_button(1, fits), "one face leaves it again");
     }
 
     #[gpui_kit::test]
@@ -7557,10 +7895,13 @@ pub(crate) mod frames {
             })
         });
         collect(&mut visual, Some(THREAD_FOOTER_TAG));
+        // The list also draws rows beyond the window, so the first bubble is not always on screen.
+        let timeline = visual.debug_bounds(TIMELINE_TAG).expect("timeline");
         let bubble = BUBBLE_TAGS
             .iter()
-            .find_map(|tag| visual.debug_bounds(tag))
-            .expect("a post bubble");
+            .filter_map(|tag| visual.debug_bounds(tag))
+            .find(|bounds| timeline.contains(&bounds.center()))
+            .expect("a post bubble in view");
         visual.simulate_mouse_move(bubble.center(), None, Default::default());
         collect(&mut visual, Some(TOOLBAR_THREAD_TAG));
         let toolbar = visual.debug_bounds(MESSAGE_TOOLBAR_TAG).expect("toolbar");
@@ -7592,10 +7933,12 @@ pub(crate) mod frames {
         });
         visual.simulate_resize(size(px(760.), px(800.)));
         collect(&mut visual, Some(THREAD_FOOTER_TAG));
+        let timeline = visual.debug_bounds(TIMELINE_TAG).expect("timeline");
         let bubble = BUBBLE_TAGS
             .iter()
-            .find_map(|tag| visual.debug_bounds(tag))
-            .expect("a compact post bubble");
+            .filter_map(|tag| visual.debug_bounds(tag))
+            .find(|bounds| timeline.contains(&bounds.center()))
+            .expect("a compact post bubble in view");
         visual.simulate_mouse_move(bubble.center(), None, Default::default());
         collect(&mut visual, Some(TOOLBAR_THREAD_TAG));
         let toolbar = visual.debug_bounds(MESSAGE_TOOLBAR_TAG).expect("toolbar");
@@ -7617,6 +7960,15 @@ pub(crate) mod frames {
         assert!(
             pane.left() >= main.left() && pane.right() <= main.right() + px(TOLERANCE),
             "narrow pane {pane:?} stays inside the main island {main:?}"
+        );
+        // The follow button sits in the pane header, inside the pane and left of the close button.
+        collect(&mut visual, Some(THREAD_PANE_FOLLOW_TAG));
+        let follow = visual
+            .debug_bounds(THREAD_PANE_FOLLOW_TAG)
+            .expect("follow button");
+        assert!(
+            follow.left() >= pane.left() && follow.right() <= pane.right(),
+            "the follow button {follow:?} stays inside the pane {pane:?}"
         );
     }
 
@@ -9362,6 +9714,23 @@ pub(crate) mod frames {
         assert!(menu_item(&mut call_window, "Mute speaker").is_some());
     }
 
+    /// The key mutes with the menu closed, so the call has to say that it is silent.
+    #[gpui_kit::test]
+    fn a_muted_speaker_shows_a_line_in_the_call(cx: &mut TestAppContext) {
+        let _english = english_ui();
+        let (mut call_window, app) = mount_mic_call(cx, false);
+        collect(&mut call_window, None);
+        assert!(call_window.debug_bounds(SPEAKER_BANNER_TAG).is_none());
+        for shown in [true, false] {
+            call_window.update(|_, cx| app.update(cx, |state, cx| state.toggle_call_speaker(cx)));
+            collect(&mut call_window, None);
+            assert_eq!(
+                call_window.debug_bounds(SPEAKER_BANNER_TAG).is_some(),
+                shown
+            );
+        }
+    }
+
     /// The View menu sits in the More menu as a submenu.
     #[gpui_kit::test]
     fn view_menu_switch_rows_have_accessible_names(cx: &mut TestAppContext) {
@@ -10064,7 +10433,7 @@ pub(crate) mod frames {
         use crate::call::week_grid::CalendarSpan;
         let (handle, state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);
-        calendar_keys(&mut visual, "ctrl-shift-4");
+        calendar_keys(&mut visual, "ctrl-4");
         calendar_keys(&mut visual, "alt-shift-3");
         visual.update(|window, cx| window.draw(cx).clear(cx));
         let grid = visual
@@ -10088,10 +10457,10 @@ pub(crate) mod frames {
         use crate::call::week_grid::CalendarSpan;
         let (handle, state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);
-        calendar_keys(&mut visual, "ctrl-shift-4");
+        calendar_keys(&mut visual, "ctrl-4");
         calendar_keys(&mut visual, "alt-shift-3");
         click_control(&mut visual, "calendar-date-title");
-        calendar_keys(&mut visual, "ctrl-shift-4");
+        calendar_keys(&mut visual, "ctrl-4");
         calendar_keys(&mut visual, "alt-shift-1");
         assert!(
             visual
@@ -10116,7 +10485,7 @@ pub(crate) mod frames {
                 cal.update_calendar_behaviour(|prefs| prefs.show_week_numbers = true, cx)
             });
         });
-        calendar_keys(&mut visual, "ctrl-shift-4");
+        calendar_keys(&mut visual, "ctrl-4");
         calendar_keys(&mut visual, "alt-shift-4");
         assert_eq!(calendar_span(&state, &mut visual), CalendarSpan::Month);
 
@@ -10188,7 +10557,7 @@ pub(crate) mod frames {
             })
         };
         assert!(in_popover(&mut visual), "the open list has the keys");
-        visual.simulate_keystrokes("ctrl-shift-4");
+        visual.simulate_keystrokes("ctrl-4");
         visual.run_until_parked();
         assert!(in_popover(&mut visual));
     }
@@ -10198,7 +10567,7 @@ pub(crate) mod frames {
         let (handle, _state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);
         calendar_keys(&mut visual, "ctrl-e");
-        calendar_keys(&mut visual, "ctrl-shift-4");
+        calendar_keys(&mut visual, "ctrl-4");
         let in_field = visual.update(|window, cx| {
             window.draw(cx).clear(cx);
             window
@@ -10253,32 +10622,37 @@ const OUTLINE_ALLOWLIST: &[(&str, &str, &str)] = &[
     (
         "views/outlook_view.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0129)",
+        "outline of Outlook on the web, which this tab copies (ADR 0130)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0129)",
+        "outline of Outlook on the web, which this tab copies (ADR 0130)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.brand",
-        "outline of Outlook on the web, which this tab copies (ADR 0129)",
+        "outline of Outlook on the web, which this tab copies (ADR 0130)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0129)",
+        "outline of Outlook on the web, which this tab copies (ADR 0130)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0129)",
+        "outline of Outlook on the web, which this tab copies (ADR 0130)",
     ),
     (
         "views/outlook_view/compose.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0129)",
+        "outline of Outlook on the web, which this tab copies (ADR 0130)",
+    ),
+    (
+        "views/sidebar/list_cursor.rs",
+        "theme::accent()",
+        "state signal (the row the keyboard is on), as in Teams",
     ),
     (
         "notify/ring_view.rs",
@@ -10391,14 +10765,14 @@ const OUTLINE_ALLOWLIST: &[(&str, &str, &str)] = &[
         "outlined button, not a surface",
     ),
     (
-        "views/composer/schedule.rs",
-        "theme::accent()",
-        "input field",
-    ),
-    (
         "views/sidebar.rs",
         "theme::accent()",
         "state signal (speaking, sharing, drag, drop, failed), not a resting outline",
+    ),
+    (
+        "views/adaptive_card.rs",
+        "container_border(layout.style)",
+        "border the bot asked for",
     ),
     (
         "views/adaptive_card.rs",

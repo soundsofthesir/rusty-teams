@@ -8,6 +8,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 use session::{Method, Request, Scope, Session};
 
+use crate::calendar::Calendar;
 use crate::error::{Error, Result};
 
 const OUTLOOK: &str = "https://outlook.office.com";
@@ -138,6 +139,9 @@ pub struct PeopleGroup {
 pub struct PeopleList {
     pub groups: Vec<PeopleGroup>,
     pub people: Vec<PersonCalendar>,
+    /// The mailbox is on a server of the organization, where Outlook keeps no such list.
+    #[serde(default)]
+    pub on_premises: bool,
 }
 
 /// Places before and after a row that moves one step, `None` at the end of the list.
@@ -807,7 +811,17 @@ pub async fn read_people_calendars(session: &Session) -> Result<PeopleList> {
         call(session, LIST, &list),
         call(session, READ_VIEW_STATE, &view_state)
     );
-    let mut list = listed(&list?)?;
+    let mut list = match list.and_then(|body| listed(&body)) {
+        Ok(list) => list,
+        // For an on-premises mailbox, Outlook answers with a general 500.
+        Err(_) if Calendar::new(session).mailbox_is_refused().await => {
+            return Ok(PeopleList {
+                on_premises: true,
+                ..PeopleList::default()
+            });
+        }
+        Err(error) => return Err(error),
+    };
     // An account without a ticked list still has its people.
     let selected = parse_selected(&view_state?).unwrap_or_default();
     let selected = with_current_ids(&replaced, &selected);

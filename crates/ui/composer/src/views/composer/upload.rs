@@ -390,9 +390,15 @@ impl Composer {
         if self.draft.in_code(self.selection(cx).start) {
             return false;
         }
-        if let Some(lines) = Self::copied_lines(item, &text) {
-            let cursor = self.draft.paste_lines(self.selection(cx), &lines);
-            self.commit(Some(cursor), window, cx);
+        if let Some(copied) = Self::copied(item, &text) {
+            let selection = self.selection(cx);
+            let start = selection.start;
+            let cursor = self.draft.paste_lines(selection, &copied.lines);
+            let edits = self.draft.take_edits();
+            self.apply_to_input(edits, cursor..cursor, window, cx);
+            self.place_copied_mentions(start..cursor, copied.mentions, window, cx);
+            self.record(StepKind::Other, cx);
+            self.schedule_draft_save(cx);
             return true;
         }
         if self.in_table(window, cx) || self.app.read(cx).markdown_mode {
@@ -737,9 +743,18 @@ impl Composer {
                 content_url: format!("https://demo.invalid/files/{}", job.name),
                 name: job.name,
             };
+            let uploaded = UploadedFile {
+                drive_id: "demo-drive".to_owned(),
+                item_id: reference.attachment_id.clone(),
+                name: reference.name.clone(),
+                web_url: reference.content_url.clone(),
+                web_dav_url: None,
+                etag: String::new(),
+                home_drive: false,
+            };
             let done = DoneFile {
                 reference,
-                uploaded: None,
+                uploaded: Some(uploaded),
             };
             this.update(cx, |this, cx| {
                 this.finish_upload_in_demo(id, UploadResult::Done(done), cx)

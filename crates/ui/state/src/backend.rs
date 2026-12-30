@@ -7,7 +7,7 @@ use crate::account_context::TeamsContext;
 use app_base::diagnostics::SessionDiagnostics;
 use calling::EngineEvent;
 use chatsvc::{
-    Calendar, CalendarEvent, Confirmed, EventKind, MessageEvent, Realtime, RealtimeConfig,
+    Calendar, CalendarSource, Confirmed, EventKind, MessageEvent, Realtime, RealtimeConfig,
     RealtimeEvent, StatusKind, TypingEvent,
 };
 use chrono::{DateTime, Local, Offset, Utc};
@@ -20,6 +20,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::Instant;
 
 use crate::browser_sign_in::BrowserSignInState;
+use crate::call::calendar::AgendaLoad;
 use crate::call::{CallLauncher, fetch_window};
 use crate::folder_login::{FolderAnswer, FolderLogin};
 use crate::presence_link::{self, LinkSignal};
@@ -134,7 +135,7 @@ pub enum BackendEvent {
     // Registration stays at home; conversation metadata belongs to this org.
     Calls(Arc<CallLauncher>, Arc<Session>),
     CallPresence(crate::call::actions::CallPresenceHandle),
-    Calendar(Vec<CalendarEvent>),
+    Calendar(AgendaLoad),
     CalendarNudge(mpsc::UnboundedSender<()>),
     Ring(EngineEvent),
     ThreadChanged(String),
@@ -181,6 +182,7 @@ pub enum BackendEvent {
     PersonalSession(Session),
     /// What a personal account tells others about the user's presence.
     PersonalActivity(PersonalActivity),
+    PersonalSyncWake(Arc<tokio::sync::Notify>),
 }
 
 #[derive(Clone)]
@@ -225,6 +227,7 @@ impl BackendEvent {
             BackendEvent::RetryWithoutOsSso => "RetryWithoutOsSso".into(),
             BackendEvent::PersonalSession(_) => "PersonalSession".into(),
             BackendEvent::PersonalActivity(_) => "PersonalActivity".into(),
+            BackendEvent::PersonalSyncWake(_) => "PersonalSyncWake".into(),
         }
     }
 }
@@ -598,11 +601,20 @@ async fn supervise(
 ) {
     let _ = events.send(BackendEvent::Connection(ConnectionState::Connecting));
     if matches!(context, TeamsContext::Personal) {
+        let sync_wake = Arc::new(tokio::sync::Notify::new());
         let _ = events.send(BackendEvent::PersonalActivity(PersonalActivity {
             activity,
             presence,
         }));
-        crate::personal_sync::supervise_personal(store, transport, events, personal_account).await;
+        let _ = events.send(BackendEvent::PersonalSyncWake(sync_wake.clone()));
+        crate::personal_sync::supervise_personal(
+            store,
+            transport,
+            events,
+            personal_account,
+            sync_wake,
+        )
+        .await;
         return;
     }
     let home = Home::connect(account, transport, &events).await;
@@ -1917,14 +1929,16 @@ fn event_resync(kind: &EventKind, unknown: bool) -> Option<Resync> {
 /// Joining a large meeting sends one activity per person. They share one read.
 const ACTIVITY_WAIT: Duration = Duration::from_millis(500);
 
-/// True for the first activity of a chat until [`ACTIVITY_WAIT`] is over.
-async fn waits_for_more_activity(conversation_id: &str) -> bool {
-    static WAITING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-    if !WAITING.lock().unwrap().insert(conversation_id.to_owned()) {
+/// True for the first activity of a chat until [`ACTIVITY_WAIT`] is over. Two loaded accounts or
+/// orgs can be in the same chat, and each reads it for itself.
+async fn waits_for_more_activity(store: &Arc<Store>, conversation_id: &str) -> bool {
+    static WAITING: Mutex<BTreeSet<(usize, String)>> = Mutex::new(BTreeSet::new());
+    let chat = (Arc::as_ptr(store) as usize, conversation_id.to_owned());
+    if !WAITING.lock().unwrap().insert(chat.clone()) {
         return false;
     }
     tokio::time::sleep(ACTIVITY_WAIT).await;
-    WAITING.lock().unwrap().remove(conversation_id);
+    WAITING.lock().unwrap().remove(&chat);
     true
 }
 
@@ -1941,7 +1955,7 @@ async fn handle_message_event(
         return;
     };
     if let RefreshPlan::Activity { conversation_id } = &plan
-        && !waits_for_more_activity(conversation_id).await
+        && !waits_for_more_activity(engine.store(), conversation_id).await
     {
         return;
     }
@@ -2050,12 +2064,12 @@ async fn calendar_loop(account: Account, session: Session, store: Arc<Store>, ev
         };
         let mut fetched_accounts = accounts.clone();
         let mut combined = Vec::new();
-        let mut outlook_failed = false;
+        let mut failed_sources = Vec::new();
         if accounts.outlook_selected {
             match calendar.calendar_view(start, end).await {
                 Ok(fetched) => combined.extend(fetched),
                 Err(error) => {
-                    outlook_failed = true;
+                    failed_sources.push(CalendarSource::Outlook);
                     events.record(format!(
                         "calls: outlook calendar not loaded: {}",
                         shorten(&error.to_string())
@@ -2078,6 +2092,9 @@ async fn calendar_loop(account: Account, session: Session, store: Arc<Store>, ev
                 // Only refreshed tokens: a calendar toggle made during the fetch stays.
                 let _ = store::merge_google_tokens(&store, &fetched_accounts);
                 combined.extend(google_events);
+                if !account_errors.is_empty() {
+                    failed_sources.push(CalendarSource::Google);
+                }
                 for message in account_errors {
                     events.record(format!(
                         "calls: google account not loaded: {}",
@@ -2085,11 +2102,15 @@ async fn calendar_loop(account: Account, session: Session, store: Arc<Store>, ev
                     ));
                 }
             }
-            Err(error) => events.record(format!(
-                "calls: google calendar not loaded: {}",
-                shorten(&error)
-            )),
+            Err(error) => {
+                failed_sources.push(CalendarSource::Google);
+                events.record(format!(
+                    "calls: google calendar not loaded: {}",
+                    shorten(&error)
+                ));
+            }
         }
+        let outlook_failed = failed_sources.contains(&CalendarSource::Outlook);
         if combined.is_empty() && outlook_failed && !accounts.has_google() {
             continue;
         }
@@ -2106,8 +2127,12 @@ async fn calendar_loop(account: Account, session: Session, store: Arc<Store>, ev
                 calendar_id: accounts.home.calendar_id.as_str(),
             })
         };
-        let merged = chatsvc::merge_calendar_events(combined, home);
-        if events.send(BackendEvent::Calendar(merged)).is_err() {
+        let load = AgendaLoad {
+            events: chatsvc::merge_calendar_events(combined, home),
+            window: start..end,
+            failed_sources,
+        };
+        if events.send(BackendEvent::Calendar(load)).is_err() {
             return;
         }
     }
@@ -2511,12 +2536,18 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn activities_that_come_together_are_read_once() {
-        let (first, second) = tokio::join!(
-            waits_for_more_activity("together"),
-            waits_for_more_activity("together")
+        let [store, other] = [(); 2].map(|()| Arc::new(Store::open_in_memory().unwrap()));
+        let (first, second, elsewhere) = tokio::join!(
+            waits_for_more_activity(&store, "together"),
+            waits_for_more_activity(&store, "together"),
+            waits_for_more_activity(&other, "together")
         );
         assert!(first && !second);
-        assert!(waits_for_more_activity("together").await, "a later one");
+        assert!(elsewhere, "another account in the same chat");
+        assert!(
+            waits_for_more_activity(&store, "together").await,
+            "a later one"
+        );
     }
 
     #[test]

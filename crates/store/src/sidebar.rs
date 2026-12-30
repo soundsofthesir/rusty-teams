@@ -8,8 +8,9 @@ use rusqlite::params;
 
 use crate::error::Result;
 use crate::models::{
-    ChannelMentions, ChannelNotificationLevel, ChannelNotifications, ChannelRecord,
-    ChannelTabRecord, Sidebar, SidebarTeam, TeamLayoutRecord, TeamRecord, TeamRights,
+    ChannelAccess, ChannelLock, ChannelMentions, ChannelNotificationLevel, ChannelNotifications,
+    ChannelRecord, ChannelTabRecord, Sidebar, SidebarTeam, TeamLayoutRecord, TeamRecord,
+    TeamRights,
 };
 use crate::store::Store;
 use crate::teams::channel_from_row;
@@ -30,6 +31,12 @@ struct ChannelRow {
     hidden: bool,
     threaded: bool,
     notifications: ChannelNotifications,
+    access: ChannelAccess,
+}
+
+fn lock_from_row(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Option<ChannelLock>> {
+    let key: Option<String> = row.get(index)?;
+    Ok(key.as_deref().and_then(ChannelLock::from_key))
 }
 
 impl Store {
@@ -42,7 +49,7 @@ impl Store {
                         COALESCE(team_layout.owner, 0), COALESCE(team_layout.add_channel, 0),
                         COALESCE(team_layout.add_private_channel, 0),
                         COALESCE(team_layout.edit_channel, 0), COALESCE(team_layout.delete_channel, 0),
-                        COALESCE(team_layout.leave, 0)
+                        COALESCE(team_layout.leave, 0), COALESCE(team_layout.add_workflow, 0)
                  FROM teams LEFT JOIN team_layout ON team_layout.team_id = teams.id",
             )?
             .query_map([], |row| {
@@ -60,6 +67,7 @@ impl Store {
                         edit_channel: row.get(7)?,
                         delete_channel: row.get(8)?,
                         leave: row.get(9)?,
+                        add_workflow: row.get(10)?,
                     },
                 })
             })?
@@ -78,7 +86,9 @@ impl Store {
                         COALESCE(channel_layout.general, name = ?1), COALESCE(channel_layout.hidden, 0),
                         COALESCE(channel_layout.notification_level, 'feed'),
                         COALESCE(channel_layout.include_replies, 0),
-                        COALESCE(channel_layout.threaded, 0)
+                        COALESCE(channel_layout.threaded, 0),
+                        COALESCE(channel_layout.can_leave, 0),
+                        channel_layout.post_lock, channel_layout.reply_lock
                  FROM channels LEFT JOIN channel_layout ON channel_layout.channel_id = channels.id",
             )?
             .query_map(params![GENERAL_FALLBACK_NAME], |row| {
@@ -91,6 +101,11 @@ impl Store {
                         include_replies: row.get(9)?,
                     },
                     threaded: row.get(10)?,
+                    access: ChannelAccess {
+                        can_leave: row.get(11)?,
+                        post_lock: lock_from_row(row, 12)?,
+                        reply_lock: lock_from_row(row, 13)?,
+                    },
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -136,6 +151,7 @@ impl Store {
                 threaded_channel_ids: Vec::new(),
                 notifications: HashMap::new(),
                 mentions: HashMap::new(),
+                access: HashMap::new(),
             })
             .collect();
         let team_index: HashMap<String, usize> = teams
@@ -146,6 +162,9 @@ impl Store {
         for row in channel_rows {
             if let Some(&index) = team_index.get(&row.channel.team_id) {
                 let team = &mut teams[index];
+                if row.access != ChannelAccess::default() {
+                    team.access.insert(row.channel.id.clone(), row.access);
+                }
                 if row.hidden {
                     team.hidden_channel_ids.push(row.channel.id.clone());
                 }
@@ -178,8 +197,8 @@ impl Store {
         {
             let mut team_insert = transaction.prepare_cached(
                 "INSERT OR REPLACE INTO team_layout
-                    (team_id, position, hidden, owner, add_channel, add_private_channel, edit_channel, delete_channel, leave)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    (team_id, position, hidden, owner, add_channel, add_private_channel, edit_channel, delete_channel, leave, add_workflow)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?;
             let mut thread_insert = transaction.prepare_cached(
                 // Reject ambiguous layouts. A second General designation invalidates the mapping.
@@ -188,8 +207,8 @@ impl Store {
             )?;
             let mut channel_insert = transaction.prepare_cached(
                 "INSERT OR REPLACE INTO channel_layout
-                    (channel_id, general, hidden, notification_level, include_replies, substrate_group_id, threaded, external_members)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    (channel_id, general, hidden, notification_level, include_replies, substrate_group_id, threaded, external_members, can_leave, post_lock, reply_lock)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?;
             let mut tab_insert = transaction.prepare_cached(
                 "INSERT OR REPLACE INTO channel_tabs (channel_id, position, tab_id, name, definition_id, open_url)
@@ -205,7 +224,8 @@ impl Store {
                     team.rights.add_private_channel,
                     team.rights.edit_channel,
                     team.rights.delete_channel,
-                    team.rights.leave
+                    team.rights.leave,
+                    team.rights.add_workflow
                 ])?;
                 for channel in &team.channels {
                     if channel.general {
@@ -219,7 +239,10 @@ impl Store {
                         channel.notifications.include_replies,
                         channel.substrate_group_id,
                         channel.threaded,
-                        channel.external_members
+                        channel.external_members,
+                        channel.access.can_leave,
+                        channel.access.post_lock.map(ChannelLock::key),
+                        channel.access.reply_lock.map(ChannelLock::key)
                     ])?;
                     for (tab_position, tab) in channel.tabs.iter().enumerate() {
                         tab_insert.execute(params![
@@ -293,6 +316,14 @@ impl Store {
         self.lock()?.execute(
             "UPDATE channels SET name = ?2 WHERE id = ?1",
             params![channel_id, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn rename_team(&self, team_id: &str, name: &str) -> Result<()> {
+        self.lock()?.execute(
+            "UPDATE teams SET name = ?2 WHERE id = ?1",
+            params![team_id, name],
         )?;
         Ok(())
     }
@@ -596,6 +627,7 @@ mod tests {
             substrate_group_id: None,
             threaded,
             external_members: false,
+            access: Default::default(),
         };
         assert!(
             !store.channel_threaded("19:a").unwrap(),

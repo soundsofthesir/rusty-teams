@@ -73,7 +73,7 @@ pub fn utc_of(zone: &impl TimeZone, date: NaiveDate, time: NaiveTime) -> Option<
         .map(|moment| moment.with_timezone(&Utc))
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormValues {
     pub subject: String,
     pub date: Option<NaiveDate>,
@@ -508,6 +508,21 @@ impl AppState {
             let _ = sender.send(outcome);
         });
         receiver
+    }
+
+    /// The service sends no names for the people in the options.
+    pub fn with_option_names(
+        &self,
+        mut options: calling::MeetingOptions,
+    ) -> calling::MeetingOptions {
+        if let Some(people) = &mut options.co_organizers {
+            let names = self
+                .store
+                .display_names(&people.object_ids())
+                .unwrap_or_default();
+            people.name_people(|user_id| names.get(user_id).cloned());
+        }
+        options
     }
 
     pub fn event_meeting_options(

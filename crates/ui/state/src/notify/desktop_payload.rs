@@ -323,6 +323,7 @@ mod tests {
             agent: None,
             status_change: false,
             mail: false,
+            event: None,
             reminder: false,
             urgent,
             os_sound: false,

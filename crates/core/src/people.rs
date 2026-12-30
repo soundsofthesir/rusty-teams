@@ -539,6 +539,26 @@ impl<R: Remote> SyncEngine<R> {
             .unwrap_or_default()
     }
 
+    /// The people of a channel as (user id, name), without its bots.
+    pub async fn channel_people(&self, channel: &str) -> Result<Vec<(String, String)>> {
+        let Conversation::Channel { team_id } = self.resolve_stored(channel)? else {
+            return Err(Error::Unsupported("the people of a chat"));
+        };
+        let roster = self.cached_channel_roster(&team_id, channel).await;
+        let Some(Roster::Members(people)) = roster.as_deref() else {
+            return Err(Error::Unsupported("the people of this channel"));
+        };
+        Ok(people
+            .iter()
+            .filter_map(|candidate| match candidate {
+                MentionCandidate::Person(person) => {
+                    Some((person.user_id.clone(), person.display_name.clone()))
+                }
+                _ => None,
+            })
+            .collect())
+    }
+
     async fn cached_channel_roster(&self, team: &str, channel: &str) -> Option<Arc<Roster>> {
         lookup(&self.mention_cache.channels, channel, async {
             match self.channel_roster_candidates(team, channel).await {
@@ -1084,6 +1104,11 @@ fn directory_person(user: User) -> PersonCandidate {
 /// The directory matched it on a field we do not hold, like the alias "bto"; Teams lists it too.
 const DIRECTORY_MATCH_TIER: u8 = 5;
 
+/// Teams offers Everyone up to these sizes: `maxAtMentionEveryoneGroupChatRosterSize` and
+/// `maxAtMentionEveryoneMeetingChatRosterSize`.
+const MAX_EVERYONE_IN_GROUP: usize = 250;
+const MAX_EVERYONE_IN_MEETING: usize = 1000;
+
 /// Teams offers Everyone in group and meeting chats whatever is typed.
 pub(crate) fn everyone_entry(
     store: &store::Store,
@@ -1092,9 +1117,14 @@ pub(crate) fn everyone_entry(
     Ok(store
         .chat(conversation_id)?
         .filter(|chat| {
-            [GROUP_CHAT_KIND, MEETING_CHAT_KIND]
-                .iter()
-                .any(|kind| chat.kind.eq_ignore_ascii_case(kind))
+            [
+                (GROUP_CHAT_KIND, MAX_EVERYONE_IN_GROUP),
+                (MEETING_CHAT_KIND, MAX_EVERYONE_IN_MEETING),
+            ]
+            .iter()
+            .any(|(kind, limit)| {
+                chat.kind.eq_ignore_ascii_case(kind) && chat.members.len() <= *limit
+            })
         })
         .map(|chat| MentionCandidate::Everyone { chat_id: chat.id }))
 }
