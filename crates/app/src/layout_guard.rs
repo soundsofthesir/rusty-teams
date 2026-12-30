@@ -5719,6 +5719,26 @@ pub(crate) mod frames {
     }
 
     #[gpui_kit::test]
+    fn keys_of_the_hidden_chat_leave_the_mail_alone(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.dispatch_action(OpenOutlook);
+        visual.update(|_, cx| state.update(cx, |state, cx| state.compose_outlook_mail(cx)));
+        collect(&mut visual, Some(OUTLOOK_COMPOSE_TAG));
+        let text = visual.debug_bounds("outlook-compose/text").unwrap();
+        visual.simulate_click(text.center(), Default::default());
+        visual.simulate_input("Hel");
+        visual.simulate_keystrokes("secondary-/");
+        visual.run_until_parked();
+        visual.simulate_input("lo");
+        visual.update(|_, cx| {
+            let compose = state.read(cx).outlook.compose.as_ref();
+            assert_eq!(compose.unwrap().text.text, "Hello");
+        });
+    }
+
+    #[gpui_kit::test]
     fn a_typed_recipient_that_is_no_address_stops_the_mail(cx: &mut TestAppContext) {
         let (handle, state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);

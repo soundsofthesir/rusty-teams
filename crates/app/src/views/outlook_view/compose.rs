@@ -14,6 +14,7 @@ use super::recipients::{RecipientEvent, RecipientField};
 use super::skin::skin;
 use crate::app_state::{AppEvent, AppState};
 use crate::i18n::{tr, tr_with};
+use crate::views::shortcuts::{OpenHeaderTab, ShowCommands, ToggleDetails};
 use crate::views::widgets::icon;
 use app_composer::views::attachment_tray::{
     Destination, PasteAction, paste_action, prepare_pasted_image,
@@ -503,6 +504,10 @@ impl Render for ComposePane {
                     cx.stop_propagation();
                 }
             }))
+            // Keys of the chat behind this tab stop here, so the mail keeps the focus.
+            .on_action(|_: &ShowCommands, _, _| {})
+            .on_action(|_: &ToggleDetails, _, _| {})
+            .on_action(|_: &OpenHeaderTab, _, _| {})
             .child(self.card(step, error, &files, fill, cx))
             .children(self.quoted_card())
     }
