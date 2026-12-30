@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::error::Result;
 use crate::sdp::parse;
@@ -39,17 +39,24 @@ struct Section {
     kind: String,
     mid: String,
     direction_line: Option<usize>,
+    start: usize,
+    end: usize,
 }
 
 fn sections(lines: &[String]) -> Vec<Section> {
     let mut found: Vec<Section> = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         if let Some(rest) = line.strip_prefix("m=") {
+            if let Some(previous) = found.last_mut() {
+                previous.end = index;
+            }
             let kind = rest.split(' ').next().unwrap_or_default().to_owned();
             found.push(Section {
                 kind,
                 mid: String::new(),
                 direction_line: None,
+                start: index,
+                end: lines.len(),
             });
         } else if let Some(section) = found.last_mut() {
             if let Some(mid) = line.strip_prefix("a=mid:") {
@@ -123,6 +130,53 @@ pub fn stop_sending_on(sdp: &str, mid: &str) -> String {
     lines.join(newline)
 }
 
+/// Rejects `mid` in a browser SDP answer (`m=<kind> 0`, `a=inactive`, dropped from `BUNDLE`)
+/// so libwebrtc stops the transceiver immediately instead of leaving it open as `inactive`.
+pub fn reject_line(sdp: &str, mid: &str) -> String {
+    let newline = if sdp.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = sdp
+        .split('\n')
+        .map(|line| line.trim_end_matches('\r').to_owned())
+        .collect();
+    let mut rejected = false;
+    let mut drop_indices = Vec::new();
+    for section in sections(&lines) {
+        if section.mid != mid {
+            continue;
+        }
+        rejected = true;
+        let parts: Vec<&str> = lines[section.start].splitn(4, ' ').collect();
+        if parts.len() == 4 {
+            lines[section.start] = format!("{} 0 {} {}", parts[0], parts[2], parts[3]);
+        }
+        if let Some(direction_line) = section.direction_line {
+            lines[direction_line] = format!("a={INACTIVE}");
+        }
+        for index in (section.start + 1)..section.end {
+            let line = &lines[index];
+            if line.starts_with("a=ssrc:")
+                || line.starts_with("a=ssrc-group:")
+                || line.starts_with("a=msid:")
+            {
+                drop_indices.push(index);
+            }
+        }
+    }
+    if !rejected {
+        return sdp.to_owned();
+    }
+    for index in drop_indices.into_iter().rev() {
+        lines.remove(index);
+    }
+    for line in &mut lines {
+        if let Some(mids) = line.strip_prefix("a=group:BUNDLE ") {
+            let kept: Vec<&str> = mids.split_whitespace().filter(|m| *m != mid).collect();
+            *line = format!("a=group:BUNDLE {}", kept.join(" "));
+        }
+    }
+    lines.join(newline)
+}
+
 fn mirrored(direction: &str) -> &'static str {
     match direction {
         "sendonly" => "recvonly",
@@ -147,8 +201,62 @@ pub fn keep_media_running(browser_answer: &str, browser_offer: &str) -> String {
     rewrite_directions(browser_answer, |line| offered.get(line.mid).copied())
 }
 
+/// Keeps non-rejected audio lines sending in libwebrtc when a remote answer
+/// downgrades audio to `inactive` or `sendonly`. libwebrtc does not restart an
+/// `AudioSendStream` once an inactive/recvonly local negotiation stops it.
+pub fn keep_audio_running(browser_answer: &str, browser_offer: &str) -> String {
+    let offer_lines: Vec<String> = browser_offer
+        .split('\n')
+        .map(|line| line.trim_end_matches('\r').to_owned())
+        .collect();
+    let offered: HashMap<String, &'static str> = sections(&offer_lines)
+        .into_iter()
+        .filter(|section| section.kind == "audio")
+        .filter_map(|section| {
+            let port = offer_lines[section.start].split(' ').nth(1)?;
+            if port == REJECTED_PORT {
+                return None;
+            }
+            let direction = offer_lines[section.direction_line?].strip_prefix("a=")?;
+            matches!(direction, "sendrecv" | "sendonly")
+                .then_some((section.mid, mirrored(direction)))
+        })
+        .collect();
+    let answer_lines: Vec<String> = browser_answer
+        .split('\n')
+        .map(|line| line.trim_end_matches('\r').to_owned())
+        .collect();
+    let rejected: HashSet<String> = sections(&answer_lines)
+        .into_iter()
+        .filter(|section| {
+            section.kind == "audio"
+                && answer_lines[section.start].split(' ').nth(1) == Some(REJECTED_PORT)
+        })
+        .map(|section| section.mid)
+        .collect();
+    rewrite_directions(browser_answer, |line| {
+        (line.kind == "audio" && !rejected.contains(line.mid))
+            .then(|| offered.get(line.mid).copied())
+            .flatten()
+    })
+}
+
 pub fn all_inactive(sdp: &str) -> String {
     rewrite_directions(sdp, |_| Some(INACTIVE))
+}
+
+/// Whether every non-rejected audio section in `teams_sdp` refuses our
+/// outgoing audio (`inactive` or `sendonly`).
+pub fn is_audio_inactive(teams_sdp: &str) -> bool {
+    parse(teams_sdp).is_ok_and(|description| {
+        let mut audio = description
+            .media
+            .iter()
+            .filter(|line| line.kind == "audio" && line.port != REJECTED_PORT)
+            .peekable();
+        audio.peek().is_some()
+            && audio.all(|line| matches!(line.direction(), Some(INACTIVE | "sendonly")))
+    })
 }
 
 pub fn is_hold(teams_sdp: &str) -> Result<bool> {
@@ -177,18 +285,24 @@ pub fn offer_sends_video(teams_sdp: &str) -> bool {
     })
 }
 
-pub fn offer_modalities(video: bool, sharing: bool) -> Vec<String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareModality {
+    None,
+    Viewer,
+    Sharer,
+}
+
+pub fn offer_modalities(video: bool, sharing: ShareModality) -> Vec<String> {
     let mut modalities = accepted_modalities(video);
-    // Like the Teams web client: without a share of our own we view others'.
-    // Without `ScreenViewer` the mixer forwards no remote screen video.
-    modalities.push(
-        if sharing {
-            SCREEN_SHARER
-        } else {
-            SCREEN_VIEWER
-        }
-        .to_owned(),
-    );
+    // Matches Teams `getSignalingMediaTypes`: `ScreenSharer` when sending a
+    // share (`sendonly`), `ScreenViewer` when receiving a share or on a
+    // conference/mixer leg (without `ScreenViewer` the mixer forwards no
+    // remote screen video), and neither on a direct 1:1 leg when nobody shares.
+    match sharing {
+        ShareModality::Sharer => modalities.push(SCREEN_SHARER.to_owned()),
+        ShareModality::Viewer => modalities.push(SCREEN_VIEWER.to_owned()),
+        ShareModality::None => {}
+    }
     modalities
 }
 
@@ -210,6 +324,25 @@ mod tests {
         let sdp = "v=0\r\nm=audio 9 RTP 0\r\na=mid:0\r\na=sendrecv\r\nm=video 9 RTP 96\r\na=mid:2\r\na=recvonly\r\n";
         assert_eq!(super::direction_of(sdp, "2").as_deref(), Some("recvonly"));
         assert_eq!(super::direction_of(sdp, "7"), None);
+    }
+
+    #[test]
+    fn reject_line_zeros_port_drops_ssrcs_and_removes_mid_from_bundle() {
+        let sdp = "v=0\r\na=group:BUNDLE 0 1 3\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendrecv\r\nm=video 9 UDP/TLS/RTP/SAVPF 107\r\na=mid:1\r\na=sendrecv\r\nm=video 9 UDP/TLS/RTP/SAVPF 107 99\r\na=mid:3\r\na=sendonly\r\na=msid:screen t\r\na=ssrc-group:FID 1 2\r\na=ssrc:1 cname:x\r\n";
+        let rejected = super::reject_line(sdp, "3");
+        assert!(rejected.contains("a=group:BUNDLE 0 1\r\n"));
+        assert!(rejected.contains("m=video 0 UDP/TLS/RTP/SAVPF 107 99\r\n"));
+        assert_eq!(
+            super::direction_of(&rejected, "3").as_deref(),
+            Some("inactive")
+        );
+        assert!(!rejected.contains("a=ssrc:"));
+        assert!(!rejected.contains("a=ssrc-group:"));
+        assert!(!rejected.contains("a=msid:screen"));
+        assert_eq!(
+            super::direction_of(&rejected, "1").as_deref(),
+            Some("sendrecv")
+        );
     }
 
     #[test]
@@ -283,6 +416,33 @@ mod tests {
     }
 
     #[test]
+    fn keep_audio_running_preserves_only_non_rejected_audio_lines() {
+        let answer = all_inactive(&OFFER.replace("a=setup:actpass", "a=setup:passive"));
+        let kept = keep_audio_running(&answer, OFFER);
+        assert_eq!(directions(&kept), vec!["sendrecv", "inactive", "inactive"]);
+        let rejected_audio = answer.replace("m=audio 9 ", "m=audio 0 ");
+        let kept_rejected = keep_audio_running(&rejected_audio, OFFER);
+        assert_eq!(
+            directions(&kept_rejected),
+            vec!["inactive", "inactive", "inactive"]
+        );
+    }
+
+    #[test]
+    fn is_audio_inactive_detects_inactive_and_sendonly_audio_only() {
+        assert!(is_audio_inactive(&all_inactive(OFFER)));
+        assert!(!is_audio_inactive(OFFER));
+        let sendonly_audio =
+            rewrite_directions(OFFER, |line| (line.kind == "audio").then_some("sendonly"));
+        assert!(is_audio_inactive(&sendonly_audio));
+        let recvonly_audio =
+            rewrite_directions(OFFER, |line| (line.kind == "audio").then_some("recvonly"));
+        assert!(!is_audio_inactive(&recvonly_audio));
+        let rejected_audio = all_inactive(OFFER).replace("m=audio 9 ", "m=audio 0 ");
+        assert!(!is_audio_inactive(&rejected_audio));
+    }
+
+    #[test]
     fn a_hold_is_every_audio_and_video_line_inactive() {
         assert!(is_hold(&all_inactive(OFFER)).unwrap());
         assert!(!is_hold(OFFER).unwrap());
@@ -326,8 +486,12 @@ mod tests {
     #[test]
     fn an_offer_without_a_share_of_our_own_views_screen_shares() {
         assert_eq!(
-            super::offer_modalities(false, false),
+            super::offer_modalities(false, ShareModality::Viewer),
             vec!["Audio", "ScreenViewer"]
+        );
+        assert_eq!(
+            super::offer_modalities(true, ShareModality::Viewer),
+            vec!["Audio", "Video", "ScreenViewer"]
         );
     }
 
@@ -336,11 +500,19 @@ mod tests {
         assert_eq!(accepted_modalities(false), vec!["Audio"]);
         assert_eq!(accepted_modalities(true), vec!["Audio", "Video"]);
         assert_eq!(
-            super::offer_modalities(false, true),
+            super::offer_modalities(false, ShareModality::None),
+            vec!["Audio"]
+        );
+        assert_eq!(
+            super::offer_modalities(true, ShareModality::None),
+            vec!["Audio", "Video"]
+        );
+        assert_eq!(
+            super::offer_modalities(false, ShareModality::Sharer),
             vec!["Audio", "ScreenSharer"]
         );
         assert_eq!(
-            super::offer_modalities(true, true),
+            super::offer_modalities(true, ShareModality::Sharer),
             vec!["Audio", "Video", "ScreenSharer"]
         );
     }

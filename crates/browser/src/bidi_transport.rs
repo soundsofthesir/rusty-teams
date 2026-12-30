@@ -124,12 +124,12 @@ impl Transport for BidiTransport {
         })
     }
 
-    fn diagnose(&self) -> BoxFuture<'_, Result<Diagnosis>> {
+    fn diagnose(&self, apps: &'static [App]) -> BoxFuture<'_, Result<Diagnosis>> {
         Box::pin(async move {
             let contexts = self.contexts().await?;
             Ok(Diagnosis {
                 login_pending: contexts.iter().any(|context| is_login_url(&context.url)),
-                app_tab_open: App::ALL
+                app_tab_open: apps
                     .iter()
                     .any(|&app| contexts.iter().any(|context| is_app_url(app, &context.url))),
             })
@@ -313,6 +313,29 @@ async fn translate(
             "{other} is not available over WebDriver BiDi"
         ))),
     }
+}
+
+/// Cookies from every open Firefox tab, in the CDP shape `Storage.getCookies` answers.
+pub(crate) async fn all_cookies(bidi: &Bidi) -> std::result::Result<Value, BrowserError> {
+    let mut collected = Vec::new();
+    for context in bidi.contexts().await? {
+        let page = cookies(bidi, &context.id).await?;
+        if let Some(page) = page["cookies"].as_array() {
+            collected.extend(page.iter().cloned());
+        }
+    }
+    Ok(json!({"cookies": collected}))
+}
+
+/// Writes `Storage.setCookies` parameters through BiDi.
+pub(crate) async fn set_cookies(
+    bidi: &Bidi,
+    params: &Value,
+) -> std::result::Result<(), BrowserError> {
+    for cookie in params["cookies"].as_array().into_iter().flatten() {
+        set_cookie(bidi, cookie).await?;
+    }
+    Ok(())
 }
 
 /// `Storage.getCookies` for one tab, answered in the CDP shape `session::msal_key` reads.
@@ -540,7 +563,7 @@ mod tests {
     #[tokio::test]
     async fn the_key_gets_its_expiry_before_firefox_is_asked_to_quit() {
         let (port, methods) = fake_firefox(true).await;
-        let bidi = Bidi::new(port);
+        let bidi = Bidi::new(port.into());
         keep_msal_cache_key(&bidi).await.unwrap();
         quit(&bidi).await.unwrap();
         let methods = methods.lock().unwrap().clone();
@@ -551,7 +574,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_quit_is_an_error() {
         let (port, _) = fake_firefox(false).await;
-        let bidi = Bidi::new(port);
+        let bidi = Bidi::new(port.into());
         assert!(quit(&bidi).await.is_err());
     }
 

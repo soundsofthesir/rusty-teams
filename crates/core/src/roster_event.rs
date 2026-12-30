@@ -2,14 +2,20 @@ use chatsvc::{ThreadActivity, ThreadActivityKind};
 use chrono::{DateTime, Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use store::{MemberRecord, MessageRecord};
+use store::{MemberRecord, MessageRecord, UNRESOLVED_NAME_PREFIX};
 
 const MEMBERS_ADDED_TYPE: &str = "#microsoft.graph.membersAddedEventMessageDetail";
 const MEMBERS_DELETED_TYPE: &str = "#microsoft.graph.membersDeletedEventMessageDetail";
 const MEMBERS_LEFT_TYPE: &str = "#microsoft.graph.membersLeftEventMessageDetail";
 const CHAT_RENAMED_TYPE: &str = "#microsoft.graph.chatRenamedEventMessageDetail";
 const APP_INSTALLED_TYPE: &str = "#microsoft.graph.teamsAppInstalledEventMessageDetail";
-const UNRESOLVED_NAME_PREFIX: &str = "orgid:";
+const APP_REMOVED_TYPE: &str = "#microsoft.graph.teamsAppRemovedEventMessageDetail";
+const MESSAGE_PINNED_TYPE: &str = "#microsoft.graph.messagePinnedEventMessageDetail";
+const MESSAGE_UNPINNED_TYPE: &str = "#microsoft.graph.messageUnpinnedEventMessageDetail";
+const PICTURE_CHANGED_TYPE: &str = "chatPictureChanged";
+const RETENTION_DELETED_TYPE: &str = "retentionDeleted";
+const EARLIER_HIDDEN_TYPE: &str = "earlierMessagesHidden";
+const CHANNEL_SUFFIXES: [&str; 2] = ["@thread.tacv2", "@thread.skype"];
 const DAY_SECONDS: i64 = 86_400;
 const UNNAMED_APP: &str = "an app";
 
@@ -22,6 +28,14 @@ pub enum RosterChange {
     AppAdded,
     Invited,
     MeetingNamed,
+    AppRemoved,
+    MessagePinned,
+    MessageUnpinned,
+    PictureChanged,
+    /// A retention rule of the organization deleted older messages.
+    RetentionDeleted,
+    /// The messages from before the user joined stay hidden.
+    EarlierHidden,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -39,12 +53,19 @@ pub struct RosterEvent {
     pub initiator_name: Option<String>,
     pub member_ids: Vec<String>,
     pub member_names: Vec<Option<String>>,
+    /// Members the event names without an id, as a guest can be: not in `member_ids`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unknown_members: usize,
     #[serde(default)]
     pub history: SharedHistory,
     #[serde(default)]
     pub topic: Option<String>,
     #[serde(default)]
     pub app_name: Option<String>,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,6 +76,10 @@ struct StoredRoster {
 impl RosterEvent {
     pub fn from_graph(detail: &Value, created_at: Option<DateTime<Utc>>) -> Option<RosterEvent> {
         let kind = detail.get("@odata.type")?.as_str()?;
+        let listed = detail
+            .get("members")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
         let members: Vec<(String, Option<String>)> = detail
             .get("members")
             .and_then(Value::as_array)
@@ -81,6 +106,12 @@ impl RosterEvent {
             MEMBERS_DELETED_TYPE => RosterChange::Removed,
             CHAT_RENAMED_TYPE => RosterChange::Renamed,
             APP_INSTALLED_TYPE => RosterChange::AppAdded,
+            APP_REMOVED_TYPE => RosterChange::AppRemoved,
+            MESSAGE_PINNED_TYPE => RosterChange::MessagePinned,
+            MESSAGE_UNPINNED_TYPE => RosterChange::MessageUnpinned,
+            PICTURE_CHANGED_TYPE => RosterChange::PictureChanged,
+            RETENTION_DELETED_TYPE => RosterChange::RetentionDeleted,
+            EARLIER_HIDDEN_TYPE => RosterChange::EarlierHidden,
             _ => return None,
         };
         let history = match change {
@@ -92,6 +123,7 @@ impl RosterEvent {
             ),
             _ => SharedHistory::None,
         };
+        let unknown_members = listed - members.len();
         let (member_ids, member_names) = members.into_iter().unzip();
         Some(RosterEvent {
             change,
@@ -99,6 +131,7 @@ impl RosterEvent {
             initiator_id,
             member_ids,
             member_names,
+            unknown_members,
             history,
             topic: (change == RosterChange::Renamed)
                 .then(|| detail.get("chatDisplayName").and_then(Value::as_str))
@@ -106,13 +139,26 @@ impl RosterEvent {
                 .map(str::trim)
                 .filter(|topic| !topic.is_empty())
                 .map(str::to_owned),
-            app_name: (change == RosterChange::AppAdded)
+            app_name: matches!(change, RosterChange::AppAdded | RosterChange::AppRemoved)
                 .then(|| detail.get("teamsAppDisplayName").and_then(Value::as_str))
                 .flatten()
                 .map(str::trim)
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned),
         })
+    }
+
+    /// A change of members needs their names, and only chats show the other changes.
+    pub fn has_a_line_in(&self, conversation_id: &str) -> bool {
+        match self.change {
+            RosterChange::Added
+            | RosterChange::Removed
+            | RosterChange::Left
+            | RosterChange::Invited => !self.member_ids.is_empty(),
+            _ => !CHANNEL_SUFFIXES
+                .iter()
+                .any(|suffix| conversation_id.ends_with(suffix)),
+        }
     }
 
     pub fn from_thread_activity(activity: &ThreadActivity) -> RosterEvent {
@@ -130,6 +176,7 @@ impl RosterEvent {
             initiator_name: None,
             member_names: vec![None; member_ids.len()],
             member_ids,
+            unknown_members: 0,
             history: SharedHistory::None,
             topic,
             app_name: None,
@@ -185,6 +232,21 @@ impl RosterEvent {
             RosterChange::AppAdded => {
                 let app = self.app_name.as_deref().unwrap_or(UNNAMED_APP);
                 format!("{initiator} added {app} to the chat.")
+            }
+            RosterChange::AppRemoved => {
+                let app = self.app_name.as_deref().unwrap_or(UNNAMED_APP);
+                format!("{initiator} removed {app} from the chat.")
+            }
+            RosterChange::MessagePinned => format!("{initiator} pinned a message."),
+            RosterChange::MessageUnpinned => format!("{initiator} unpinned a message."),
+            RosterChange::PictureChanged => {
+                format!("{initiator} changed the group profile picture.")
+            }
+            RosterChange::RetentionDeleted => {
+                "We've deleted older messages due to your org's retention policy.".to_owned()
+            }
+            RosterChange::EarlierHidden => {
+                "You won't see messages that were sent before you joined the chat.".to_owned()
             }
             RosterChange::Added => match self.history {
                 SharedHistory::None => format!("{initiator} added {targets} to the chat."),
@@ -413,6 +475,7 @@ mod tests {
             initiator_name: Some("Daniel".to_owned()),
             member_ids: vec!["me".to_owned(), "nr".to_owned()],
             member_names: vec![Some("Daniel".to_owned()), Some("Nataliia".to_owned())],
+            unknown_members: 0,
             history: SharedHistory::None,
             topic: None,
             app_name: None,

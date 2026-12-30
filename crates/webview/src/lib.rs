@@ -16,6 +16,8 @@ mod main_embed;
 #[cfg(any(windows, test))]
 mod park;
 #[cfg(any(windows, test))]
+mod sign_in;
+#[cfg(any(windows, test))]
 mod sleep;
 #[cfg(windows)]
 mod transport;
@@ -28,7 +30,7 @@ pub use geometry::{EmbedBounds, local_cutouts};
 #[cfg(windows)]
 pub use host::{HostConfig, start};
 #[cfg(windows)]
-pub use main_embed::{EmbedHost, MainEmbed};
+pub use main_embed::{EmbedHost, MainEmbed, embed_host};
 #[cfg(windows)]
 pub use transport::{HostState, WebViewTransport};
 

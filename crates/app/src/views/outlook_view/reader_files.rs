@@ -12,11 +12,11 @@ use super::compose_files::file_chip;
 use super::reader::attachments_label;
 use super::skin::skin;
 use crate::app_state::AppState;
-use crate::downloads::{self, DownloadState};
-use crate::format;
 use crate::i18n::tr;
-use crate::outlook_mail::MailFiles;
 use crate::views::widgets::{icon, symbol};
+use app_base::downloads::{self, DownloadState};
+use app_base::format;
+use state::outlook_mail::MailFiles;
 
 pub const OUTLOOK_RECEIVED_TAG: &str = "outlook-reader/files";
 const SYMBOL_SIZE: f32 = 16.;

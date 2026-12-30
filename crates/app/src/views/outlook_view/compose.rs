@@ -14,9 +14,12 @@ use super::recipients::{RecipientEvent, RecipientField};
 use super::skin::skin;
 use crate::app_state::{AppEvent, AppState};
 use crate::i18n::{tr, tr_with};
-use crate::outlook_mail::{ComposeFiles, ComposeStep, ComposeText, FileSource, OutlookCompose};
-use crate::views::attachment_tray::{Destination, PasteAction, paste_action, prepare_pasted_image};
+use crate::views::shortcuts::{OpenHeaderTab, ShowCommands, ToggleDetails};
 use crate::views::widgets::icon;
+use app_composer::views::attachment_tray::{
+    Destination, PasteAction, paste_action, prepare_pasted_image,
+};
+use state::outlook_mail::{ComposeFiles, ComposeStep, ComposeText, FileSource, OutlookCompose};
 
 pub const OUTLOOK_COMPOSE_TAG: &str = "shell/islands/outlook/compose";
 pub const OUTLOOK_SEND_TAG: &str = "outlook-compose/send";
@@ -133,6 +136,15 @@ impl ComposePane {
         } else {
             self.to.update(cx, |to, cx| to.focus(window, cx));
         }
+    }
+
+    pub(super) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        let fields = [&self.to, &self.cc, &self.bcc];
+        fields
+            .iter()
+            .any(|field| field.read(cx).focused(window, cx))
+            || self.subject.focus_handle(cx).is_focused(window)
+            || self.text.focus_handle(cx).is_focused(window)
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -492,6 +504,10 @@ impl Render for ComposePane {
                     cx.stop_propagation();
                 }
             }))
+            // Keys of the chat behind this tab stop here, so the mail keeps the focus.
+            .on_action(|_: &ShowCommands, _, _| {})
+            .on_action(|_: &ToggleDetails, _, _| {})
+            .on_action(|_: &OpenHeaderTab, _, _| {})
             .child(self.card(step, error, &files, fill, cx))
             .children(self.quoted_card())
     }

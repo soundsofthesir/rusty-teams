@@ -47,6 +47,8 @@ struct Arguments {
     background: bool,
     stop_media_after: Option<Duration>,
     hold: Duration,
+    /// Prepares the join and clicks after this long, as the join preview does.
+    prepare: Option<Duration>,
     thread_out: Option<PathBuf>,
     wait_file: Option<PathBuf>,
 }
@@ -69,6 +71,7 @@ fn arguments() -> Arguments {
         background: false,
         stop_media_after: None,
         hold: Duration::from_secs(10),
+        prepare: None,
         thread_out: None,
         wait_file: None,
     };
@@ -113,6 +116,12 @@ fn arguments() -> Arguments {
                         .and_then(|value| value.parse().ok())
                         .unwrap_or(10),
                 )
+            }
+            "--prepare" => {
+                parsed.prepare = input
+                    .next()
+                    .and_then(|value| value.parse().ok())
+                    .map(Duration::from_secs)
             }
             "--thread-out" => parsed.thread_out = input.next().map(PathBuf::from),
             "--wait-file" => parsed.wait_file = input.next().map(PathBuf::from),
@@ -309,8 +318,34 @@ async fn run() {
     {
         check_resolve_by_id(&engine, created, &thread_id).await;
     }
-    let join_started = Instant::now();
-    let mut handle = engine.start_call(CallSpec::Meeting(target));
+    let mut join_started = Instant::now();
+    let mut handle = match arguments.prepare {
+        None => engine.start_call(CallSpec::Meeting(target)),
+        Some(wait) => {
+            let prepared = engine.prepare_meeting(target.clone());
+            tokio::time::sleep(wait).await;
+            let live = fetch_live_meeting(&session, &thread_id).await;
+            println!(
+                "# prepared for {wait:?}, others see a running meeting: {}",
+                matches!(live, Ok(Some(_)))
+            );
+            join_started = Instant::now();
+            let joined = prepared.join(
+                calling::camera::CameraStart::Off,
+                calling::DeviceChoice::SystemDefault,
+            );
+            match joined {
+                Ok((handle, click)) => {
+                    click.send();
+                    handle
+                }
+                Err(_) => {
+                    println!("# the prepared join was gone, joining the normal way");
+                    engine.start_call(CallSpec::Meeting(target))
+                }
+            }
+        }
+    };
 
     let mut connected_after = None;
     let mut roster_count = None;
@@ -466,7 +501,7 @@ async fn run() {
                 }
                 if hand_lower_due.is_some_and(|due| Instant::now() >= due) {
                     hand_lower_due = None;
-                    let _ = handle.commands.send(CallCommand::SetHand(false));
+                    let _ = handle.commands.send(CallCommand::LowerOwnHand);
                 }
                 if media_due.is_some_and(|due| Instant::now() >= due) {
                     media_due = None;
@@ -478,9 +513,9 @@ async fn run() {
                         let _ = handle.commands.send(CallCommand::Mute(MuteCommand::Unmute));
                     }
                     if arguments.extras {
-                        let _ = handle.commands.send(CallCommand::SetHand(true));
+                        let _ = handle.commands.send(CallCommand::RaiseHand(None));
                         for reaction in Reaction::ALL {
-                            let _ = handle.commands.send(CallCommand::SendReaction(reaction));
+                            let _ = handle.commands.send(CallCommand::SendReaction(reaction, None));
                         }
                         let _ = handle.commands.send(CallCommand::SetShareSound(true));
                         hand_lower_due = Some(Instant::now() + Duration::from_secs(6));
@@ -502,7 +537,7 @@ async fn run() {
                         let _ = handle.commands.send(CallCommand::SetBackground(BackgroundChoice::Blur));
                     }
                     if arguments.record {
-                        let _ = handle.commands.send(CallCommand::StartRecording { kind: if arguments.audio_only { RecordingKind::AudioOnly } else { RecordingKind::Video }, title: SUBJECT.to_owned() });
+                        let _ = handle.commands.send(CallCommand::StartRecording { kind: if arguments.audio_only { RecordingKind::AudioOnly } else { RecordingKind::Video }, title: SUBJECT.to_owned(), language: "en-US".to_owned() });
                     }
                     if arguments.whiteboard_state {
                         features.whiteboard_wait_until = Some(Instant::now() + WHITEBOARD_WAIT);

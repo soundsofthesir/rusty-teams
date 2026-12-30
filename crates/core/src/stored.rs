@@ -1,12 +1,14 @@
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 use chrono::{DateTime, Utc};
 use scraper::{ElementRef, Html};
 use serde::{Deserialize, Serialize};
-use store::MessageRecord;
+use store::{MessageRecord, UNRESOLVED_NAME_PREFIX, resolved_name};
 
 use crate::adaptive_card::{AdaptiveCard, card_content_text};
 use crate::ams_video::{thumbnail_video_url, video_thumbnail_url};
+use crate::edited_media::{PlacedMedia, placed_media, with_media};
 use crate::external_image::{external_image_url, is_giphy_url};
 use crate::forwarded::{
     ForwardHeader, ForwardInfo, forwarded_texts, inline_forwards, no_forward_header,
@@ -14,6 +16,7 @@ use crate::forwarded::{
 use crate::markdown::escape_html;
 use crate::mentions::MentionInput;
 use crate::spans::{Span, html_to_spans};
+use crate::voice_notes::VOICE_CARD_TYPE;
 
 const EMOJI_ITEMTYPE: &str = "schema.skype.com/Emoji";
 const REPLY_ITEMTYPE: &str = "schema.skype.com/Reply";
@@ -170,6 +173,10 @@ impl AttachmentInfo {
             .as_deref()
             .filter(|_| self.is_card())
             .and_then(AdaptiveCard::parse)
+            .map(|mut card| {
+                card.teams_app_id = self.teams_app_id.clone();
+                card
+            })
     }
 
     pub fn card_text(&self) -> Option<String> {
@@ -231,6 +238,26 @@ pub struct MentionInfo {
     pub group: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_kind: Option<GroupMentionKind>,
+    /// Somebody's shared contact info. It names them, but is no mention of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared_contact: bool,
+}
+
+impl MentionInfo {
+    /// The person who is notified.
+    pub fn mentioned_user(&self) -> Option<&str> {
+        self.user_id.as_deref().filter(|_| !self.shared_contact)
+    }
+
+    /// Only an application mention has a target that is neither a user nor a group.
+    pub(crate) fn bot_id(&self) -> Option<&str> {
+        if self.group || self.user_id.is_some() {
+            return None;
+        }
+        self.target_id
+            .as_deref()
+            .filter(|target_id| !target_id.contains(':'))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,22 +281,81 @@ impl GroupMentionKind {
     }
 }
 
+impl MentionInfo {
+    /// The composer token for this stored mention. `text` is the name as it appears after `@`.
+    pub fn edit_input(&self, text: &str) -> Option<MentionInput> {
+        if let Some(user_id) = self.user_id.as_deref() {
+            return Some(match self.shared_contact {
+                true => MentionInput::contact(user_id, text),
+                false => MentionInput::user(user_id, text),
+            });
+        }
+        let target = self.target_id.as_deref()?;
+        match self.group_kind {
+            Some(GroupMentionKind::Channel) => Some(MentionInput::channel(target, text)),
+            Some(GroupMentionKind::Chat) => Some(MentionInput::everyone(target, text)),
+            Some(GroupMentionKind::Team) => Some(MentionInput::team(target, text)),
+            Some(GroupMentionKind::Tag) => Some(MentionInput::tag(target, text)),
+            None => self
+                .bot_id()
+                .map(|bot_id| MentionInput::bot(bot_id, None, text)),
+        }
+    }
+}
+
+/// Files an edit adds, as the message has them once Teams took the edit.
+pub fn add_files(record: &mut MessageRecord, files: &[graph::FileReference]) {
+    if files.is_empty() {
+        return;
+    }
+    let mut listed = attachments(record);
+    for file in files {
+        listed.push(AttachmentInfo {
+            content_type: Some("reference".to_owned()),
+            name: Some(file.name.clone()),
+            url: Some(file.content_url.clone()),
+            text: None,
+            size: None,
+            quote: None,
+            id: Some(file.attachment_id.clone()),
+            content: None,
+            unavailable: false,
+            teams_app_id: None,
+        });
+        record.body_html.push_str(&format!(
+            r#"<attachment id="{}"></attachment>"#,
+            escape_html(&file.attachment_id)
+        ));
+    }
+    if let Ok(json) = serde_json::to_string(&listed) {
+        record.attachments_json = json;
+    }
+}
+
 pub fn attachments(record: &MessageRecord) -> Vec<AttachmentInfo> {
+    if matches!(record.attachments_json.trim(), "" | "[]") {
+        return Vec::new();
+    }
     let mut attachments: Vec<AttachmentInfo> =
         serde_json::from_str(&record.attachments_json).unwrap_or_default();
-    let mut seen_ids = HashSet::new();
-    attachments.retain(|attachment| {
-        attachment
-            .id
-            .as_ref()
-            .is_none_or(|id| seen_ids.insert(id.clone()))
-    });
+    if attachments.len() > 1 {
+        let mut seen_ids = HashSet::new();
+        attachments.retain(|attachment| {
+            attachment
+                .id
+                .as_ref()
+                .is_none_or(|id| seen_ids.insert(id.clone()))
+        });
+    }
     attachments
 }
 
 pub fn adaptive_cards(record: &MessageRecord) -> Vec<AdaptiveCard> {
-    attachments(record)
-        .iter()
+    adaptive_cards_from_attachments(&attachments(record))
+}
+
+pub fn adaptive_cards_from_attachments(all: &[AttachmentInfo]) -> Vec<AdaptiveCard> {
+    all.iter()
         .filter_map(AttachmentInfo::adaptive_card)
         .collect()
 }
@@ -282,10 +368,16 @@ pub fn card_texts(record: &MessageRecord) -> Vec<String> {
 }
 
 pub fn reactions(record: &MessageRecord) -> Vec<ReactionInfo> {
+    if matches!(record.reactions_json.trim(), "" | "[]") {
+        return Vec::new();
+    }
     serde_json::from_str(&record.reactions_json).unwrap_or_default()
 }
 
 pub fn mentions(record: &MessageRecord) -> Vec<MentionInfo> {
+    if matches!(record.mentions_json.trim(), "" | "[]") {
+        return Vec::new();
+    }
     let mut infos: Vec<MentionInfo> =
         serde_json::from_str(&record.mentions_json).unwrap_or_default();
     for (index, info) in infos.iter_mut().enumerate() {
@@ -306,6 +398,10 @@ pub fn quotes(record: &MessageRecord) -> Vec<QuoteInfo> {
     attachments(record)
         .into_iter()
         .filter_map(|attachment| attachment.quote)
+        .map(|quote| QuoteInfo {
+            sender_name: resolved_name(quote.sender_name),
+            ..quote
+        })
         .collect()
 }
 
@@ -351,7 +447,16 @@ fn inline_reply_quote(record: &MessageRecord) -> Option<QuoteInfo> {
     Some(QuoteInfo {
         message_id: blockquote.value().attr("itemid")?.to_owned(),
         preview: text_of("preview").unwrap_or_default(),
-        sender_name: text_of("mri"),
+        sender_name: resolved_name(text_of("mri")),
+    })
+}
+
+fn has_media_tag(html: &str) -> bool {
+    // The HTML parser reads `<image` as `<img`.
+    html.as_bytes().windows(6).any(|window| {
+        window[..4].eq_ignore_ascii_case(b"<img")
+            || window.eq_ignore_ascii_case(b"<image")
+            || window.eq_ignore_ascii_case(b"<video")
     })
 }
 
@@ -359,11 +464,21 @@ pub fn images(record: &MessageRecord) -> Vec<ImageRef> {
     if record.deleted {
         return Vec::new();
     }
-    let fragment = Html::parse_fragment(&inline_forwards(
-        record,
-        record.body_html.clone(),
-        &no_forward_header,
-    ));
+    let html = if record
+        .attachments_json
+        .contains(crate::forwarded::FORWARDED_CONTENT_TYPE)
+    {
+        inline_forwards(record, record.body_html.clone(), &no_forward_header)
+    } else {
+        if !has_media_tag(&record.body_html) {
+            return Vec::new();
+        }
+        record.body_html.clone()
+    };
+    if !has_media_tag(&html) {
+        return Vec::new();
+    }
+    let fragment = Html::parse_fragment(&html);
     let mut found: Vec<ImageRef> = Vec::new();
     for element in fragment
         .root_element()
@@ -403,13 +518,18 @@ pub fn images(record: &MessageRecord) -> Vec<ImageRef> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EditPreserved {
-    pub images_html: String,
+    pub media: Vec<PlacedMedia>,
     pub quote_html: String,
     pub files: Vec<graph::FileReference>,
     pub kept: Vec<graph::KeptAttachment>,
 }
 
 impl EditPreserved {
+    /// The edited text with the pictures and clips back at their lines.
+    pub fn with_media(&self, text_html: &str) -> String {
+        with_media(text_html, &self.media)
+    }
+
     /// Keep the attachment markers the renderer and the next edit match against the stored metadata.
     pub fn wrap_body_html(&self, text_html: &str) -> String {
         let mut html = self.quote_html.clone();
@@ -419,8 +539,7 @@ impl EditPreserved {
                 escape_html(&attachment.id)
             ));
         }
-        html.push_str(text_html);
-        html.push_str(&self.images_html);
+        html.push_str(&self.with_media(text_html));
         for file in &self.files {
             html.push_str(&format!(
                 r#"<attachment id="{}"></attachment>"#,
@@ -464,7 +583,23 @@ fn restore_cached_sender_name(attachment: &mut AttachmentInfo) {
 /// Inline replies, pictures, video clips and attachments outside the editable text.
 pub fn edit_preserved(record: &MessageRecord) -> EditPreserved {
     let fragment = Html::parse_fragment(&record.body_html);
-    let mut preserved = EditPreserved::default();
+    let is_emoji = |element: ElementRef<'_>| {
+        element.value().attr("itemtype").is_some_and(|itemtype| {
+            itemtype.contains(EMOJI_ITEMTYPE) || itemtype == crate::emoticon_tags::CUSTOM_ITEMTYPE
+        })
+    };
+    let mut preserved = EditPreserved {
+        media: placed_media(
+            &fragment,
+            |element| is_reply_blockquote(&element),
+            |element| {
+                (!is_emoji(element))
+                    .then(|| preserved_media(element))
+                    .flatten()
+            },
+        ),
+        ..EditPreserved::default()
+    };
     let mut tag_ids: Vec<&str> = Vec::new();
     let mut inline_quotes = Vec::new();
     for element in fragment
@@ -483,19 +618,11 @@ pub fn edit_preserved(record: &MessageRecord) -> EditPreserved {
             continue;
         }
         let value = element.value();
-        let is_emoji = value.attr("itemtype").is_some_and(|itemtype| {
-            itemtype.contains(EMOJI_ITEMTYPE) || itemtype == crate::emoticon_tags::CUSTOM_ITEMTYPE
-        });
         match value.name() {
             "blockquote" if is_reply_blockquote(&element) => {
                 if let Some((_, quote, time)) = crate::native::inline_quotes(&element.html()).next()
                 {
                     inline_quotes.push((quote, time));
-                }
-            }
-            "img" | "video" if !is_emoji => {
-                if let Some(html) = preserved_media(element) {
-                    preserved.images_html.push_str(&html);
                 }
             }
             "attachment" => tag_ids.extend(value.attr("id")),
@@ -651,9 +778,20 @@ impl FileCard {
         if !(matches!(self.kind, FileKind::Image | FileKind::Video) || self.kind.is_document()) {
             return None;
         }
+        let url = crate::call_event::sharepoint_thumbnail_url(&self.open_url).or_else(|| {
+            (self.kind == FileKind::Image)
+                .then(|| {
+                    chatsvc::personal::personal_file_url(&self.open_url)
+                        .and_then(|url| chatsvc::personal::personal_image_url(&url))
+                        .or_else(|| {
+                            chatsvc::personal::personal_content_download_url(&self.open_url)
+                        })
+                })
+                .flatten()
+        })?;
         Some(ImageRef {
             id: format!("file-preview-{}", self.open_url),
-            url: crate::call_event::sharepoint_thumbnail_url(&self.open_url)?,
+            url,
             width: None,
             height: None,
             alt: Some(self.name.clone()),
@@ -663,15 +801,26 @@ impl FileCard {
 
 /// File attachments (`reference` type) with a name and a URL. `size` is rarely known; Graph does not send it for these.
 pub fn files(record: &MessageRecord) -> Vec<FileCard> {
-    let all = attachments(record);
+    files_from_attachments(&attachments(record))
+}
+
+pub fn files_from_attachments(all: &[AttachmentInfo]) -> Vec<FileCard> {
     all.iter()
         .filter(|attachment| attachment.is_file())
-        .map(|attachment| FileCard {
-            kind: attachment.file_kind(),
-            name: attachment.name.clone().unwrap_or_default(),
-            content_type: attachment.content_type.clone(),
-            size: attachment.size,
-            open_url: attachment.url.clone().unwrap_or_default(),
+        .map(|attachment| {
+            let raw_url = attachment.url.clone().unwrap_or_default();
+            let open_url = attachment
+                .id
+                .as_deref()
+                .and_then(|id| crate::native::with_personal_item_fragment(&raw_url, id))
+                .unwrap_or(raw_url);
+            FileCard {
+                kind: attachment.file_kind(),
+                name: attachment.name.clone().unwrap_or_default(),
+                content_type: attachment.content_type.clone(),
+                size: attachment.size,
+                open_url,
+            }
         })
         .chain(all.iter().filter_map(|attachment| {
             Some(FileCard {
@@ -830,13 +979,14 @@ pub(crate) fn push_plain(text: &mut String, spans: &[Span]) {
     }
 }
 
-/// Own, not deleted. Whether the conversation supports the write is the engine's call.
+/// Own, not deleted. Whether the conversation supports the write is the engine's call. The text of a
+/// voice message is empty, and saving it would drop the recording.
 pub fn can_edit(record: &MessageRecord, my_user_id: &str) -> bool {
-    !record.deleted && record.sender_id.as_deref() == Some(my_user_id)
+    can_delete(record, my_user_id) && !record.attachments_json.contains(VOICE_CARD_TYPE)
 }
 
 pub fn can_delete(record: &MessageRecord, my_user_id: &str) -> bool {
-    can_edit(record, my_user_id)
+    !record.deleted && record.sender_id.as_deref() == Some(my_user_id)
 }
 
 /// Position in the message plus an FNV-1a hash of the URL, so two GIFs from the same host never share an id.
@@ -909,6 +1059,53 @@ pub fn translated_spans(
     linked_message_spans_with(&translated, &|_| None, forward_header)
 }
 
+/// A reply carries its own copy of the quoted sender's name, which can be wrong for a bot or missing. Each quote shows `sender_name(message_id)` when known instead, and no name rather than an id.
+pub fn rename_quoted_senders<'a>(
+    spans: &mut [Span],
+    sender_name: impl Fn(&str) -> Option<&'a str>,
+) {
+    for span in spans {
+        if let Span::Quote {
+            message_id: Some(message_id),
+            children,
+        } = span
+        {
+            let Some(name) = sender_name(message_id) else {
+                drop_unresolved_name(children);
+                continue;
+            };
+            let name = Span::Bold(vec![Span::Text(name.to_owned())]);
+            match children.first_mut() {
+                Some(shown @ Span::Bold(_)) => *shown = name,
+                _ => {
+                    // Without a name, the space before the time was trimmed as the start of the quote.
+                    if let Some(Span::Text(time)) = children.first_mut()
+                        && !time.starts_with(char::is_whitespace)
+                    {
+                        time.insert(0, ' ');
+                    }
+                    children.insert(0, name);
+                }
+            }
+        }
+    }
+}
+
+fn drop_unresolved_name(quote: &mut Vec<Span>) {
+    let unresolved = matches!(
+        quote.first(),
+        Some(Span::Bold(name))
+            if matches!(name.first(), Some(Span::Text(text)) if text.trim_start().starts_with(UNRESOLVED_NAME_PREFIX))
+    );
+    if !unresolved {
+        return;
+    }
+    quote.remove(0);
+    if let Some(Span::Text(time)) = quote.first_mut() {
+        *time = time.trim_start().to_owned();
+    }
+}
+
 fn link_user_mentions(spans: &mut [Span], infos: &[MentionInfo]) {
     for span in spans {
         match span {
@@ -971,6 +1168,7 @@ fn with_inline_quotes(
         let Some(mut quote) = attachment.quote else {
             continue;
         };
+        quote.sender_name = resolved_name(quote.sender_name);
         if let Some(text) = quoted_text(&quote.message_id).filter(|text| !text.trim().is_empty()) {
             quote.preview = text;
         }
@@ -992,8 +1190,8 @@ pub fn quote_html(quote: &QuoteInfo) -> String {
         .as_deref()
         .map(|name| format!("<strong itemprop=\"mri\">{}</strong>", escape_html(name)))
         .unwrap_or_default();
-    let time = quote_time(&quote.message_id)
-        .map(|time| format!(" <span itemprop=\"time\">{time}</span>"))
+    let time = quote_millis(&quote.message_id)
+        .map(|millis| format!(" <span itemprop=\"time\" itemid=\"{millis}\"></span>"))
         .unwrap_or_default();
     let preview = escape_html(quote.preview.trim()).replace('\n', "<br>");
     format!(
@@ -1002,24 +1200,47 @@ pub fn quote_html(quote: &QuoteInfo) -> String {
     )
 }
 
-pub(crate) fn quote_time(message_id: &str) -> Option<String> {
-    let millis = message_id.parse::<i64>().ok()?;
-    let time = chrono::DateTime::from_timestamp_millis(millis)?;
-    Some(
-        time.with_timezone(&chrono::Local)
-            .format("%d/%m/%Y %H:%M")
-            .to_string(),
-    )
+/// Lets the UI format quoted-message timestamps in the user's regional format.
+pub fn set_quote_time_formatter(formatter: fn(DateTime<Utc>) -> String) {
+    let _ = QUOTE_TIME_FORMATTER.set(formatter);
 }
 
-pub fn user_mention_inputs(record: &MessageRecord) -> Vec<MentionInput> {
+static QUOTE_TIME_FORMATTER: OnceLock<fn(DateTime<Utc>) -> String> = OnceLock::new();
+
+fn quote_millis(message_id: &str) -> Option<i64> {
+    let millis = message_id.parse::<i64>().ok()?;
+    DateTime::from_timestamp_millis(millis)?;
+    Some(millis)
+}
+
+pub(crate) fn quote_time(message_id: &str) -> Option<String> {
+    let time = quote_millis(message_id).and_then(DateTime::from_timestamp_millis)?;
+    let formatter = QUOTE_TIME_FORMATTER
+        .get()
+        .copied()
+        .unwrap_or(fallback_quote_time);
+    Some(formatter(time))
+}
+
+fn fallback_quote_time(time: DateTime<Utc>) -> String {
+    time.with_timezone(&chrono::Local)
+        .format("%d/%m/%Y %H:%M")
+        .to_string()
+}
+
+/// The mentions of people and bots, to send back with an edit.
+pub fn editable_mention_inputs(record: &MessageRecord) -> Vec<MentionInput> {
     let infos = mentions(record);
     let mut inputs = Vec::new();
-    collect_user_mentions(&spans_with_mentions(record, &infos), &infos, &mut inputs);
+    collect_editable_mentions(&spans_with_mentions(record, &infos), &infos, &mut inputs);
     inputs
 }
 
-fn collect_user_mentions(spans: &[Span], infos: &[MentionInfo], inputs: &mut Vec<MentionInput>) {
+fn collect_editable_mentions(
+    spans: &[Span],
+    infos: &[MentionInfo],
+    inputs: &mut Vec<MentionInput>,
+) {
     for span in spans {
         match span {
             Span::Bold(children)
@@ -1034,22 +1255,23 @@ fn collect_user_mentions(spans: &[Span], infos: &[MentionInfo], inputs: &mut Vec
             | Span::Heading { children, .. }
             | Span::Quote { children, .. }
             | Span::BlockQuote(children)
-            | Span::Link { children, .. } => collect_user_mentions(children, infos, inputs),
+            | Span::Link { children, .. } => collect_editable_mentions(children, infos, inputs),
             Span::List { items, .. } => items
                 .iter()
-                .for_each(|item| collect_user_mentions(item, infos, inputs)),
+                .for_each(|item| collect_editable_mentions(item, infos, inputs)),
             Span::Table { rows, .. } => rows
                 .iter()
                 .flatten()
-                .for_each(|cell| collect_user_mentions(cell, infos, inputs)),
+                .for_each(|cell| collect_editable_mentions(cell, infos, inputs)),
             Span::Mention { name, id } => {
                 let parsed: Option<i64> = id.as_deref().and_then(|id| id.parse().ok());
-                let user_id = infos
+                let info = infos
                     .iter()
-                    .find(|info| parsed.is_some() && info.id == parsed)
-                    .and_then(|info| info.user_id.as_deref());
-                if let Some(user_id) = user_id {
+                    .find(|info| parsed.is_some() && info.id == parsed);
+                if let Some(user_id) = info.and_then(|info| info.user_id.as_deref()) {
                     inputs.push(MentionInput::user(user_id, name));
+                } else if let Some(bot_id) = info.and_then(MentionInfo::bot_id) {
+                    inputs.push(MentionInput::bot(bot_id, None, name));
                 }
             }
             _ => {}
@@ -1130,6 +1352,43 @@ mod tests {
 
     use super::*;
 
+    fn quote_info_name(name: &str) -> Option<String> {
+        inline_reply_quote(&MessageRecord {
+            body_html: quote_html(&QuoteInfo {
+                message_id: "1700000000000".into(),
+                preview: "Scheduled a meeting".into(),
+                sender_name: Some(name.to_owned()),
+            }),
+            ..MessageRecord::default()
+        })
+        .unwrap()
+        .sender_name
+    }
+
+    #[test]
+    fn a_quote_without_a_name_gets_the_one_of_the_quoted_message() {
+        let spans = |name: Option<&str>| {
+            html_to_spans(&quote_html(&QuoteInfo {
+                message_id: "1700000000000".into(),
+                preview: "Scheduled a meeting".into(),
+                sender_name: name.map(str::to_owned),
+            }))
+        };
+        let ada = |id: &str| (id == "1700000000000").then_some("Ada Example");
+        assert_eq!(quote_info_name("orgid:user-ada"), None, "an id is no name");
+        for name in [None, Some("Wrong Bot")] {
+            let mut renamed = spans(name);
+            rename_quoted_senders(&mut renamed, ada);
+            assert_eq!(renamed, spans(Some("Ada Example")));
+        }
+        let mut unknown = spans(None);
+        rename_quoted_senders(&mut unknown, |_| None);
+        assert_eq!(unknown, spans(None));
+        let mut unresolved = spans(Some("orgid:user-ada"));
+        rename_quoted_senders(&mut unresolved, |_| None);
+        assert_eq!(unresolved, spans(None));
+    }
+
     #[test]
     fn only_text_and_code_files_have_a_preview_language() {
         assert_eq!(preview_language("main.RS"), Some("rust"));
@@ -1181,6 +1440,7 @@ mod tests {
             mentions_json: "[]".to_owned(),
             call_event_json: None,
             importance: Default::default(),
+            shared_in_main: false,
         }
     }
 
@@ -1347,7 +1607,10 @@ mod tests {
             sender_name: Some("Ada".to_owned()),
         });
         assert!(html.contains("first link<br>second link"), "{html}");
-        assert!(html.contains("/2025 "), "{html}");
+        assert!(
+            html.contains(r#"<span itemprop="time" itemid="1760517360000"></span>"#),
+            "{html}"
+        );
         let without_time = quote_html(&QuoteInfo {
             message_id: "Q9".to_owned(),
             preview: "text".to_owned(),
@@ -1437,6 +1700,15 @@ mod tests {
     }
 
     #[test]
+    fn the_shortcut_knows_every_tag_that_holds_media() {
+        for html in ["<img src=a>", "x<IMG/>", "<image src=a>", "<Video src=a>"] {
+            assert!(has_media_tag(html), "{html}");
+        }
+        assert!(!has_media_tag("<p>an <b>image</b></p>"));
+        assert!(!has_media_tag("<img"));
+    }
+
+    #[test]
     fn deleted_messages_have_no_images() {
         let mut deleted = record(r#"<img src="https://x/y">"#, "[]");
         deleted.deleted = true;
@@ -1469,7 +1741,7 @@ mod tests {
             "[]",
         );
         assert_eq!(
-            edit_preserved(&original).images_html,
+            edit_preserved(&original).with_media(""),
             r#"<p><img src="mine"></p>"#
         );
     }
@@ -1481,10 +1753,10 @@ mod tests {
         let preserved = edit_preserved(&record(html, attachments));
         assert!(
             preserved
-                .images_html
+                .with_media("")
                 .starts_with("<p><img src=\"https://graph.microsoft.com/")
         );
-        assert!(!preserved.images_html.contains("text"));
+        assert!(!preserved.with_media("").contains("text"));
         assert_eq!(preserved.files.len(), 1);
         assert_eq!(preserved.files[0].attachment_id, "G1");
         assert_eq!(preserved.files[0].content_url, "https://x/a.pdf");
@@ -1514,7 +1786,7 @@ mod tests {
         assert!(!preserved.quote_html.contains("onclick"));
         assert!(!preserved.quote_html.contains("script"));
         assert!(!preserved.quote_html.contains("<img"));
-        assert!(preserved.images_html.is_empty());
+        assert!(preserved.with_media("").is_empty());
 
         let plain = edit_preserved(&record("<blockquote>markdown quote</blockquote>", "[]"));
         assert!(plain.quote_html.is_empty());
@@ -1532,11 +1804,15 @@ mod tests {
             r#"<p>caption</p><p><video src="{clip}" itemscope="" itemtype="http://schema.skype.com/AMSVideo" data-duration="PT14S" style="width:540px; height:960px"></video></p>"#
         );
         let preserved = edit_preserved(&record(&html, "[]"));
-        assert!(preserved.images_html.contains("<video"));
-        assert!(preserved.images_html.contains(clip));
-        assert!(preserved.images_html.contains("AMSVideo"));
-        assert!(preserved.images_html.contains(r#"data-duration="PT14S""#));
-        assert!(!preserved.images_html.contains("caption"));
+        assert!(preserved.with_media("").contains("<video"));
+        assert!(preserved.with_media("").contains(clip));
+        assert!(preserved.with_media("").contains("AMSVideo"));
+        assert!(
+            preserved
+                .with_media("")
+                .contains(r#"data-duration="PT14S""#)
+        );
+        assert!(!preserved.with_media("").contains("caption"));
         let mut message = record(&html, "[]");
         for text in ["<p>after</p>", "<p>again</p>"] {
             message.body_html = edit_preserved(&message).wrap_body_html(text);
@@ -1545,48 +1821,53 @@ mod tests {
             assert_eq!(message.body_html.matches(clip).count(), 1);
         }
         let empty = edit_preserved(&record("<p><video></video></p>", "[]"));
-        assert!(empty.images_html.is_empty());
+        assert!(empty.with_media("").is_empty());
 
         let self_closed = format!(r#"<p>before</p><p><video src="{clip}"/></p><p>after</p>"#);
         let preserved = edit_preserved(&record(&self_closed, "[]"));
-        assert_eq!(preserved.images_html.matches("<video").count(), 1);
-        assert!(preserved.images_html.contains(clip));
-        assert!(!preserved.images_html.contains("after"));
+        assert_eq!(preserved.with_media("").matches("<video").count(), 1);
+        assert!(preserved.with_media("").contains(clip));
+        assert!(!preserved.with_media("").contains("after"));
 
         let nested = format!(
             r#"<video src="{clip}"><img src="https://eu-api.asm.skype.com/v1/objects/0-p/views/imgo"></video>"#
         );
         let preserved = edit_preserved(&record(&nested, "[]"));
-        assert_eq!(preserved.images_html.matches("<video").count(), 1);
-        assert!(!preserved.images_html.contains("<img"));
+        assert_eq!(preserved.with_media("").matches("<video").count(), 1);
+        assert!(!preserved.with_media("").contains("<img"));
 
         let handler = format!(r#"<video src="{clip}" onerror="alert(1)"></video>"#);
         let preserved = edit_preserved(&record(&handler, "[]"));
-        assert!(preserved.images_html.contains("<video"));
-        assert!(!preserved.images_html.contains("onerror"));
-        assert!(!preserved.images_html.contains("alert(1)"));
+        assert!(preserved.with_media("").contains("<video"));
+        assert!(!preserved.with_media("").contains("onerror"));
+        assert!(!preserved.with_media("").contains("alert(1)"));
 
         let bad_scheme = edit_preserved(&record(
             r#"<video src="javascript:alert(1)"></video>"#,
             "[]",
         ));
-        assert!(bad_scheme.images_html.is_empty());
+        assert!(bad_scheme.with_media("").is_empty());
 
         let padded = format!(r#"<video src="  {clip}  "></video>"#);
         let preserved = edit_preserved(&record(&padded, "[]"));
-        assert!(preserved.images_html.contains(&format!(r#"src="{clip}""#)));
+        assert!(
+            preserved
+                .with_media("")
+                .contains(&format!(r#"src="{clip}""#))
+        );
 
         let fallback =
             r#"<video><img src="https://eu-api.asm.skype.com/v1/objects/0-p/views/imgo"></video>"#;
         let preserved = edit_preserved(&record(fallback, "[]"));
-        assert!(preserved.images_html.contains("<img"));
-        assert!(!preserved.images_html.contains("<video"));
+        assert!(preserved.with_media("").contains("<img"));
+        assert!(!preserved.with_media("").contains("<video"));
 
         let two = format!(r#"<video src="{clip}"></video><video src="{clip}?b"></video>"#);
         let preserved = edit_preserved(&record(&two, "[]"));
-        assert_eq!(preserved.images_html.matches("<video").count(), 2);
+        assert_eq!(preserved.with_media("").matches("<video").count(), 2);
         assert!(
-            preserved.images_html.find(clip).unwrap() < preserved.images_html.find("?b").unwrap()
+            preserved.with_media("").find(clip).unwrap()
+                < preserved.with_media("").find("?b").unwrap()
         );
     }
 
@@ -1726,6 +2007,20 @@ mod tests {
             card("clip.mov", "https://example.com/clip.mov").preview(),
             None
         );
+        let ams = "https://eu-api.asm.skype.com/v1/objects/0-weu-d1-example";
+        let ams_preview = card("shot.png", ams).preview().unwrap();
+        assert_eq!(
+            ams_preview.url,
+            "https://eu-api.asm.skype.com/v1/objects/0-weu-d1-example/views/original"
+        );
+        assert_eq!(card("report.pdf", ams).preview(), None);
+        let onedrive = "https://my.microsoftpersonalcontent.com/personal/0123456789abcdef/Documents/Microsoft%20Teams%20Chat%20Files/shot.png#itemid=11111111-2222-3333-4444-555555555555";
+        let onedrive_preview = card("shot.png", onedrive).preview().unwrap();
+        assert_eq!(
+            onedrive_preview.url,
+            "https://my.microsoftpersonalcontent.com/personal/0123456789abcdef/_layouts/15/download.aspx?UniqueId=11111111-2222-3333-4444-555555555555&Translate=false&ApiVersion=2.0"
+        );
+        assert_eq!(card("report.pdf", onedrive).preview(), None);
     }
 
     #[test]
@@ -1971,6 +2266,19 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_keeps_a_bot_mention_but_not_a_group_mention() {
+        let json = r#"[
+            {"user_id":null,"name":"Wiki","id":0,"target_id":"bot-1"},
+            {"user_id":null,"name":"Everyone","id":1,"target_id":"19:g@thread.v2","group":true}
+        ]"#;
+        let html = r#"<at id="0">Wiki</at> and <at id="1">Everyone</at>"#;
+        assert_eq!(
+            editable_mention_inputs(&with_mentions(html, json)),
+            vec![MentionInput::bot("bot-1", None, "Wiki")]
+        );
+    }
+
+    #[test]
     fn edit_mentions_follow_the_merged_names() {
         let json = r#"[
             {"user_id":"U1","name":"Ada","id":0,"target_id":"U1"},
@@ -1979,11 +2287,75 @@ mod tests {
         ]"#;
         let html = r#"<at id="0">Ada</at> <at id="1">Lovelace</at> and <at id="2">Bob</at>"#;
         assert_eq!(
-            user_mention_inputs(&with_mentions(html, json)),
+            editable_mention_inputs(&with_mentions(html, json)),
             vec![
                 MentionInput::user("U1", "Ada Lovelace"),
                 MentionInput::user("U2", "Bob"),
             ]
+        );
+    }
+
+    #[test]
+    fn edit_input_keeps_group_mentions() {
+        let channel = MentionInfo {
+            user_id: None,
+            name: "General".into(),
+            id: Some(0),
+            target_id: Some("19:channel".into()),
+            group: true,
+            group_kind: Some(GroupMentionKind::Channel),
+            shared_contact: false,
+        };
+        assert_eq!(
+            channel.edit_input("General"),
+            Some(MentionInput::channel("19:channel", "General"))
+        );
+        let everyone = MentionInfo {
+            group_kind: Some(GroupMentionKind::Chat),
+            target_id: Some("19:chat".into()),
+            name: "Everyone".into(),
+            ..channel.clone()
+        };
+        assert_eq!(
+            everyone.edit_input("Everyone"),
+            Some(MentionInput::everyone("19:chat", "Everyone"))
+        );
+        let team = MentionInfo {
+            group_kind: Some(GroupMentionKind::Team),
+            target_id: Some("team-1".into()),
+            name: "Squad".into(),
+            ..channel.clone()
+        };
+        assert_eq!(
+            team.edit_input("Squad"),
+            Some(MentionInput::team("team-1", "Squad"))
+        );
+        let tag = MentionInfo {
+            group_kind: Some(GroupMentionKind::Tag),
+            target_id: Some("tag-1".into()),
+            name: "Design".into(),
+            ..channel
+        };
+        assert_eq!(
+            tag.edit_input("Design"),
+            Some(MentionInput::tag("tag-1", "Design"))
+        );
+    }
+
+    #[test]
+    fn edit_input_keeps_a_bot_mention() {
+        let bot = MentionInfo {
+            user_id: None,
+            name: "Wiki".into(),
+            id: Some(0),
+            target_id: Some("bot-1".into()),
+            group: false,
+            group_kind: None,
+            shared_contact: false,
+        };
+        assert_eq!(
+            bot.edit_input("Wiki"),
+            Some(MentionInput::bot("bot-1", None, "Wiki"))
         );
     }
 }

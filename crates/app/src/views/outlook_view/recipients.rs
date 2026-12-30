@@ -18,11 +18,11 @@ use teams_core::substrate_search::SearchSession;
 use super::skin::skin;
 use crate::app_state::AppState;
 use crate::i18n::tr;
-use crate::runtime;
 use crate::theme::{self, ElevatedSurface as _};
-use crate::views::new_chat::{self, Pick};
-use crate::views::switcher::clamp_highlight;
 use crate::views::widgets::icon;
+use app_base::runtime;
+use app_people::views::new_chat::{self, Pick};
+use app_people::views::switcher::clamp_highlight;
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
 const SUGGESTION_LIMIT: usize = 6;
@@ -293,7 +293,7 @@ impl RecipientField {
             return;
         }
         if self.state.read(cx).mode.demo {
-            self.found = crate::demo::mention_candidates("", &query)
+            self.found = crate::demo::mention_candidates("", &query, None)
                 .into_iter()
                 .filter_map(new_chat::pick_from_candidate)
                 .filter_map(address_of)
@@ -320,7 +320,7 @@ impl RecipientField {
                         .collect(),
                     directory
                         .into_iter()
-                        .filter_map(new_chat::pick_from_user)
+                        .filter_map(|user| new_chat::pick_from_user(user, None))
                         .collect(),
                 )
             });
@@ -353,7 +353,7 @@ impl RecipientField {
         }
     }
 
-    fn focused(&self, window: &Window, cx: &App) -> bool {
+    pub(super) fn focused(&self, window: &Window, cx: &App) -> bool {
         self.query.focus_handle(cx).is_focused(window)
     }
 

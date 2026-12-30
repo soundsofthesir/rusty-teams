@@ -13,8 +13,8 @@ use super::skin::{Skin, skin};
 use super::{OUTLOOK_COMMANDS_TAG, OUTLOOK_LAST_COMMAND_TAG, OutlookView, folders};
 use crate::app_state::AppState;
 use crate::i18n::tr;
-use crate::outlook_mail::OutlookMailState;
 use crate::views::widgets::{icon, menu_icon};
+use state::outlook_mail::OutlookMailState;
 
 const BUTTON_SIZE: f32 = 32.;
 const ICON_SIZE: f32 = 18.;
@@ -458,7 +458,7 @@ mod tests {
     use graph::{MailFlag, MailMessage, MailReply};
 
     use super::MailCommand;
-    use crate::outlook_mail::OutlookMailState;
+    use state::outlook_mail::OutlookMailState;
 
     fn mailbox(open_folder: &str) -> OutlookMailState {
         let mut outlook = OutlookMailState::default();

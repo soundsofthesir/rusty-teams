@@ -2,8 +2,8 @@
 
 use chrono::{Datelike, Days, NaiveDate, Weekday};
 
-use crate::format::{self, WeekdayWidth};
 use crate::i18n::tr;
+use app_base::format::{self, WeekdayWidth};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum DayGroup {

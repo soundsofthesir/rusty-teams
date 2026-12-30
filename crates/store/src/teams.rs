@@ -23,6 +23,26 @@ impl Store {
         Ok(transaction.commit()?)
     }
 
+    pub fn set_team_thread_id(&self, team_id: &str, thread_id: &str) -> Result<()> {
+        self.lock()?.execute(
+            "UPDATE teams SET thread_id = ?2 WHERE id = ?1",
+            params![team_id, thread_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn listed_team_thread_id(&self, team_id: &str) -> Result<Option<String>> {
+        let connection = self.read()?;
+        let found: Option<Option<String>> = connection
+            .query_row(
+                "SELECT thread_id FROM teams WHERE id = ?1",
+                [team_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(found.flatten())
+    }
+
     pub fn upsert_channels(&self, channels: &[ChannelRecord]) -> Result<()> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
@@ -85,6 +105,28 @@ impl Store {
         Ok(transaction.commit()?)
     }
 
+    /// Clear only channels whose last known activity is covered by the server horizon.
+    pub fn mark_channels_read_through(&self, horizon_ms: i64) -> Result<()> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "UPDATE channels SET unread = 0
+             WHERE unread != 0 AND last_message_at <= ?1",
+            [horizon_ms],
+        )?;
+        transaction.execute(
+            "UPDATE channels SET read_until = ?1 WHERE COALESCE(read_until, 0) < ?1",
+            [horizon_ms],
+        )?;
+        transaction.execute(
+            "DELETE FROM channel_mentions WHERE channel_id IN (
+                 SELECT id FROM channels WHERE last_message_at <= ?1
+             )",
+            [horizon_ms],
+        )?;
+        Ok(transaction.commit()?)
+    }
+
     pub fn remove_teams_except(&self, kept_team_ids: &[String]) -> Result<usize> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
@@ -137,6 +179,56 @@ impl Store {
         Ok(optional_from_millis(read_until.flatten()))
     }
 
+    pub fn set_channel_host(&self, channel_id: &str, host_team_id: Option<&str>) -> Result<()> {
+        self.lock()?.execute(
+            "UPDATE channels SET host_team_id = ?2 WHERE id = ?1",
+            params![channel_id, host_team_id],
+        )?;
+        Ok(())
+    }
+
+    /// Replaces the channels listed under the team that another team's row holds.
+    pub fn set_channel_shares(&self, team_id: &str, channel_ids: &[String]) -> Result<()> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        transaction.execute("DELETE FROM channel_shares WHERE team_id = ?1", [team_id])?;
+        transaction.execute(
+            "INSERT INTO channel_shares (channel_id, team_id)
+             SELECT value, ?1 FROM json_each(?2)",
+            params![team_id, json_ids(channel_ids)],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The team that owns the channel, when it is shared into the team it is listed under.
+    pub fn channel_host(&self, channel_id: &str) -> Result<Option<String>> {
+        let connection = self.read()?;
+        let host: Option<Option<String>> = connection
+            .query_row(
+                "SELECT host_team_id FROM channels WHERE id = ?1",
+                [channel_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(host.flatten())
+    }
+
+    /// The channels of other teams listed under the team, each with the team that owns it. A
+    /// channel whose row is under another team has that one's id.
+    pub fn incoming_channels(&self, team_id: &str) -> Result<Vec<(ChannelRecord, String)>> {
+        let connection = self.read()?;
+        let mut statement = connection.prepare_cached(&format!(
+            "SELECT {CHANNEL_COLUMNS}, COALESCE(host_team_id, team_id) FROM channels
+             WHERE team_id = ?1 AND host_team_id IS NOT NULL
+                OR id IN (SELECT channel_id FROM channel_shares WHERE team_id = ?1)"
+        ))?;
+        let channels = statement
+            .query_map([team_id], |row| Ok((channel_from_row(row)?, row.get(6)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(channels)
+    }
+
     pub fn channel(&self, channel_id: &str) -> Result<Option<ChannelRecord>> {
         let connection = self.read()?;
         let mut statement = connection.prepare_cached(&format!(
@@ -158,4 +250,63 @@ pub(crate) fn channel_from_row(row: &Row<'_>) -> rusqlite::Result<ChannelRecord>
         last_message_at: optional_from_millis(row.get(4)?),
         unread: row.get(5)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::ChannelMentions;
+
+    #[test]
+    fn mark_channels_read_through_preserves_newer_and_unknown_activity() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .upsert_teams(&[TeamRecord {
+                id: "team".into(),
+                name: "Team".into(),
+            }])
+            .unwrap();
+        let channels =
+            [("old", Some(100)), ("new", Some(300)), ("unknown", None)].map(|(id, timestamp)| {
+                ChannelRecord {
+                    id: id.into(),
+                    team_id: "team".into(),
+                    name: id.into(),
+                    membership_type: None,
+                    last_message_at: timestamp.and_then(DateTime::from_timestamp_millis),
+                    unread: true,
+                }
+            });
+        store.upsert_channels(&channels).unwrap();
+        let counts = channels.map(|channel| {
+            (
+                channel.id,
+                ChannelMentions {
+                    personal: 1,
+                    ..Default::default()
+                },
+            )
+        });
+        store.replace_channel_mentions(&counts).unwrap();
+
+        store.mark_channels_read_through(200).unwrap();
+        store.mark_channels_read_through(150).unwrap();
+        assert_eq!(
+            store
+                .channel_read_until("new")
+                .unwrap()
+                .unwrap()
+                .timestamp_millis(),
+            200
+        );
+
+        let sidebar = store.sidebar().unwrap();
+        let team = &sidebar.teams[0];
+        assert!(!store.channel("old").unwrap().unwrap().unread);
+        assert!(team.channel_mentions("old").is_empty());
+        for id in ["new", "unknown"] {
+            assert!(store.channel(id).unwrap().unwrap().unread);
+            assert_eq!(team.channel_mentions(id).personal, 1);
+        }
+    }
 }

@@ -1,7 +1,10 @@
-use chatsvc::{ChatApp, InvokeRequest, InvokeResponse, TaskContent, TaskContinue, TaskResponse};
-use serde_json::Value;
+use chatsvc::{
+    ChatApp, DialogLength, InvokeRequest, InvokeResponse, TaskContent, TaskContinue, TaskResponse,
+};
+use serde_json::{Value, json};
 
 use crate::adaptive_card::{CardAction, ExecuteAction, ExecuteTrigger, task_value};
+use crate::bot_notes::BotReaction;
 use crate::card_inputs::{
     ChoiceQuery, InputChoice, SEARCH_INVOKE_NAME, parse_search_results, search_request_value,
 };
@@ -11,8 +14,10 @@ use crate::receipts::locked;
 use crate::remote::Remote;
 
 const TASK_SUBMIT_NAME: &str = "task/submit";
-const DEFAULT_DIALOG_WIDTH: u32 = 520;
-const DEFAULT_DIALOG_HEIGHT: u32 = 400;
+const FEEDBACK_FORM_NAME: &str = "message/fetchTask";
+const FEEDBACK_SUBMIT_NAME: &str = "message/submitAction";
+const DEFAULT_DIALOG_WIDTH: DialogLength = DialogLength::Pixels(520);
+const DEFAULT_DIALOG_HEIGHT: DialogLength = DialogLength::Pixels(400);
 const MAX_FAILURE_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,8 +32,8 @@ pub enum CardActionOutcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskDialog {
     pub title: Option<String>,
-    pub width: u32,
-    pub height: u32,
+    pub width: DialogLength,
+    pub height: DialogLength,
     pub kind: TaskDialogKind,
 }
 
@@ -52,8 +57,11 @@ impl<R: Remote> SyncEngine<R> {
             return Ok(cached.clone());
         }
         let apps = self.remote.chat_apps(conversation_id).await?;
-        locked(&self.chat_apps).insert(conversation_id.to_owned(), apps.clone());
-        Ok(apps)
+        // The `@` picker may have stored a fuller list meanwhile, with the member bots it found.
+        Ok(locked(&self.chat_apps)
+            .entry(conversation_id.to_owned())
+            .or_insert(apps)
+            .clone())
     }
 
     pub async fn user_apps(&self) -> Result<&[ChatApp]> {
@@ -79,12 +87,30 @@ impl<R: Remote> SyncEngine<R> {
         &self,
         conversation_id: &str,
         message_id: &str,
+        card_index: usize,
+        action: &CardAction,
+    ) -> Result<CardActionOutcome> {
+        let recipient = self
+            .card_app(conversation_id, message_id, card_index)
+            .await?;
+        self.card_action_to(&recipient, conversation_id, message_id, action)
+            .await
+    }
+
+    /// Invokes the app and bot `card_app` returned, so the caller checks the answer against the
+    /// app that got the request even when the chat's apps were read again meanwhile.
+    pub async fn card_action_to(
+        &self,
+        recipient: &(ChatApp, String),
+        conversation_id: &str,
+        message_id: &str,
         action: &CardAction,
     ) -> Result<CardActionOutcome> {
         let payload = action
             .invoke_payload()
             .ok_or(Error::Unsupported("this card action"))?;
-        self.invoke_card(
+        self.invoke_card_to(
+            recipient,
             conversation_id,
             message_id,
             payload.name.as_deref(),
@@ -97,13 +123,30 @@ impl<R: Remote> SyncEngine<R> {
         &self,
         conversation_id: &str,
         message_id: &str,
+        card_index: usize,
         action: &ExecuteAction,
         trigger: ExecuteTrigger,
     ) -> Result<CardActionOutcome> {
+        if trigger == ExecuteTrigger::Automatic {
+            let (app, _) = self
+                .card_app(conversation_id, message_id, card_index)
+                .await?;
+            let sender = self
+                .store
+                .messages_by_id(conversation_id, &[message_id.to_owned()])?
+                .remove(message_id)
+                .and_then(|record| record.sender_application_id);
+            if !sender.is_some_and(|id| app.has_bot(&id) || app.app_id.eq_ignore_ascii_case(&id)) {
+                return Err(Error::Unsupported(
+                    "automatic refresh from an unverified app",
+                ));
+            }
+        }
         let payload = action.payload_for(trigger);
         self.invoke_card(
             conversation_id,
             message_id,
+            card_index,
             payload.name.as_deref(),
             payload.value,
         )
@@ -114,9 +157,26 @@ impl<R: Remote> SyncEngine<R> {
         &self,
         conversation_id: &str,
         message_id: &str,
+        card_index: usize,
         data: Value,
     ) -> Result<CardActionOutcome> {
-        self.invoke_card(
+        let recipient = self
+            .card_app(conversation_id, message_id, card_index)
+            .await?;
+        self.task_submit_to(&recipient, conversation_id, message_id, data)
+            .await
+    }
+
+    /// A dialog's submit goes to the app and bot that opened it.
+    pub async fn task_submit_to(
+        &self,
+        recipient: &(ChatApp, String),
+        conversation_id: &str,
+        message_id: &str,
+        data: Value,
+    ) -> Result<CardActionOutcome> {
+        self.invoke_card_to(
+            recipient,
             conversation_id,
             message_id,
             Some(TASK_SUBMIT_NAME),
@@ -125,10 +185,46 @@ impl<R: Remote> SyncEngine<R> {
         .await
     }
 
+    /// Asks a bot for its own form to rate its answer.
+    pub async fn feedback_form(
+        &self,
+        recipient: &(ChatApp, String),
+        conversation_id: &str,
+        message_id: &str,
+        reaction: BotReaction,
+    ) -> Result<CardActionOutcome> {
+        let value = json!({"data": {
+            "actionName": "feedback",
+            "actionValue": {"reaction": reaction.name()},
+        }});
+        let name = Some(FEEDBACK_FORM_NAME);
+        self.invoke_card_to(recipient, conversation_id, message_id, name, value)
+            .await
+    }
+
+    /// `form`: what the user filled in. The bot gets it as text.
+    pub async fn submit_feedback(
+        &self,
+        recipient: &(ChatApp, String),
+        conversation_id: &str,
+        message_id: &str,
+        reaction: BotReaction,
+        form: &Value,
+    ) -> Result<CardActionOutcome> {
+        let value = json!({
+            "actionName": "feedback",
+            "actionValue": {"reaction": reaction.name(), "feedback": form.to_string()},
+        });
+        let name = Some(FEEDBACK_SUBMIT_NAME);
+        self.invoke_card_to(recipient, conversation_id, message_id, name, value)
+            .await
+    }
+
     pub async fn card_search(
         &self,
         conversation_id: &str,
         message_id: &str,
+        card_index: usize,
         query: &ChoiceQuery,
         query_text: &str,
     ) -> Result<Vec<InputChoice>> {
@@ -136,6 +232,7 @@ impl<R: Remote> SyncEngine<R> {
             .invoke_response(
                 conversation_id,
                 message_id,
+                card_index,
                 Some(SEARCH_INVOKE_NAME),
                 search_request_value(query, query_text),
             )
@@ -151,11 +248,27 @@ impl<R: Remote> SyncEngine<R> {
         &self,
         conversation_id: &str,
         message_id: &str,
+        card_index: usize,
+        name: Option<&str>,
+        value: Value,
+    ) -> Result<CardActionOutcome> {
+        let recipient = self
+            .card_app(conversation_id, message_id, card_index)
+            .await?;
+        self.invoke_card_to(&recipient, conversation_id, message_id, name, value)
+            .await
+    }
+
+    async fn invoke_card_to(
+        &self,
+        recipient: &(ChatApp, String),
+        conversation_id: &str,
+        message_id: &str,
         name: Option<&str>,
         value: Value,
     ) -> Result<CardActionOutcome> {
         let response = self
-            .invoke_response(conversation_id, message_id, name, value)
+            .invoke_response_to(recipient, conversation_id, message_id, name, value)
             .await?;
         Ok(outcome_of(response))
     }
@@ -164,16 +277,31 @@ impl<R: Remote> SyncEngine<R> {
         &self,
         conversation_id: &str,
         message_id: &str,
+        card_index: usize,
         name: Option<&str>,
         value: Value,
     ) -> Result<InvokeResponse> {
-        let (app, bot_id) = self.card_app(conversation_id, message_id).await?;
+        let recipient = self
+            .card_app(conversation_id, message_id, card_index)
+            .await?;
+        self.invoke_response_to(&recipient, conversation_id, message_id, name, value)
+            .await
+    }
+
+    async fn invoke_response_to(
+        &self,
+        (app, bot_id): &(ChatApp, String),
+        conversation_id: &str,
+        message_id: &str,
+        name: Option<&str>,
+        value: Value,
+    ) -> Result<InvokeResponse> {
         self.ensure_display_name().await?;
         let display_name = self.me().map(|me| me.display_name).unwrap_or_default();
         self.remote
             .invoke_card(InvokeRequest {
-                bot_id,
-                app_id: app.app_id,
+                bot_id: bot_id.clone(),
+                app_id: app.app_id.clone(),
                 name: name.map(str::to_owned),
                 value,
                 display_name,
@@ -188,26 +316,38 @@ impl<R: Remote> SyncEngine<R> {
         &self,
         conversation_id: &str,
         message_id: &str,
+        card_index: usize,
     ) -> Result<(ChatApp, String)> {
-        let sender_application_id = self
+        let record = self
             .store
             .messages_by_id(conversation_id, &[message_id.to_owned()])?
             .remove(message_id)
-            .and_then(|record| record.sender_application_id);
+            .ok_or(Error::Unsupported("a card from an unknown app"))?;
+        let sender_application_id = record.sender_application_id.as_deref();
+        let cards = crate::stored::adaptive_cards(&record);
         let sender_of = |apps: &[ChatApp]| {
-            let sender = sender_application_id.as_deref()?;
+            let sender = sender_application_id?;
             apps.iter()
-                .find(|app| app.has_bot(sender) || app.app_id == sender)
+                .find(|app| app.has_bot(sender) || app.app_id.eq_ignore_ascii_case(sender))
                 .cloned()
         };
-        let mut matched = sender_of(&self.chat_apps(conversation_id).await?);
+        let apps = self.chat_apps(conversation_id).await?;
+        let mut matched = sender_of(&apps);
         if matched.is_none() && sender_application_id.is_some() {
             matched = sender_of(self.user_apps().await?);
         }
-        // A card posted by a person must never reach a bot: that would invoke it as the viewer.
-        let app = matched.ok_or(Error::Unsupported("a card from an unknown app"))?;
+        // A message extension posts as the user, but retains its app identity on the card.
+        let app = matched
+            .or_else(|| {
+                let id = cards.get(card_index)?.teams_app_id.as_deref()?;
+                apps.iter()
+                    .find(|app| app.app_id.eq_ignore_ascii_case(id))
+                    .cloned()
+            })
+            .ok_or(Error::Unsupported("a card from an unknown app"))?;
         let bot_id = sender_application_id
             .filter(|sender| app.has_bot(sender))
+            .map(str::to_owned)
             .or_else(|| app.bot_ids.first().cloned())
             .ok_or(Error::Unsupported("a card from an app without a bot"))?;
         Ok((app, bot_id))

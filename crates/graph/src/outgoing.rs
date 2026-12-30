@@ -7,11 +7,30 @@ use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MentionTarget {
-    User { user_id: String },
-    Channel { channel_id: String },
-    Team { team_id: String },
-    Everyone { chat_id: String },
-    Tag { tag_id: String },
+    User {
+        user_id: String,
+    },
+    /// Shared contact info: it names a person without notifying them.
+    Contact {
+        user_id: String,
+    },
+    Channel {
+        channel_id: String,
+    },
+    Team {
+        team_id: String,
+    },
+    Everyone {
+        chat_id: String,
+    },
+    Tag {
+        tag_id: String,
+    },
+    /// An app's bot; `app_id` is unknown for a mention read back from a stored message.
+    Bot {
+        bot_id: String,
+        app_id: Option<String>,
+    },
 }
 
 /// `id` matches the `<at id="n">` tag in the html body.
@@ -25,7 +44,7 @@ pub struct OutgoingMention {
 impl OutgoingMention {
     pub fn to_json(&self) -> Value {
         let mentioned = match &self.target {
-            MentionTarget::User { user_id } => json!({
+            MentionTarget::User { user_id } | MentionTarget::Contact { user_id } => json!({
                 "user": {"id": user_id, "displayName": self.text, "userIdentityType": "aadUser"}
             }),
             MentionTarget::Channel { channel_id } => json!({
@@ -39,6 +58,9 @@ impl OutgoingMention {
             }),
             MentionTarget::Tag { tag_id } => json!({
                 "tag": {"id": tag_id, "displayName": self.text}
+            }),
+            MentionTarget::Bot { bot_id, .. } => json!({
+                "application": {"id": bot_id, "displayName": self.text, "applicationIdentityType": "bot"}
             }),
         };
         json!({"id": self.id, "mentionText": self.text, "mentioned": mentioned})
@@ -74,16 +96,26 @@ pub struct KeptAttachment {
 pub struct MessageExtras {
     pub images: Vec<HostedImage>,
     pub files: Vec<FileReference>,
+    /// How many of `files`, from the end, an edit adds to those the message has.
+    pub new_file_count: usize,
     pub kept: Vec<KeptAttachment>,
     /// Graph `importance`: `"high"` or `"urgent"`, absent for a standard message.
     pub importance: Option<&'static str>,
     /// The link preview, kept on the cached copy before its own PUT reaches the server.
     pub links_json: Option<String>,
+    /// A reply in a thread that goes to the chat as well.
+    pub share_in_main: bool,
+    /// The chat service keeps it with the message, see `Remote::find_posted`.
+    pub client_message_id: Option<String>,
 }
 
 impl MessageExtras {
     pub fn is_empty(&self) -> bool {
         self.images.is_empty() && self.files.is_empty() && self.kept.is_empty()
+    }
+
+    pub fn new_files(&self) -> &[FileReference] {
+        &self.files[self.files.len().saturating_sub(self.new_file_count)..]
     }
 
     pub fn kept_html(&self) -> String {
@@ -105,9 +137,9 @@ fn extras_html(html: &str, extras: &MessageExtras) -> String {
     let mut content = extras.kept_html();
     content.push_str(html);
     for index in 1..=extras.images.len() {
-        let tag = format!("<img src=\"../hostedContents/{index}/$value\">");
-        if !html.contains(&tag) {
-            content.push_str(&format!("<p>{tag}</p>"));
+        let source = format!("src=\"../hostedContents/{index}/$value\"");
+        if !html.contains(&source) {
+            content.push_str(&format!("<p><img {source}></p>"));
         }
     }
     content.push_str(&extras.files_html());
@@ -276,6 +308,23 @@ mod tests {
     }
 
     #[test]
+    fn bot_mention_matches_the_documented_payload() {
+        let bot = mention(
+            0,
+            "Wiki",
+            MentionTarget::Bot {
+                bot_id: "b1".into(),
+                app_id: Some("app-1".into()),
+            },
+        )
+        .to_json();
+        assert_eq!(
+            bot["mentioned"],
+            json!({"application": {"id": "b1", "displayName": "Wiki", "applicationIdentityType": "bot"}})
+        );
+    }
+
+    #[test]
     fn body_without_mentions_has_no_mentions_key() {
         let none = MessageExtras::default();
         assert!(
@@ -333,11 +382,14 @@ mod tests {
     #[test]
     fn images_go_after_the_text_with_matching_temporary_ids() {
         let extras = MessageExtras {
+            new_file_count: 0,
             kept: Vec::new(),
             images: vec![image("image/png", &[1, 2, 3]), image("image/jpeg", &[4])],
             files: Vec::new(),
             importance: None,
             links_json: None,
+            share_in_main: false,
+            client_message_id: None,
         };
         let body = message_body("<p>hi</p>", &[], &extras);
         assert_eq!(
@@ -357,6 +409,7 @@ mod tests {
     #[test]
     fn hosted_image_order_follows_the_body_and_skips_other_images() {
         let extras = MessageExtras {
+            new_file_count: 0,
             kept: Vec::new(),
             images: vec![
                 image("image/png", &[1]),
@@ -366,6 +419,8 @@ mod tests {
             files: Vec::new(),
             importance: None,
             links_json: None,
+            share_in_main: false,
+            client_message_id: None,
         };
         let html = "a <img src=\"../hostedContents/3/$value\"> <img src=\"https://giphy.com/x.gif\"> <img src=\"../hostedContents/1/$value\">";
         assert_eq!(hosted_image_order(html, &extras), vec![2, 0, 1]);
@@ -375,11 +430,14 @@ mod tests {
     #[test]
     fn images_already_placed_in_the_text_are_not_appended_again() {
         let extras = MessageExtras {
+            new_file_count: 0,
             kept: Vec::new(),
             images: vec![image("image/png", &[1]), image("image/png", &[2])],
             files: Vec::new(),
             importance: None,
             links_json: None,
+            share_in_main: false,
+            client_message_id: None,
         };
         let body = message_body("a <img src=\"../hostedContents/2/$value\"> b", &[], &extras);
         assert_eq!(
@@ -392,6 +450,7 @@ mod tests {
     #[test]
     fn an_edit_keeps_the_original_files_and_image_elements() {
         let extras = MessageExtras {
+            new_file_count: 0,
             kept: Vec::new(),
             images: Vec::new(),
             files: vec![FileReference {
@@ -401,6 +460,8 @@ mod tests {
             }],
             importance: None,
             links_json: None,
+            share_in_main: false,
+            client_message_id: None,
         };
         let original_image = "<img src=\"https://graph.microsoft.com/v1.0/chats/c/messages/1/hostedContents/9/$value\">";
         let body = message_body(&format!("<p>new</p>{original_image}"), &[], &extras);
@@ -415,6 +476,7 @@ mod tests {
     #[test]
     fn an_edit_sends_the_quote_back_unchanged_before_the_text() {
         let extras = MessageExtras {
+            new_file_count: 0,
             images: Vec::new(),
             files: Vec::new(),
             kept: vec![KeptAttachment {
@@ -427,6 +489,8 @@ mod tests {
             }],
             importance: None,
             links_json: None,
+            share_in_main: false,
+            client_message_id: None,
         };
         let body = message_body("<p>new</p>", &[], &extras);
         assert_eq!(
@@ -440,6 +504,7 @@ mod tests {
     #[test]
     fn files_become_reference_attachments_with_a_tag_in_the_html() {
         let extras = MessageExtras {
+            new_file_count: 0,
             kept: Vec::new(),
             images: Vec::new(),
             files: vec![FileReference {
@@ -449,6 +514,8 @@ mod tests {
             }],
             importance: None,
             links_json: None,
+            share_in_main: false,
+            client_message_id: None,
         };
         let body = message_body("", &[], &extras);
         assert_eq!(

@@ -3,7 +3,6 @@
 
 use gpui_kit::Hsla;
 
-use crate::format;
 use crate::theme::{self, Shade, color};
 
 pub(super) struct Skin {
@@ -123,7 +122,7 @@ const AVATAR_TONES: [(u32, u32); 8] = [
 
 /// Fill and text colour of the initials circle for `key`.
 pub(super) fn avatar_colors(key: &str) -> (Hsla, Hsla) {
-    let (dark, pale) = AVATAR_TONES[format::palette_index(key) % AVATAR_TONES.len()];
+    let (dark, pale) = AVATAR_TONES[app_ui_kit::theme::palette_index(key) % AVATAR_TONES.len()];
     if theme::shade() == Shade::Light {
         (color(pale), color(dark))
     } else {

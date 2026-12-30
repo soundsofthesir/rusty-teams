@@ -8,8 +8,8 @@ GitHub's hosted macOS runners are often out of capacity, so a pull request runs 
 only when a changed file looks like macOS code: its path names the platform, it is a build or
 dependency file, it is vendored, or its text (read below `--root`, the pull request's checkout)
 mentions macOS. A file that cannot be read there, such as a deleted one, counts as macOS code.
-`--all-platforms` (pushes to main and manual runs) checks macOS whenever the tests run, which
-catches what this guess misses right after the merge.
+`--all-platforms` (manual runs) checks macOS whenever the tests run. Pushes to main do so too,
+through main_changed.py, which catches what this guess misses right after the merge.
 """
 
 import argparse
@@ -26,7 +26,7 @@ NOT_CODE = re.compile(
     r"|^\.github/scripts/(?!code_changed\.py$)"
     r"|^\.github/workflows/(?!test\.yml$)[^/]+$"
     r"|^\.github/(pull_request_template\.md|FUNDING\.yml|dependabot\.yml|app-demo\.png)$"
-    r"|^(AGENTS|CLAUDE|CONTRIBUTING|GUARDRAILS|ROADMAP|SECURITY)\.md$"
+    r"|^(AGENTS|CLAUDE|CONTRIBUTING|GUARDRAILS|SECURITY)\.md$"
     r"|^(LICENSE|cliff\.toml|flake\.nix|flake\.lock|\.gitignore)$"
 )
 

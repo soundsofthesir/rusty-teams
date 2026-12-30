@@ -7,8 +7,8 @@ const GUIDE_WIDTH: usize = 160;
 const FILTER_RADIUS: usize = 3;
 const FILTER_EPSILON: f32 = 3e-3;
 pub(crate) const CHROMA_WEIGHT: f32 = 2.;
-const MATTE_LOW: f32 = 0.2;
-const MATTE_HIGH: f32 = 0.8;
+const MATTE_LOW: f32 = 0.25;
+const MATTE_HIGH: f32 = 0.55;
 const SURE_PERSON: f32 = 0.95;
 const SURE_BACKGROUND: f32 = 0.05;
 pub(crate) const CERTAINTY_RAMP: f32 = 0.05;
@@ -123,20 +123,23 @@ fn smooth_step(value: f32, low: f32, high: f32) -> f32 {
 }
 
 /// Cap the outline by how much of the surrounding area belongs to the person.
+/// Matting masks are left untouched, and off-frame cells along the bottom and
+/// side edges count as person so a seated subject is not trimmed there.
 /// A straight edge moves inward by about one cell at 320px, while narrow spikes
 /// lose support on both sides. A cap cannot grow the mask into the room.
 pub fn tighten_edges(mask: &mut Mask) {
-    if mask.is_empty() {
+    if mask.is_empty() || mask.matte || mask.tight {
         return;
     }
     let radius = mask.width.div_ceil(160);
-    let support = box_filter(&mask.values, mask.width, mask.height, radius);
+    let support = edge_support(&mask.values, mask.width, mask.height, radius);
     for (alpha, nearby) in mask.values.iter_mut().zip(support) {
         *alpha = alpha.min(smooth_step(nearby, 0.45, 0.95));
     }
 }
 
-pub(crate) fn box_filter(input: &[f32], width: usize, height: usize, radius: usize) -> Vec<f32> {
+fn edge_support(input: &[f32], width: usize, height: usize, radius: usize) -> Vec<f32> {
+    let window = 2 * radius + 1;
     let mut across = vec![0f32; input.len()];
     let mut prefix = vec![0f32; width + 1];
     for (line, output) in input
@@ -147,11 +150,10 @@ pub(crate) fn box_filter(input: &[f32], width: usize, height: usize, radius: usi
             prefix[index + 1] = prefix[index] + value;
         }
         for (index, slot) in output.iter_mut().enumerate() {
-            let (low, high) = (
-                index.saturating_sub(radius),
-                (index + radius + 1).min(width),
-            );
-            *slot = (prefix[high] - prefix[low]) / (high - low) as f32;
+            let low = index.saturating_sub(radius);
+            let high = (index + radius + 1).min(width);
+            let outside = window - (high - low);
+            *slot = (prefix[high] - prefix[low] + outside as f32) / window as f32;
         }
     }
     let mut output = vec![0f32; input.len()];
@@ -172,23 +174,105 @@ pub(crate) fn box_filter(input: &[f32], width: usize, height: usize, radius: usi
                 .zip(&across[(row - radius - 1) * width..][..width])
                 .for_each(|(sum, value)| *sum -= value);
         }
-        let count = ((row + radius + 1).min(height) - row.saturating_sub(radius)) as f32;
+        let in_frame = (row + radius + 1).min(height) - row.saturating_sub(radius);
+        let bottom_outside = (row + radius + 1).saturating_sub(height);
+        let count = (in_frame + bottom_outside) as f32;
         output[row * width..][..width]
             .iter_mut()
             .zip(&sums)
-            .for_each(|(slot, sum)| *slot = sum / count);
+            .for_each(|(slot, sum)| *slot = (sum + bottom_outside as f32) / count);
     }
     output
 }
 
-fn cell_means(
+#[derive(Default)]
+pub(crate) struct BoxScratch {
+    across: Vec<f32>,
+    prefix: Vec<f32>,
+    sums: Vec<f32>,
+}
+
+pub(crate) fn box_filter_into(
+    input: &[f32],
+    output: &mut [f32],
+    scratch: &mut BoxScratch,
+    width: usize,
+    height: usize,
+    radius: usize,
+) {
+    debug_assert_eq!(input.len(), width * height);
+    debug_assert_eq!(output.len(), input.len());
+    scratch.across.resize(input.len(), 0.);
+    scratch.prefix.resize(width + 1, 0.);
+    scratch.prefix[0] = 0.;
+    for (line, across_line) in input
+        .chunks_exact(width)
+        .zip(scratch.across.chunks_exact_mut(width))
+    {
+        for (index, &value) in line.iter().enumerate() {
+            scratch.prefix[index + 1] = scratch.prefix[index] + value;
+        }
+        for (index, slot) in across_line.iter_mut().enumerate() {
+            let (low, high) = (
+                index.saturating_sub(radius),
+                (index + radius + 1).min(width),
+            );
+            *slot = (scratch.prefix[high] - scratch.prefix[low]) / (high - low) as f32;
+        }
+    }
+    scratch.sums.resize(width, 0.);
+    scratch.sums.fill(0.);
+    for line in scratch.across.chunks_exact(width).take(radius.min(height)) {
+        scratch
+            .sums
+            .iter_mut()
+            .zip(line)
+            .for_each(|(sum, value)| *sum += value);
+    }
+    for row in 0..height {
+        if row + radius < height {
+            scratch
+                .sums
+                .iter_mut()
+                .zip(&scratch.across[(row + radius) * width..][..width])
+                .for_each(|(sum, value)| *sum += value);
+        }
+        if row > radius {
+            scratch
+                .sums
+                .iter_mut()
+                .zip(&scratch.across[(row - radius - 1) * width..][..width])
+                .for_each(|(sum, value)| *sum -= value);
+        }
+        let count = ((row + radius + 1).min(height) - row.saturating_sub(radius)) as f32;
+        output[row * width..][..width]
+            .iter_mut()
+            .zip(&scratch.sums)
+            .for_each(|(slot, sum)| *slot = sum / count);
+    }
+}
+
+#[cfg(test)]
+fn box_filter(input: &[f32], width: usize, height: usize, radius: usize) -> Vec<f32> {
+    let mut output = vec![0f32; input.len()];
+    let mut scratch = BoxScratch::default();
+    box_filter_into(input, &mut output, &mut scratch, width, height, radius);
+    output
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cell_means_into(
     plane: &[u8],
     stride: usize,
     subsampling: usize,
     (plane_width, plane_height): (usize, usize),
     factor: usize,
     (small_width, small_height): (usize, usize),
-) -> Vec<f32> {
+    columns: &mut Vec<std::ops::Range<usize>>,
+    sums: &mut Vec<u32>,
+    output: &mut Vec<f32>,
+    transform: impl Fn(f32) -> f32,
+) {
     let span = |cell: usize, limit: usize| {
         let first = (cell * factor / subsampling).min(limit - 1);
         first
@@ -196,11 +280,11 @@ fn cell_means(
                 .div_ceil(subsampling)
                 .clamp(first + 1, limit)
     };
-    let columns: Vec<_> = (0..small_width)
-        .map(|column| span(column, plane_width))
-        .collect();
-    let mut means = Vec::with_capacity(small_width * small_height);
-    let mut sums = vec![0u32; plane_width];
+    columns.clear();
+    columns.extend((0..small_width).map(|column| span(column, plane_width)));
+    output.clear();
+    output.reserve(small_width * small_height);
+    sums.resize(plane_width, 0);
     for row in 0..small_height {
         let rows = span(row, plane_height);
         sums.fill(0);
@@ -209,47 +293,221 @@ fn cell_means(
                 .zip(&plane[line * stride..][..plane_width])
                 .for_each(|(sum, &value)| *sum += u32::from(value));
         }
-        for range in &columns {
-            means.push(
-                sums[range.clone()].iter().sum::<u32>() as f32 / (rows.len() * range.len()) as f32,
-            );
+        for range in columns.iter() {
+            let mean =
+                sums[range.clone()].iter().sum::<u32>() as f32 / (rows.len() * range.len()) as f32;
+            output.push(transform(mean));
         }
     }
-    means
 }
 
-pub(crate) fn small_guide(planes: &Planes, factor: usize) -> ([Vec<f32>; CHANNELS], usize, usize) {
-    let small = (
-        planes.width.div_ceil(factor),
-        planes.height.div_ceil(factor),
-    );
-    let chroma = (planes.width.div_ceil(2), planes.height.div_ceil(2));
-    let luma = cell_means(
-        planes.luma,
-        planes.luma_stride,
-        1,
-        (planes.width, planes.height),
-        factor,
-        small,
-    )
-    .into_iter()
-    .map(|value| value / 255.)
-    .collect();
-    let colour = |plane: &[u8], stride: usize| {
-        cell_means(plane, stride, 2, chroma, factor, small)
-            .into_iter()
-            .map(|value| (value - 128.) * CHROMA_WEIGHT / 255.)
-            .collect()
-    };
-    (
-        [
-            luma,
-            colour(planes.blue, planes.blue_stride),
-            colour(planes.red, planes.red_stride),
-        ],
-        small.0,
-        small.1,
-    )
+#[cfg(test)]
+fn small_guide(planes: &Planes, factor: usize) -> ([Vec<f32>; CHANNELS], usize, usize) {
+    let mut scratch = GuideScratch::default();
+    let (small_width, small_height) = scratch.fill_small_guide(planes, factor);
+    (scratch.guide, small_width, small_height)
+}
+
+/// Reusable scratch buffers for computing the downscaled guide image, resampled prior mask,
+/// and guided-filter linear coefficients without per-frame heap allocations.
+#[derive(Default)]
+pub(crate) struct GuideScratch {
+    columns: Vec<std::ops::Range<usize>>,
+    sums: Vec<u32>,
+    guide: [Vec<f32>; CHANNELS],
+    prior: Vec<f32>,
+    box_scratch: BoxScratch,
+    product: Vec<f32>,
+    mean_guide: [Vec<f32>; CHANNELS],
+    mean_person: Vec<f32>,
+    mean_product: [Vec<f32>; CHANNELS],
+    mean_pair: [Vec<f32>; 6],
+    slope: [Vec<f32>; CHANNELS],
+    raw_offset: Vec<f32>,
+    smooth_slope: [Vec<f32>; CHANNELS],
+    offset: Vec<f32>,
+}
+
+impl GuideScratch {
+    fn fill_small_guide(&mut self, planes: &Planes, factor: usize) -> (usize, usize) {
+        let small = (
+            planes.width.div_ceil(factor),
+            planes.height.div_ceil(factor),
+        );
+        let chroma = (planes.width.div_ceil(2), planes.height.div_ceil(2));
+        cell_means_into(
+            planes.luma,
+            planes.luma_stride,
+            1,
+            (planes.width, planes.height),
+            factor,
+            small,
+            &mut self.columns,
+            &mut self.sums,
+            &mut self.guide[0],
+            |value| value / 255.,
+        );
+        let chroma_scale = |value: f32| (value - 128.) * CHROMA_WEIGHT / 255.;
+        cell_means_into(
+            planes.blue,
+            planes.blue_stride,
+            2,
+            chroma,
+            factor,
+            small,
+            &mut self.columns,
+            &mut self.sums,
+            &mut self.guide[1],
+            chroma_scale,
+        );
+        cell_means_into(
+            planes.red,
+            planes.red_stride,
+            2,
+            chroma,
+            factor,
+            small,
+            &mut self.columns,
+            &mut self.sums,
+            &mut self.guide[2],
+            chroma_scale,
+        );
+        small
+    }
+
+    fn compute_coefficients_from_guide(&mut self, width: usize, height: usize) {
+        let length = self.prior.len();
+        self.product.resize(length, 0.);
+        for channel in 0..CHANNELS {
+            self.mean_guide[channel].resize(length, 0.);
+            box_filter_into(
+                &self.guide[channel],
+                &mut self.mean_guide[channel],
+                &mut self.box_scratch,
+                width,
+                height,
+                FILTER_RADIUS,
+            );
+        }
+        self.mean_person.resize(length, 0.);
+        box_filter_into(
+            &self.prior,
+            &mut self.mean_person,
+            &mut self.box_scratch,
+            width,
+            height,
+            FILTER_RADIUS,
+        );
+        for channel in 0..CHANNELS {
+            for ((destination, &guide_value), &person_value) in self
+                .product
+                .iter_mut()
+                .zip(&self.guide[channel])
+                .zip(&self.prior)
+            {
+                *destination = guide_value * person_value;
+            }
+            self.mean_product[channel].resize(length, 0.);
+            box_filter_into(
+                &self.product,
+                &mut self.mean_product[channel],
+                &mut self.box_scratch,
+                width,
+                height,
+                FILTER_RADIUS,
+            );
+        }
+        let pairs = [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)];
+        for (pair_index, &(first, second)) in pairs.iter().enumerate() {
+            for ((destination, &first_value), &second_value) in self
+                .product
+                .iter_mut()
+                .zip(&self.guide[first])
+                .zip(&self.guide[second])
+            {
+                *destination = first_value * second_value;
+            }
+            self.mean_pair[pair_index].resize(length, 0.);
+            box_filter_into(
+                &self.product,
+                &mut self.mean_pair[pair_index],
+                &mut self.box_scratch,
+                width,
+                height,
+                FILTER_RADIUS,
+            );
+        }
+        for slope in &mut self.slope {
+            slope.resize(length, 0.);
+        }
+        self.raw_offset.resize(length, 0.);
+        for index in 0..length {
+            let mut covariance = [[0f32; CHANNELS]; CHANNELS];
+            for (&(first, second), pair) in pairs.iter().zip(&self.mean_pair) {
+                let value = pair[index]
+                    - self.mean_guide[first][index] * self.mean_guide[second][index]
+                    + if first == second { FILTER_EPSILON } else { 0. };
+                covariance[first][second] = value;
+                covariance[second][first] = value;
+            }
+            let target = std::array::from_fn(|channel| {
+                self.mean_product[channel][index]
+                    - self.mean_guide[channel][index] * self.mean_person[index]
+            });
+            let solution = solve(covariance, target);
+            self.raw_offset[index] = self.mean_person[index]
+                - (0..CHANNELS)
+                    .map(|channel| solution[channel] * self.mean_guide[channel][index])
+                    .sum::<f32>();
+            for channel in 0..CHANNELS {
+                self.slope[channel][index] = solution[channel];
+            }
+        }
+        for channel in 0..CHANNELS {
+            self.smooth_slope[channel].resize(length, 0.);
+            box_filter_into(
+                &self.slope[channel],
+                &mut self.smooth_slope[channel],
+                &mut self.box_scratch,
+                width,
+                height,
+                FILTER_RADIUS,
+            );
+        }
+        self.offset.resize(length, 0.);
+        box_filter_into(
+            &self.raw_offset,
+            &mut self.offset,
+            &mut self.box_scratch,
+            width,
+            height,
+            FILTER_RADIUS,
+        );
+    }
+
+    pub(crate) fn compute(
+        &mut self,
+        planes: &Planes,
+        factor: usize,
+        mask: &Mask,
+    ) -> (usize, usize) {
+        let (small_width, small_height) = self.fill_small_guide(planes, factor);
+        mask.resampled_into(small_width, small_height, &mut self.prior);
+        self.compute_coefficients_from_guide(small_width, small_height);
+        (small_width, small_height)
+    }
+
+    pub(crate) fn prior(&self) -> &[f32] {
+        &self.prior
+    }
+
+    pub(crate) fn slope(&self) -> &[Vec<f32>; CHANNELS] {
+        &self.smooth_slope
+    }
+
+    pub(crate) fn offset(&self) -> &[f32] {
+        &self.offset
+    }
 }
 
 pub(crate) struct Coefficients {
@@ -274,63 +532,22 @@ fn solve(covariance: [[f32; CHANNELS]; CHANNELS], target: [f32; CHANNELS]) -> [f
     })
 }
 
-pub(crate) fn coefficients(
+#[cfg(test)]
+fn coefficients(
     guide: &[Vec<f32>; CHANNELS],
     person: &[f32],
     width: usize,
     height: usize,
 ) -> Coefficients {
-    let mean = |values: Vec<f32>| box_filter(&values, width, height, FILTER_RADIUS);
-    let mean_guide: [Vec<f32>; CHANNELS] =
-        std::array::from_fn(|channel| mean(guide[channel].clone()));
-    let mean_person = mean(person.to_vec());
-    let mean_product: [Vec<f32>; CHANNELS] = std::array::from_fn(|channel| {
-        mean(
-            guide[channel]
-                .iter()
-                .zip(person)
-                .map(|(guide, person)| guide * person)
-                .collect(),
-        )
-    });
-    let pairs = [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)];
-    let mean_pair: Vec<Vec<f32>> = pairs
-        .iter()
-        .map(|&(first, second)| {
-            mean(
-                guide[first]
-                    .iter()
-                    .zip(&guide[second])
-                    .map(|(first, second)| first * second)
-                    .collect(),
-            )
-        })
-        .collect();
-    let mut slope: [Vec<f32>; CHANNELS] = std::array::from_fn(|_| vec![0f32; person.len()]);
-    let mut offset = vec![0f32; person.len()];
-    for index in 0..person.len() {
-        let mut covariance = [[0f32; CHANNELS]; CHANNELS];
-        for (&(first, second), pair) in pairs.iter().zip(&mean_pair) {
-            let value = pair[index] - mean_guide[first][index] * mean_guide[second][index]
-                + if first == second { FILTER_EPSILON } else { 0. };
-            covariance[first][second] = value;
-            covariance[second][first] = value;
-        }
-        let target = std::array::from_fn(|channel| {
-            mean_product[channel][index] - mean_guide[channel][index] * mean_person[index]
-        });
-        let solution = solve(covariance, target);
-        offset[index] = mean_person[index]
-            - (0..CHANNELS)
-                .map(|channel| solution[channel] * mean_guide[channel][index])
-                .sum::<f32>();
-        for channel in 0..CHANNELS {
-            slope[channel][index] = solution[channel];
-        }
+    let mut scratch = GuideScratch::default();
+    for channel in 0..CHANNELS {
+        scratch.guide[channel].extend_from_slice(&guide[channel]);
     }
+    scratch.prior.extend_from_slice(person);
+    scratch.compute_coefficients_from_guide(width, height);
     Coefficients {
-        slope: slope.map(mean),
-        offset: mean(offset),
+        slope: scratch.smooth_slope,
+        offset: scratch.offset,
         width,
     }
 }
@@ -406,9 +623,15 @@ pub fn refine_with(mask: &Mask, planes: Planes, settings: RefineSettings) -> Mat
     if mask.matte {
         return upscaled(mask, width, height);
     }
-    let (guide, small_width, small_height) = small_guide(&planes, guide_factor(width, &settings));
-    let prior = mask.resampled(small_width, small_height);
-    let coefficients = coefficients(&guide, &prior, small_width, small_height);
+    let mut scratch = GuideScratch::default();
+    let (small_width, small_height) =
+        scratch.compute(&planes, guide_factor(width, &settings), mask);
+    let prior = scratch.prior;
+    let coefficients = Coefficients {
+        slope: scratch.smooth_slope,
+        offset: scratch.offset,
+        width: small_width,
+    };
     let upsampler = Upsampler {
         settings,
         coefficients: &coefficients,
@@ -418,11 +641,9 @@ pub fn refine_with(mask: &Mask, planes: Planes, settings: RefineSettings) -> Mat
         down: axis(height, small_height),
     };
     let mut alpha = vec![0u8; width * height];
-    let bands = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .min(MAX_BANDS);
+    let bands = crate::blur_pool::parallelism().min(MAX_BANDS);
     let rows_per_band = height.div_ceil(bands);
-    std::thread::scope(|scope| {
+    crate::blur_pool::scope(|scope| {
         for (index, band) in alpha.chunks_mut(rows_per_band * width).enumerate() {
             let upsampler = &upsampler;
             scope.spawn(move || upsampler.rows(band, index * rows_per_band));
@@ -439,11 +660,9 @@ pub fn refine_with(mask: &Mask, planes: Planes, settings: RefineSettings) -> Mat
 fn upscaled(mask: &Mask, width: usize, height: usize) -> Matte {
     let (across, down) = (axis(width, mask.width), axis(height, mask.height));
     let mut alpha = vec![0u8; width * height];
-    let bands = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .min(MAX_BANDS);
+    let bands = crate::blur_pool::parallelism().min(MAX_BANDS);
     let rows_per_band = height.div_ceil(bands);
-    std::thread::scope(|scope| {
+    crate::blur_pool::scope(|scope| {
         for (index, band) in alpha.chunks_mut(rows_per_band * width).enumerate() {
             let (across, down) = (&across, &down);
             scope.spawn(move || {
@@ -661,11 +880,138 @@ mod tests {
         );
     }
 
+    /// The camera of Windows delivers 448 cells across. Our filter closed the gap, because the
+    /// arm and the wall have the same brightness.
+    #[test]
+    fn a_finished_mask_keeps_a_narrow_gap_beside_an_arm() {
+        let gap = 600..612;
+        let mask = Mask::from_fn(448, 256, |x, _| {
+            f32::from(!gap.contains(&((x * WIDTH as f32) as usize)))
+        });
+        let alpha = |mask: &Mask| {
+            let matte = refine(mask, Planes::of(&frame(WIDTH, HEIGHT, |_, _| 100)));
+            matte.alpha[HEIGHT / 2 * WIDTH + 606]
+        };
+        assert!(alpha(&mask) > 200, "{}", alpha(&mask));
+        let finished = mask.into_matte();
+        assert!(alpha(&finished) < 60, "{}", alpha(&finished));
+    }
+
+    #[test]
+    fn tighten_edges_leaves_matting_masks_untouched() {
+        let mut mask = Mask::from_fn(320, 192, |x, _| if x < 0.5 { 1. } else { 0. }).into_matte();
+        for row in 95..97 {
+            mask.values[row * 320 + 160..row * 320 + 168].fill(1.);
+        }
+        let original = mask.clone();
+        tighten_edges(&mut mask);
+        assert_eq!(mask.values, original.values);
+    }
+
+    #[test]
+    fn tighten_edges_keeps_a_person_touching_the_bottom_and_side_edges() {
+        let width = 320usize;
+        let height = 192usize;
+        let mut values = vec![0f32; width * height];
+        for row in 0..height {
+            for column in 0..width {
+                let bottom_strip = row >= 190 && (100..220).contains(&column);
+                let top_strip = row < 2 && (100..220).contains(&column);
+                let left_strip = column < 2 && (60..120).contains(&row);
+                let right_strip = column >= 318 && (60..120).contains(&row);
+                if bottom_strip || top_strip || left_strip || right_strip {
+                    values[row * width + column] = 1.;
+                }
+            }
+        }
+        let original = values.clone();
+        let mut mask = Mask::new(width, height, values);
+        tighten_edges(&mut mask);
+        assert!(mask.values[191 * width + 160] > 0.7, "bottom edge support");
+        assert!(mask.values[90 * width] > 0.7, "left edge support");
+        assert!(mask.values[90 * width + 319] > 0.7, "right edge support");
+        assert!(
+            mask.values[160] < 0.5,
+            "top edge remains clamped and attenuates thin strip"
+        );
+        assert!(
+            mask.values
+                .iter()
+                .zip(original)
+                .all(|(&after, before)| after <= before)
+        );
+    }
+
     #[test]
     fn the_box_filter_averages_clamped_windows() {
         let filtered = box_filter(&[0., 3., 6., 9.], 4, 1, 1);
         assert_eq!(filtered, vec![1.5, 3., 6., 7.5]);
         let tall = box_filter(&[0., 3., 6., 9.], 1, 4, 1);
         assert_eq!(tall, vec![1.5, 3., 6., 7.5]);
+    }
+
+    #[test]
+    fn guide_scratch_matches_fresh_computation_and_reuses_buffers() {
+        let mut frame = I420Buffer::new(320, 180);
+        let (y, u, v) = frame.data_mut();
+        for (index, pixel) in y.iter_mut().enumerate() {
+            *pixel = ((index * 13 + 7) % 256) as u8;
+        }
+        for (index, pixel) in u.iter_mut().enumerate() {
+            *pixel = ((index * 5 + 90) % 256) as u8;
+        }
+        for (index, pixel) in v.iter_mut().enumerate() {
+            *pixel = ((index * 7 + 140) % 256) as u8;
+        }
+        let mask_values: Vec<f32> = (0..64 * 36)
+            .map(|index| ((index % 17) as f32) / 16.)
+            .collect();
+        let mask = Mask::new(64, 36, mask_values);
+        let planes = Planes::of(&frame);
+        let factor = guide_factor(320, &RefineSettings::default());
+
+        let (guide, small_width, small_height) = small_guide(&planes, factor);
+        let expected_prior = mask.resampled(small_width, small_height);
+        let expected_coeff = coefficients(&guide, &expected_prior, small_width, small_height);
+
+        let mut scratch = GuideScratch::default();
+        let (got_w, got_h) = scratch.compute(&planes, factor, &mask);
+        assert_eq!((got_w, got_h), (small_width, small_height));
+        assert_eq!(scratch.prior(), expected_prior.as_slice());
+        assert_eq!(scratch.slope(), &expected_coeff.slope);
+        assert_eq!(scratch.offset(), expected_coeff.offset.as_slice());
+
+        let prior_ptr = scratch.prior().as_ptr();
+        let offset_ptr = scratch.offset().as_ptr();
+        let (got_w2, got_h2) = scratch.compute(&planes, factor, &mask);
+        assert_eq!((got_w2, got_h2), (small_width, small_height));
+        assert_eq!(scratch.prior().as_ptr(), prior_ptr);
+        assert_eq!(scratch.offset().as_ptr(), offset_ptr);
+        assert_eq!(scratch.offset(), expected_coeff.offset.as_slice());
+
+        // Shrink to an odd resolution and grow back: no stale tail or stride mismatch.
+        let mut smaller = I420Buffer::new(161, 91);
+        let (sy, su, sv) = smaller.data_mut();
+        for (index, pixel) in sy.iter_mut().enumerate() {
+            *pixel = ((index * 11 + 3) % 256) as u8;
+        }
+        su.fill(120);
+        sv.fill(136);
+        let small_planes = Planes::of(&smaller);
+        let small_factor = guide_factor(161, &RefineSettings::default());
+        let (exp_guide_s, exp_ws, exp_hs) = small_guide(&small_planes, small_factor);
+        let exp_prior_s = mask.resampled(exp_ws, exp_hs);
+        let exp_coeff_s = coefficients(&exp_guide_s, &exp_prior_s, exp_ws, exp_hs);
+
+        let (got_ws, got_hs) = scratch.compute(&small_planes, small_factor, &mask);
+        assert_eq!((got_ws, got_hs), (exp_ws, exp_hs));
+        assert_eq!(scratch.prior(), exp_prior_s.as_slice());
+        assert_eq!(scratch.slope(), &exp_coeff_s.slope);
+        assert_eq!(scratch.offset(), exp_coeff_s.offset.as_slice());
+
+        let (got_w3, got_h3) = scratch.compute(&planes, factor, &mask);
+        assert_eq!((got_w3, got_h3), (small_width, small_height));
+        assert_eq!(scratch.prior(), expected_prior.as_slice());
+        assert_eq!(scratch.offset(), expected_coeff.offset.as_slice());
     }
 }

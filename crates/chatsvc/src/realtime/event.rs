@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
-use super::host::is_trouter_host;
+use super::host::is_trouter_host_for;
 use crate::error::{Error, Result};
 
 const MAX_FIELD_LENGTH: usize = 256;
@@ -21,6 +21,7 @@ pub enum EventKind {
     Typing,
     ReadReceipt,
     PinsChanged,
+    DraftsChanged,
     ThreadActivity,
     Control,
     #[serde(other)]
@@ -60,11 +61,21 @@ pub struct StatusEvent {
     pub detail: String,
 }
 
+/// Start of the detail when Microsoft wants a new sign-in, reconnecting does not help then.
+pub(crate) const TOKEN_REFUSED: &str = "token_refused";
+
+impl StatusEvent {
+    pub fn needs_sign_in(&self) -> bool {
+        self.kind == StatusKind::Disconnected && self.detail.starts_with(TOKEN_REFUSED)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresenceUpdate {
     pub user_id: String,
     pub availability: String,
     pub activity: Option<String>,
+    pub out_of_office: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +143,10 @@ enum Wire {
 }
 
 pub fn decode_payload(payload: &str) -> Result<RealtimeEvent> {
+    decode_payload_for(payload, false)
+}
+
+pub(super) fn decode_payload_for(payload: &str, personal: bool) -> Result<RealtimeEvent> {
     let wire: Wire =
         serde_json::from_str(payload).map_err(|error| Error::Decode(error.to_string()))?;
     match wire {
@@ -183,17 +198,16 @@ pub fn decode_payload(payload: &str) -> Result<RealtimeEvent> {
                         .strip_prefix(ORGID_PREFIX)
                         .or_else(|| entry.mri.strip_prefix(LIVE_PREFIX))
                         .or_else(|| entry.mri.strip_prefix(GENERAL_MRI_PREFIX))?;
+                    let activity = entry
+                        .activity
+                        .map(bounded)
+                        .filter(|value| !value.is_empty());
                     Some(PresenceUpdate {
                         user_id: bounded(user_id.to_owned()),
                         availability: bounded(entry.availability),
-                        activity: if entry.out_of_office {
-                            Some(OUT_OF_OFFICE_ACTIVITY.to_owned())
-                        } else {
-                            entry
-                                .activity
-                                .map(bounded)
-                                .filter(|value| !value.is_empty())
-                        },
+                        out_of_office: entry.out_of_office
+                            || activity.as_deref() == Some(OUT_OF_OFFICE_ACTIVITY),
+                        activity,
                     })
                 })
                 .collect(),
@@ -206,7 +220,7 @@ pub fn decode_payload(payload: &str) -> Result<RealtimeEvent> {
                 .strip_prefix(HTTPS_PREFIX)
                 .and_then(|rest| rest.split('/').next())
                 .map(without_port)
-                .filter(|host| is_trouter_host(host));
+                .filter(|host| is_trouter_host_for(host, personal));
             if host.is_none() || endpoint_id.is_empty() {
                 return Err(Error::Decode("endpoint rejected".into()));
             }
@@ -269,6 +283,19 @@ fn bounded(value: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_refused_token_needs_a_sign_in() {
+        let status = |kind, detail: &str| StatusEvent {
+            kind,
+            detail: detail.into(),
+        };
+        let disconnected = StatusKind::Disconnected;
+        assert!(status(disconnected, "token_refused: no fresh token").needs_sign_in());
+        assert!(!status(disconnected, "token_failed: no fresh token").needs_sign_in());
+        assert!(!status(disconnected, "closed_by_server").needs_sign_in());
+        assert!(!status(StatusKind::Connected, "token_refused").needs_sign_in());
+    }
 
     #[test]
     fn decodes_message_event() {
@@ -444,6 +471,7 @@ mod tests {
             {"mri":"8:orgid:abc","availability":"Busy","activity":"InACall"},
             {"mri":"8:orgid:def","availability":"Away","activity":""},
             {"mri":"8:orgid:ooo","availability":"Offline","activity":"OffWork","outOfOffice":true},
+            {"mri":"8:orgid:callooo","availability":"Busy","activity":"InACall","outOfOffice":true},
             {"mri":"8:live:varsoug","availability":"Available"},
             {"mri":"8:live:.cid.123","availability":"Busy"},
             {"mri":"8:alias","availability":"Away"},
@@ -458,31 +486,43 @@ mod tests {
                     user_id: "abc".into(),
                     availability: "Busy".into(),
                     activity: Some("InACall".into()),
+                    out_of_office: false,
                 },
                 PresenceUpdate {
                     user_id: "def".into(),
                     availability: "Away".into(),
                     activity: None,
+                    out_of_office: false,
                 },
                 PresenceUpdate {
                     user_id: "ooo".into(),
                     availability: "Offline".into(),
-                    activity: Some("OutOfOffice".into()),
+                    activity: Some("OffWork".into()),
+                    out_of_office: true,
+                },
+                PresenceUpdate {
+                    user_id: "callooo".into(),
+                    availability: "Busy".into(),
+                    activity: Some("InACall".into()),
+                    out_of_office: true,
                 },
                 PresenceUpdate {
                     user_id: "varsoug".into(),
                     availability: "Available".into(),
                     activity: None,
+                    out_of_office: false,
                 },
                 PresenceUpdate {
                     user_id: ".cid.123".into(),
                     availability: "Busy".into(),
                     activity: None,
+                    out_of_office: false,
                 },
                 PresenceUpdate {
                     user_id: "alias".into(),
                     availability: "Away".into(),
                     activity: None,
+                    out_of_office: false,
                 },
             ]
         );

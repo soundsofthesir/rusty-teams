@@ -7,6 +7,7 @@
 //!
 //! If all of your elements are the same height, see [`crate::UniformList`] for a simpler API
 
+use crate::wheel_glide::{GlideStep, ScrollArea};
 use crate::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, DispatchPhase, Edges, Element, EntityId,
     FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement,
@@ -15,8 +16,10 @@ use crate::{
 };
 use collections::VecDeque;
 use refineable::Refineable as _;
-use std::{cell::RefCell, ops::Range, rc::Rc};
+use std::{cell::RefCell, mem, ops::Range, rc::Rc};
 use sum_tree::{Bias, Dimensions, SumTree};
+
+const LINE_HEIGHT: Pixels = px(20.);
 
 type RenderItemFn = dyn FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static;
 
@@ -67,6 +70,8 @@ struct StateInner {
     alignment: ListAlignment,
     overdraw: Pixels,
     reset: bool,
+    /// Items may have no height yet, so a scroll distance could end anywhere.
+    awaits_layout: bool,
     #[allow(clippy::type_complexity)]
     scroll_handler: Option<Box<dyn FnMut(&ListScrollEvent, &mut Window, &mut App)>>,
     scrollbar_drag_start_height: Option<Pixels>,
@@ -321,6 +326,7 @@ impl ListState {
             overdraw,
             scroll_handler: None,
             reset: false,
+            awaits_layout: false,
             scrollbar_drag_start_height: None,
             measuring_behavior: ListMeasuringBehavior::default(),
             pending_scroll: None,
@@ -514,6 +520,7 @@ impl ListState {
         focus_handles: impl IntoIterator<Item = Option<FocusHandle>>,
     ) {
         let state = &mut *self.0.borrow_mut();
+        state.awaits_layout = true;
 
         let mut old_items = state.items.cursor::<Count>(());
         let mut new_items = old_items.slice(&Count(old_range.start), Bias::Right);
@@ -561,13 +568,42 @@ impl ListState {
         self.0.borrow().logical_scroll_top()
     }
 
+    /// The item at the top of the viewport. Unlike [`Self::logical_scroll_top`] it is a real item
+    /// while a bottom-aligned list rests at its end, where the logical offset is past the last item.
+    pub fn shown_scroll_top(&self) -> ListOffset {
+        let state = self.0.borrow();
+        let height = state
+            .last_layout_bounds
+            .map(|bounds| bounds.size.height)
+            .unwrap_or_default();
+        state.shown_scroll_top(height)
+    }
+
+    /// Change where a list that is shorter than its viewport rests: at the top or at the bottom.
+    ///
+    /// A list that rests at its end stays at its end: from the bottom to the top alignment the end
+    /// becomes an explicit position, as the top alignment has no resting place there.
+    pub fn set_alignment(&self, alignment: ListAlignment) {
+        let state = &mut *self.0.borrow_mut();
+        if state.alignment == ListAlignment::Bottom
+            && alignment == ListAlignment::Top
+            && state.logical_scroll_top.is_none()
+        {
+            state.logical_scroll_top = Some(ListOffset {
+                item_ix: state.items.summary().count,
+                offset_in_item: px(0.),
+            });
+        }
+        state.alignment = alignment;
+    }
+
     /// Scroll the list by the given offset
     pub fn scroll_by(&self, distance: Pixels) {
         if distance == px(0.) {
             return;
         }
 
-        let current_offset = self.logical_scroll_top();
+        let current_offset = self.shown_scroll_top();
         let state = &mut *self.0.borrow_mut();
 
         if distance < px(0.) {
@@ -592,6 +628,27 @@ impl ListState {
         drop(cursor);
         state.rebase_pending_scroll(scroll_top);
         state.logical_scroll_top = Some(scroll_top);
+    }
+
+    fn area_id(&self) -> usize {
+        Rc::as_ptr(&self.0) as usize
+    }
+
+    fn glide_by(
+        &self,
+        delta: Point<Pixels>,
+        height: Pixels,
+        current_view: EntityId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> GlideStep {
+        let state = &mut *self.0.borrow_mut();
+        if state.reset || state.awaits_layout {
+            return GlideStep::NotYet;
+        }
+        let scroll_top = state.shown_scroll_top(height);
+        state.scroll(&scroll_top, height, delta, current_view, window, cx);
+        GlideStep::Scrolled
     }
 
     /// Scroll the list to the very end (past the last item).
@@ -671,16 +728,17 @@ impl ListState {
 
         state.rebase_pending_scroll(scroll_top);
         state.logical_scroll_top = Some(scroll_top);
+        state.awaits_layout = true;
     }
 
     /// Scroll the list to the given item, such that the item is fully visible.
     pub fn scroll_to_reveal_item(&self, ix: usize) {
         let state = &mut *self.0.borrow_mut();
 
-        let mut scroll_top = state.logical_scroll_top();
         let height = state
             .last_layout_bounds
             .map_or(px(0.), |bounds| bounds.size.height);
+        let mut scroll_top = state.shown_scroll_top(height);
         let padding = state.last_padding.unwrap_or_default();
 
         if ix <= scroll_top.item_ix {
@@ -712,15 +770,23 @@ impl ListState {
         let state = &*self.0.borrow();
 
         let bounds = state.last_layout_bounds.unwrap_or_default();
-        let scroll_top = state.logical_scroll_top();
-        if ix < scroll_top.item_ix {
-            return None;
-        }
-
         let mut cursor = state.items.cursor::<Dimensions<Count, Height>>(());
-        cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
-
-        let scroll_top = cursor.start().1.0 + scroll_top.offset_in_item;
+        let scroll_top = if state.logical_scroll_top.is_none()
+            && state.alignment == ListAlignment::Bottom
+        {
+            // Resting at the end: the rows end at the bottom, so a list shorter than its view has
+            // free room above the first row (a negative scroll position). The top padding lies
+            // above the rows and does not move them.
+            let padding = state.last_padding.unwrap_or_default();
+            state.items.summary().height + padding.bottom - bounds.size.height
+        } else {
+            let scroll_top = state.logical_scroll_top();
+            if ix < scroll_top.item_ix {
+                return None;
+            }
+            cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
+            cursor.start().1.0 + scroll_top.offset_in_item
+        };
 
         cursor.seek_forward(&Count(ix), Bias::Right);
         if let Some(&ListItem::Measured { size, .. }) = cursor.item() {
@@ -810,7 +876,7 @@ impl ListState {
     pub fn item_is_above_viewport(&self, ix: usize) -> Option<bool> {
         let viewport_bounds = self.0.borrow().last_layout_bounds?;
 
-        let scroll_top = self.logical_scroll_top();
+        let scroll_top = self.shown_scroll_top();
         if ix < scroll_top.item_ix {
             // Rows before the logical scroll top have no item bounds, but
             // their position relative to the viewport is known from scroll state.
@@ -829,7 +895,7 @@ impl ListState {
     pub fn item_is_below_viewport(&self, ix: usize) -> Option<bool> {
         let viewport_bounds = self.0.borrow().last_layout_bounds?;
 
-        let scroll_top = self.logical_scroll_top();
+        let scroll_top = self.shown_scroll_top();
         if ix < scroll_top.item_ix {
             // Rows before the logical scroll top have no item bounds, but
             // their position relative to the viewport is known from scroll state.
@@ -910,9 +976,7 @@ impl StateInner {
             return;
         }
 
-        let padding = self.last_padding.unwrap_or_default();
-        let scroll_max =
-            (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.));
+        let scroll_max = self.scroll_max(height);
         let new_scroll_top = (self.scroll_top(scroll_top) - delta.y)
             .max(px(0.))
             .min(scroll_max);
@@ -921,13 +985,7 @@ impl StateInner {
             self.pending_scroll = None;
             self.logical_scroll_top = None;
         } else {
-            let (start, ..) =
-                self.items
-                    .find::<ListItemSummary, _>((), &Height(new_scroll_top), Bias::Right);
-            let scroll_top = ListOffset {
-                item_ix: start.count,
-                offset_in_item: new_scroll_top - start.height,
-            };
+            let scroll_top = self.offset_at(new_scroll_top);
             // The user's scroll supersedes the position stashed by a
             // remeasure; re-anchor the pending adjustment so it doesn't revert
             // this scroll on the next layout.
@@ -971,6 +1029,30 @@ impl StateInner {
                     offset_in_item: px(0.),
                 },
             })
+    }
+
+    /// The item at the top, also while the list rests on its last item.
+    fn shown_scroll_top(&self, height: Pixels) -> ListOffset {
+        self.logical_scroll_top
+            .unwrap_or_else(|| match self.alignment {
+                ListAlignment::Top => self.logical_scroll_top(),
+                ListAlignment::Bottom => self.offset_at(self.scroll_max(height)),
+            })
+    }
+
+    fn offset_at(&self, scroll_top: Pixels) -> ListOffset {
+        let (start, ..) =
+            self.items
+                .find::<ListItemSummary, _>((), &Height(scroll_top), Bias::Right);
+        ListOffset {
+            item_ix: start.count,
+            offset_in_item: scroll_top - start.height,
+        }
+    }
+
+    fn scroll_max(&self, height: Pixels) -> Pixels {
+        let padding = self.last_padding.unwrap_or_default();
+        (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.))
     }
 
     fn scroll_top(&self, logical_scroll_top: &ListOffset) -> Pixels {
@@ -1283,7 +1365,9 @@ impl StateInner {
                 item_origin.y -= layout_response.scroll_top.offset_in_item;
                 for item in &mut layout_response.item_layouts {
                     window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                        item.element.prepaint_at(item_origin, window, cx);
+                        window.with_scroll_viewport(true, |window| {
+                            item.element.prepaint_at(item_origin, window, cx);
+                        });
                     });
 
                     if let Some(autoscroll_bounds) = window.take_autoscroll()
@@ -1533,7 +1617,10 @@ impl Element for List {
         cx: &mut App,
     ) -> ListPrepaintState {
         let state = &mut *self.state.0.borrow_mut();
-        state.reset = false;
+        if mem::take(&mut state.reset) {
+            window.wheel_glides.end(self.state.area_id());
+        }
+        state.awaits_layout = false;
 
         let mut style = Style::default();
         style.refine(&self.style);
@@ -1598,10 +1685,20 @@ impl Element for List {
         let scroll_top = prepaint.layout.scroll_top;
         let hitbox_id = prepaint.hitbox.id;
         let mut accumulated_scroll_delta = ScrollDelta::default();
+        let area_id = list_state.area_id();
+        let glide_state = list_state.clone();
+        let area: ScrollArea = Rc::new(move |delta, window, cx| {
+            glide_state.glide_by(delta, height, current_view, window, cx)
+        });
+        window.wheel_glides.repaint_area(area_id, &area);
         window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
+                let delta = event.delta.pixel_delta(LINE_HEIGHT);
+                if window.glide_wheel_step(event, delta, area_id, area.clone(), cx) {
+                    return;
+                }
                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
-                let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
+                let pixel_delta = accumulated_scroll_delta.pixel_delta(LINE_HEIGHT);
                 list_state.0.borrow_mut().scroll(
                     &scroll_top,
                     height,
@@ -1614,9 +1711,11 @@ impl Element for List {
         });
 
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for item in &mut prepaint.layout.item_layouts {
-                item.element.paint(window, cx);
-            }
+            window.with_scroll_viewport(true, |window| {
+                for item in &mut prepaint.layout.item_layouts {
+                    item.element.paint(window, cx);
+                }
+            });
         });
     }
 }

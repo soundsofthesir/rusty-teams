@@ -15,6 +15,7 @@
 //! and Tailwind-like styling that you can use to build your own custom elements. Div is
 //! constructed by combining these two systems into an all-in-one element.
 
+use crate::wheel_glide::{GlideStep, ScrollArea};
 use crate::{
     Action, AnyDrag, AnyElement, AnyTooltip, AnyView, App, Bounds, ClickEvent, DispatchPhase,
     Display, Element, ElementId, Entity, EntityId, ExternalDragPayload, ExternalDragPayloadSource,
@@ -791,6 +792,14 @@ pub trait InteractiveElement: Sized {
         self
     }
 
+    /// Report this element to assistive technology as the focused one while
+    /// `focus_handle` has focus, for a control whose focus lives in an inner element.
+    /// Like [`role`][Self::role], it needs an id to produce a node.
+    fn a11y_focused_by(mut self, focus_handle: &FocusHandle) -> Self {
+        self.interactivity().a11y_focus_source = Some(focus_handle.clone());
+        self
+    }
+
     /// Set whether this element is a tab stop.
     ///
     /// When false, the element remains in tab-index order but cannot be reached via keyboard navigation.
@@ -1402,9 +1411,23 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Like `aria_expanded`, for an element that opens and closes something when it is clicked.
+    /// A request of assistive technology to expand or collapse it clicks it too: Windows never
+    /// asks such an element for a click.
+    fn aria_expands_on_click(mut self, expanded: bool) -> Self {
+        self.interactivity().aria.expands_on_click = true;
+        self.aria_expanded(expanded)
+    }
+
     /// Set the toggled state for this element.
     fn aria_toggled(mut self, toggled: accesskit::Toggled) -> Self {
         self.interactivity().aria.toggled = Some(toggled);
+        self
+    }
+
+    /// Set whether this element is shown but can't be used now.
+    fn aria_disabled(mut self, disabled: bool) -> Self {
+        self.interactivity().aria.disabled = disabled;
         self
     }
 
@@ -1727,6 +1750,31 @@ pub(crate) type MouseExitListener =
 
 pub(crate) type FileDropExitListener =
     Box<dyn Fn(&FileDropEvent, DispatchPhase, &Hitbox, &mut Window, &mut App) + 'static>;
+
+/// Keeps the offset inside the range of the last layout (never further out than
+/// it already is). Unclamped, a delta past an edge moved the offset and
+/// re-rendered the view until the next prepaint clamped it back, and apps that
+/// guarded against that had to swallow the event, which starved nested scroll areas.
+fn scroll_within(
+    scroll_offset: &RefCell<Point<Pixels>>,
+    delta: Point<Pixels>,
+    scroll_max: Point<Pixels>,
+    view: EntityId,
+    cx: &mut App,
+) {
+    let clamp = |offset: Pixels, delta: Pixels, max: Pixels| {
+        (offset + delta).clamp(offset.min(-max), offset.max(Pixels::ZERO))
+    };
+    let mut offset = scroll_offset.borrow_mut();
+    let moved = point(
+        clamp(offset.x, delta.x, scroll_max.x),
+        clamp(offset.y, delta.y, scroll_max.y),
+    );
+    if *offset != moved {
+        *offset = moved;
+        cx.notify(view);
+    }
+}
 
 pub(crate) type ScrollWheelListener =
     Box<dyn Fn(&ScrollWheelEvent, DispatchPhase, &Hitbox, &mut Window, &mut App) + 'static>;
@@ -2110,7 +2158,9 @@ pub(crate) struct AriaProperties {
     pub(crate) keyshortcuts: Option<SharedString>,
     pub(crate) selected: Option<bool>,
     pub(crate) expanded: Option<bool>,
+    pub(crate) expands_on_click: bool,
     pub(crate) toggled: Option<accesskit::Toggled>,
+    pub(crate) disabled: bool,
     pub(crate) numeric_value: Option<f64>,
     pub(crate) min_numeric_value: Option<f64>,
     pub(crate) max_numeric_value: Option<f64>,
@@ -2196,6 +2246,7 @@ pub struct Interactivity {
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
     pub(crate) a11y_synthetic_children: Option<Box<dyn FnOnce(&mut crate::A11ySubtreeBuilder)>>,
     pub(crate) report_active_descendant_focus: bool,
+    pub(crate) a11y_focus_source: Option<FocusHandle>,
     pub(crate) override_role: Option<accesskit::Role>,
     pub(crate) aria: AriaProperties,
 
@@ -2300,6 +2351,21 @@ impl Interactivity {
         )
     }
 
+    /// Stands in for the inner element holding `a11y_focused_by`'s focus, unless an outer node already does.
+    fn report_a11y_focus_source(&self, global_id: Option<&GlobalElementId>, window: &mut Window) {
+        let (Some(source), Some(global_id)) = (self.a11y_focus_source.as_ref(), global_id) else {
+            return;
+        };
+        if !window.a11y.is_active() {
+            return;
+        }
+        let node_id = global_id.accesskit_node_id();
+        window.a11y.set_focusable(node_id, source.id);
+        if source.is_focused(window) && !window.a11y.focus_claimed() {
+            window.a11y.set_focus(node_id);
+        }
+    }
+
     /// Commit the bounds of this element according to this interactivity state's configured styles.
     pub fn prepaint<R>(
         &mut self,
@@ -2346,6 +2412,7 @@ impl Interactivity {
             }
         }
 
+        self.report_a11y_focus_source(global_id, window);
         if self.report_active_descendant_focus && window.a11y.is_active() {
             if let Some(global_id) = global_id {
                 window
@@ -2397,7 +2464,10 @@ impl Interactivity {
 
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
-                            let result = f(&style, scroll_offset, hitbox, window, cx);
+                            let scrolls = style.overflow.y == Overflow::Scroll;
+                            let result = window.with_scroll_viewport(scrolls, |window| {
+                                f(&style, scroll_offset, hitbox, window, cx)
+                            });
                             (result, element_state)
                         },
                     )
@@ -2602,6 +2672,11 @@ impl Interactivity {
 
                                         if window.a11y.is_active() {
                                             if let Some(global_id) = global_id {
+                                                if self.aria.expands_on_click {
+                                                    window.click_to_expand(
+                                                        global_id.accesskit_node_id(),
+                                                    );
+                                                }
                                                 if !self.a11y_action_listeners.is_empty() {
                                                     let node_id = global_id.accesskit_node_id();
                                                     for (action, listener) in
@@ -2615,7 +2690,10 @@ impl Interactivity {
                                             }
                                         }
 
-                                        f(&style, window, cx);
+                                        let scrolls = style.overflow.y == Overflow::Scroll;
+                                        window.with_scroll_viewport(scrolls, |window| {
+                                            f(&style, window, cx)
+                                        });
 
                                         if let Some(_hitbox) = hitbox {
                                             #[cfg(any(feature = "inspector", debug_assertions))]
@@ -3200,6 +3278,10 @@ impl Interactivity {
                     .long_press_tooltip_active
                     .get_or_insert_with(Default::default)
                     .clone();
+                let tooltip_dismissed = element_state
+                    .tooltip_dismissed
+                    .get_or_insert_with(Default::default)
+                    .clone();
 
                 let tooltip_is_hoverable = tooltip_builder.hoverable;
                 let build_tooltip = Rc::new(move |window: &mut Window, cx: &mut App| {
@@ -3208,17 +3290,45 @@ impl Interactivity {
                 // Use bounds instead of testing hitbox since this is called during prepaint.
                 let check_is_hovered_during_prepaint = Rc::new({
                     let pending_mouse_down = pending_mouse_down.clone();
+                    let tooltip_dismissed = tooltip_dismissed.clone();
                     let source_bounds = hitbox.bounds;
                     move |window: &Window| {
                         !window.last_input_was_keyboard()
+                            && !tooltip_dismissed.get()
                             && pending_mouse_down.borrow().is_none()
                             && source_bounds.contains(&window.mouse_position())
                     }
                 });
                 let check_is_hovered = Rc::new({
                     let hitbox = hitbox.clone();
+                    let tooltip_dismissed = tooltip_dismissed.clone();
                     move |window: &Window| {
-                        pending_mouse_down.borrow().is_none() && hitbox.is_hovered(window)
+                        !tooltip_dismissed.get()
+                            && pending_mouse_down.borrow().is_none()
+                            && hitbox.is_hovered(window)
+                    }
+                });
+                // A press ends the tooltip until the mouse has left the element.
+                window.on_mouse_event({
+                    let (active_tooltip, tooltip_dismissed) =
+                        (active_tooltip.clone(), tooltip_dismissed.clone());
+                    let hitbox = hitbox.clone();
+                    move |_: &MouseDownEvent, phase, window, _| {
+                        if phase.capture() && hitbox.is_hovered(window) {
+                            tooltip_dismissed.set(true);
+                            let mut tooltip = active_tooltip.borrow_mut();
+                            if matches!(*tooltip, Some(ActiveTooltip::WaitingForShow { .. })) {
+                                tooltip.take();
+                            }
+                        }
+                    }
+                });
+                window.on_mouse_event({
+                    let hitbox = hitbox.clone();
+                    move |_: &MouseMoveEvent, phase, window, _| {
+                        if phase.capture() && !hitbox.is_hovered(window) {
+                            tooltip_dismissed.set(false);
+                        }
                     }
                 });
                 register_tooltip_mouse_handlers(
@@ -3340,10 +3450,14 @@ impl Interactivity {
             let line_height = window.line_height();
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
+            let area_id = Rc::as_ptr(&scroll_offset) as usize;
+            let area: ScrollArea = Rc::new(move |delta, _, cx| {
+                scroll_within(&scroll_offset, delta, scroll_max, current_view, cx);
+                GlideStep::Scrolled
+            });
+            window.wheel_glides.repaint_area(area_id, &area);
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
-                    let mut scroll_offset = scroll_offset.borrow_mut();
-                    let old_scroll_offset = *scroll_offset;
                     let mut delta = event.delta.pixel_delta(line_height);
 
                     if restrict_scroll_to_axis
@@ -3380,18 +3494,9 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
-                    // Keep the offset inside the range of the last layout (never
-                    // further out than it already is). Unclamped, a delta past an
-                    // edge moved the offset and re-rendered the view until the next
-                    // prepaint clamped it back, and apps that guarded against that
-                    // had to swallow the event, which starved nested scroll areas.
-                    let clamp = |offset: Pixels, delta: Pixels, max: Pixels| {
-                        (offset + delta).clamp(offset.min(-max), offset.max(Pixels::ZERO))
-                    };
-                    scroll_offset.y = clamp(scroll_offset.y, delta_y, scroll_max.y);
-                    scroll_offset.x = clamp(scroll_offset.x, delta_x, scroll_max.x);
-                    if *scroll_offset != old_scroll_offset {
-                        cx.notify(current_view);
+                    let delta = point(delta_x, delta_y);
+                    if !window.glide_wheel_step(event, delta, area_id, area.clone(), cx) {
+                        area(delta, window, cx);
                     }
                 }
             });
@@ -3561,6 +3666,9 @@ impl Interactivity {
         if let Some(toggled) = self.aria.toggled {
             node.set_toggled(toggled);
         }
+        if self.aria.disabled {
+            node.set_disabled();
+        }
         if let Some(value) = self.aria.numeric_value {
             node.set_numeric_value(value);
         }
@@ -3606,6 +3714,13 @@ impl Interactivity {
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);
         }
+        if self.aria.expands_on_click && !self.aria.disabled {
+            node.add_action(accesskit::Action::Click);
+            node.add_action(match self.aria.expanded {
+                Some(true) => accesskit::Action::Collapse,
+                _ => accesskit::Action::Expand,
+            });
+        }
         if self.tracked_focus_handle.is_some() || self.focusable {
             node.add_action(accesskit::Action::Focus);
         }
@@ -3635,6 +3750,7 @@ pub struct InteractiveElementState {
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
     ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
+    pub(crate) tooltip_dismissed: Option<Rc<Cell<bool>>>,
     long_press_tooltip_active: Option<Rc<Cell<bool>>>,
 }
 

@@ -1,12 +1,16 @@
+#[cfg(test)]
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
+use rusqlite::OptionalExtension;
 use rusqlite::params;
 
 use crate::error::Result;
 use crate::models::{
-    ChannelMentions, ChannelNotificationLevel, ChannelNotifications, ChannelRecord,
-    ChannelTabRecord, Sidebar, SidebarTeam, TeamLayoutRecord, TeamRecord, TeamRights,
+    ChannelAccess, ChannelLock, ChannelMentions, ChannelNotificationLevel, ChannelNotifications,
+    ChannelRecord, ChannelTabRecord, Sidebar, SidebarTeam, TeamLayoutRecord, TeamRecord,
+    TeamRights,
 };
 use crate::store::Store;
 use crate::teams::channel_from_row;
@@ -20,11 +24,19 @@ struct TeamRow {
     rights: TeamRights,
 }
 
+#[derive(Clone)]
 struct ChannelRow {
     channel: ChannelRecord,
     general: bool,
     hidden: bool,
+    threaded: bool,
     notifications: ChannelNotifications,
+    access: ChannelAccess,
+}
+
+fn lock_from_row(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Option<ChannelLock>> {
+    let key: Option<String> = row.get(index)?;
+    Ok(key.as_deref().and_then(ChannelLock::from_key))
 }
 
 impl Store {
@@ -36,7 +48,8 @@ impl Store {
                 "SELECT teams.id, teams.name, team_layout.position, COALESCE(team_layout.hidden, 0),
                         COALESCE(team_layout.owner, 0), COALESCE(team_layout.add_channel, 0),
                         COALESCE(team_layout.add_private_channel, 0),
-                        COALESCE(team_layout.edit_channel, 0), COALESCE(team_layout.delete_channel, 0)
+                        COALESCE(team_layout.edit_channel, 0), COALESCE(team_layout.delete_channel, 0),
+                        COALESCE(team_layout.leave, 0), COALESCE(team_layout.add_workflow, 0)
                  FROM teams LEFT JOIN team_layout ON team_layout.team_id = teams.id",
             )?
             .query_map([], |row| {
@@ -53,26 +66,29 @@ impl Store {
                         add_private_channel: row.get(6)?,
                         edit_channel: row.get(7)?,
                         delete_channel: row.get(8)?,
+                        leave: row.get(9)?,
+                        add_workflow: row.get(10)?,
                     },
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        team_rows.sort_by(|left, right| {
-            match (left.position, right.position) {
-                (Some(left), Some(right)) => left.cmp(&right),
-                (Some(_), None) => Ordering::Less,
-                (None, Some(_)) => Ordering::Greater,
-                (None, None) => Ordering::Equal,
-            }
-            .then_with(|| compare_names(&left.team.name, &right.team.name))
-            .then_with(|| left.team.id.cmp(&right.team.id))
+        team_rows.sort_by_cached_key(|row| {
+            (
+                row.position.is_none(),
+                row.position.unwrap_or(i64::MAX),
+                sort_key(&row.team.name),
+                row.team.id.clone(),
+            )
         });
         let mut channel_rows: Vec<ChannelRow> = connection
             .prepare_cached(
                 "SELECT id, team_id, name, membership_type, last_message_at, unread,
                         COALESCE(channel_layout.general, name = ?1), COALESCE(channel_layout.hidden, 0),
                         COALESCE(channel_layout.notification_level, 'feed'),
-                        COALESCE(channel_layout.include_replies, 0)
+                        COALESCE(channel_layout.include_replies, 0),
+                        COALESCE(channel_layout.threaded, 0),
+                        COALESCE(channel_layout.can_leave, 0),
+                        channel_layout.post_lock, channel_layout.reply_lock
                  FROM channels LEFT JOIN channel_layout ON channel_layout.channel_id = channels.id",
             )?
             .query_map(params![GENERAL_FALLBACK_NAME], |row| {
@@ -84,17 +100,34 @@ impl Store {
                         level: ChannelNotificationLevel::from_key(&row.get::<_, String>(8)?),
                         include_replies: row.get(9)?,
                     },
+                    threaded: row.get(10)?,
+                    access: ChannelAccess {
+                        can_leave: row.get(11)?,
+                        post_lock: lock_from_row(row, 12)?,
+                        reply_lock: lock_from_row(row, 13)?,
+                    },
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        channel_rows.sort_by(|left, right| {
-            right
-                .general
-                .cmp(&left.general)
-                .then_with(|| compare_names(&left.channel.name, &right.channel.name))
-                .then_with(|| left.channel.id.cmp(&right.channel.id))
+        let shares: Vec<(String, String)> = connection
+            .prepare_cached("SELECT channel_id, team_id FROM channel_shares")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (channel_id, team_id) in shares {
+            let found = channel_rows.iter().find(|row| row.channel.id == channel_id);
+            if let Some(mut row) = found.filter(|row| row.channel.team_id != team_id).cloned() {
+                row.channel.team_id = team_id;
+                channel_rows.push(row);
+            }
+        }
+        channel_rows.sort_by_cached_key(|row| {
+            (
+                !row.general,
+                sort_key(&row.channel.name),
+                row.channel.id.clone(),
+            )
         });
-        let mut mentions: HashMap<String, ChannelMentions> = connection
+        let mentions: HashMap<String, ChannelMentions> = connection
             .prepare_cached("SELECT channel_id, personal, channel, team FROM channel_mentions")?
             .query_map([], |row| {
                 Ok((
@@ -115,23 +148,34 @@ impl Store {
                 hidden: row.hidden,
                 rights: row.rights,
                 hidden_channel_ids: Vec::new(),
+                threaded_channel_ids: Vec::new(),
                 notifications: HashMap::new(),
                 mentions: HashMap::new(),
+                access: HashMap::new(),
             })
             .collect();
+        let team_index: HashMap<String, usize> = teams
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (entry.team.id.clone(), index))
+            .collect();
         for row in channel_rows {
-            if let Some(team) = teams
-                .iter_mut()
-                .find(|team| team.team.id == row.channel.team_id)
-            {
+            if let Some(&index) = team_index.get(&row.channel.team_id) {
+                let team = &mut teams[index];
+                if row.access != ChannelAccess::default() {
+                    team.access.insert(row.channel.id.clone(), row.access);
+                }
                 if row.hidden {
                     team.hidden_channel_ids.push(row.channel.id.clone());
+                }
+                if row.threaded {
+                    team.threaded_channel_ids.push(row.channel.id.clone());
                 }
                 if row.notifications != ChannelNotifications::default() {
                     team.notifications
                         .insert(row.channel.id.clone(), row.notifications);
                 }
-                if let Some(found) = mentions.remove(&row.channel.id) {
+                if let Some(found) = mentions.get(&row.channel.id).cloned() {
                     team.mentions.insert(row.channel.id.clone(), found);
                 }
                 team.channels.push(row.channel);
@@ -144,18 +188,27 @@ impl Store {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
         transaction.execute("DELETE FROM team_layout", [])?;
+        transaction.execute(
+            "DELETE FROM meta WHERE key GLOB 'verified_team_thread:*'",
+            [],
+        )?;
         transaction.execute("DELETE FROM channel_layout", [])?;
         transaction.execute("DELETE FROM channel_tabs", [])?;
         {
             let mut team_insert = transaction.prepare_cached(
                 "INSERT OR REPLACE INTO team_layout
-                    (team_id, position, hidden, owner, add_channel, add_private_channel, edit_channel, delete_channel)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    (team_id, position, hidden, owner, add_channel, add_private_channel, edit_channel, delete_channel, leave, add_workflow)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )?;
+            let mut thread_insert = transaction.prepare_cached(
+                // Reject ambiguous layouts. A second General designation invalidates the mapping.
+                "INSERT INTO meta (key, value) VALUES ('verified_team_thread:' || ?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = ''",
             )?;
             let mut channel_insert = transaction.prepare_cached(
                 "INSERT OR REPLACE INTO channel_layout
-                    (channel_id, general, hidden, notification_level, include_replies, substrate_group_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    (channel_id, general, hidden, notification_level, include_replies, substrate_group_id, threaded, external_members, can_leave, post_lock, reply_lock)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?;
             let mut tab_insert = transaction.prepare_cached(
                 "INSERT OR REPLACE INTO channel_tabs (channel_id, position, tab_id, name, definition_id, open_url)
@@ -170,16 +223,26 @@ impl Store {
                     team.rights.add_channel,
                     team.rights.add_private_channel,
                     team.rights.edit_channel,
-                    team.rights.delete_channel
+                    team.rights.delete_channel,
+                    team.rights.leave,
+                    team.rights.add_workflow
                 ])?;
                 for channel in &team.channels {
+                    if channel.general {
+                        thread_insert.execute(params![team.team_id, channel.channel_id])?;
+                    }
                     channel_insert.execute(params![
                         channel.channel_id,
                         channel.general,
                         channel.hidden,
                         channel.notifications.level.key(),
                         channel.notifications.include_replies,
-                        channel.substrate_group_id
+                        channel.substrate_group_id,
+                        channel.threaded,
+                        channel.external_members,
+                        channel.access.can_leave,
+                        channel.access.post_lock.map(ChannelLock::key),
+                        channel.access.reply_lock.map(ChannelLock::key)
                     ])?;
                     for (tab_position, tab) in channel.tabs.iter().enumerate() {
                         tab_insert.execute(params![
@@ -227,6 +290,18 @@ impl Store {
         Ok(())
     }
 
+    pub fn channel_has_external_members(&self, channel_id: &str) -> Result<bool> {
+        let connection = self.read()?;
+        let found: Option<bool> = connection
+            .query_row(
+                "SELECT external_members FROM channel_layout WHERE channel_id = ?1",
+                [channel_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(found.unwrap_or(false))
+    }
+
     pub fn channel_substrate_group_id(&self, channel_id: &str) -> Result<Option<String>> {
         let connection = self.read()?;
         Ok(connection
@@ -245,10 +320,79 @@ impl Store {
         Ok(())
     }
 
+    pub fn rename_team(&self, team_id: &str, name: &str) -> Result<()> {
+        self.lock()?.execute(
+            "UPDATE teams SET name = ?2 WHERE id = ?1",
+            params![team_id, name],
+        )?;
+        Ok(())
+    }
+
     pub fn remove_channel(&self, channel_id: &str) -> Result<()> {
         self.lock()?
             .execute("DELETE FROM channels WHERE id = ?1", [channel_id])?;
         Ok(())
+    }
+
+    /// With its channels and their messages.
+    pub fn remove_team(&self, team_id: &str) -> Result<()> {
+        let channel_ids: Vec<String> = self
+            .read()?
+            .prepare_cached("SELECT id FROM channels WHERE team_id = ?1")?
+            .query_map([team_id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        self.remove_chats(&channel_ids)?;
+        self.lock()?
+            .execute("DELETE FROM teams WHERE id = ?1", [team_id])?;
+        Ok(())
+    }
+
+    /// Only edit a verified standard channel with channel editing rights.
+    pub fn editable_channel_layout(&self, id: &str) -> Result<Option<(String, bool)>> {
+        let connection = self.read()?;
+        Ok(connection
+            .prepare_cached(
+                "SELECT g.id, l.threaded FROM channels c
+             JOIN channel_layout l ON l.channel_id = c.id
+             JOIN team_layout t ON t.team_id = c.team_id
+             JOIN meta m ON m.key = 'verified_team_thread:' || c.team_id
+             JOIN channels g ON g.id = m.value AND g.team_id = c.team_id
+             WHERE c.id = ?1 AND lower(c.membership_type) = 'standard'
+               AND t.edit_channel = 1 AND l.general = 0 AND l.substrate_group_id IS NULL
+               AND g.id <> c.id AND g.id <> ''",
+            )?
+            .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .next()
+            .transpose()?)
+    }
+
+    pub fn save_confirmed_channel_layout(
+        &self,
+        team_thread: &str,
+        id: &str,
+        threaded: bool,
+    ) -> Result<bool> {
+        Ok(self.lock()?.execute(
+            "UPDATE channel_layout SET threaded=?2 WHERE channel_id=?1 AND general=0
+             AND substrate_group_id IS NULL AND EXISTS (
+                SELECT 1 FROM channels c
+                JOIN meta m ON m.key='verified_team_thread:' || c.team_id
+                JOIN channels g ON g.id=m.value AND g.team_id=c.team_id
+                WHERE c.id=?1 AND lower(c.membership_type)='standard' AND g.id=?3 AND g.id<>c.id
+             )",
+            params![id, threaded, team_thread],
+        )? == 1)
+    }
+
+    /// Whether Teams lays the channel out as Threads (`modality`), false while that is not known.
+    pub fn channel_threaded(&self, channel_id: &str) -> Result<bool> {
+        let connection = self.read()?;
+        Ok(connection
+            .prepare_cached("SELECT threaded FROM channel_layout WHERE channel_id = ?1")?
+            .query_map(params![channel_id], |row| row.get::<_, bool>(0))?
+            .next()
+            .transpose()?
+            .unwrap_or(false))
     }
 
     /// The team's own thread id, which Teams' CSA routes take: the id of its General channel.
@@ -263,6 +407,21 @@ impl Store {
                  ORDER BY channels.id LIMIT 1",
             )?
             .query_map(params![team_id, GENERAL_FALLBACK_NAME], |row| row.get(0))?
+            .next()
+            .transpose()?)
+    }
+
+    /// Mention rosters and tags require one service-confirmed General channel
+    /// that still belongs to this team. Never infer its identity from a name.
+    pub fn verified_team_thread_id(&self, team_id: &str) -> Result<Option<String>> {
+        let connection = self.read()?;
+        Ok(connection
+            .prepare_cached(
+                "SELECT channels.id FROM channels JOIN meta ON channels.id = meta.value
+                 WHERE channels.team_id = ?1 AND meta.key = 'verified_team_thread:' || ?1
+                   AND meta.value <> ''",
+            )?
+            .query_map([team_id], |row| row.get(0))?
             .next()
             .transpose()?)
     }
@@ -330,6 +489,7 @@ impl Store {
     }
 }
 
+#[cfg(test)]
 fn compare_names(left: &str, right: &str) -> Ordering {
     sort_key(left).cmp(&sort_key(right))
 }
@@ -348,27 +508,27 @@ pub struct NameSortKey(Vec<(u8, u32)>, String, String);
 const PUNCTUATION_ORDER: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
 
 const LETTER_FOLDS: &[(&str, &str)] = &[
-    ("àáâãäåāăą", "a"),
+    ("àáâãäåāăąạảấầẩẫậắằẳẵặ", "a"),
     ("æ", "ae"),
     ("çćĉċč", "c"),
     ("ďđ", "d"),
-    ("èéêëēĕėęě", "e"),
+    ("èéêëēĕėęěẹẻẽếềểễệ", "e"),
     ("ĝğġģ", "g"),
     ("ĥħ", "h"),
-    ("ìíîïĩīĭįıǐ", "i"),
+    ("ìíîïĩīĭįıǐỉị", "i"),
     ("ĵ", "j"),
     ("ķ", "k"),
     ("ĺļľŀł", "l"),
     ("ñńņňŉ", "n"),
-    ("òóôõöøōŏőǒ", "o"),
+    ("òóôõöøōŏőǒơọỏốồổỗộớờởỡợ", "o"),
     ("œ", "oe"),
     ("ŕŗř", "r"),
     ("śŝşšș", "s"),
     ("ß", "ss"),
     ("ţťŧț", "t"),
-    ("ùúûüũūŭůűųǔ", "u"),
+    ("ùúûüũūŭůűųǔưụủứừửữự", "u"),
     ("ŵ", "w"),
-    ("ýÿŷ", "y"),
+    ("ýÿŷỳỵỷỹ", "y"),
     ("źżž", "z"),
     // Cyrillic letters that sort with a base letter in Ukrainian and Russian order.
     ("ґ", "г"),
@@ -376,40 +536,115 @@ const LETTER_FOLDS: &[(&str, &str)] = &[
     ("ії", "и"),
 ];
 
-fn primary_weights(character: char) -> Vec<(u8, u32)> {
+static BASE_LETTERS: LazyLock<HashMap<char, &'static str>> = LazyLock::new(|| {
+    LETTER_FOLDS
+        .iter()
+        .flat_map(|(variants, base)| variants.chars().map(|variant| (variant, *base)))
+        .collect()
+});
+
+fn base_letters(lowercase: char) -> Option<&'static str> {
+    if lowercase.is_ascii() {
+        return None;
+    }
+    BASE_LETTERS.get(&lowercase).copied()
+}
+
+/// An accent stored as its own character after the letter, as in "e\u{301}".
+fn is_combining_accent(character: char) -> bool {
+    matches!(character, '\u{300}'..='\u{36f}')
+}
+
+/// Lower case without accents, so a search for "elodie" finds "Élodie".
+pub fn folded_name(name: &str) -> String {
+    let mut folded = String::with_capacity(name.len());
+    for character in name.chars().flat_map(char::to_lowercase) {
+        match base_letters(character) {
+            Some(base) => folded.push_str(base),
+            None if is_combining_accent(character) => {}
+            None => folded.push(character),
+        }
+    }
+    folded
+}
+
+fn push_primary_weights(character: char, out: &mut Vec<(u8, u32)>) {
     if character.is_whitespace() {
-        return vec![(0, 0)];
+        out.push((0, 0));
+        return;
     }
     if let Some(position) = PUNCTUATION_ORDER.find(character) {
-        return vec![(1, position as u32)];
+        out.push((1, position as u32));
+        return;
     }
     if character.is_ascii_digit() || character.is_alphabetic() {
         let class = if character.is_numeric() { 2 } else { 3 };
-        if let Some((_, base)) = LETTER_FOLDS
-            .iter()
-            .find(|(variants, _)| variants.contains(character))
-        {
-            return base.chars().map(|letter| (class, letter as u32)).collect();
+        if let Some(base) = base_letters(character) {
+            for letter in base.chars() {
+                out.push((class, letter as u32));
+            }
+            return;
         }
-        return vec![(class, character as u32)];
+        out.push((class, character as u32));
+        return;
     }
-    vec![(1, PUNCTUATION_ORDER.len() as u32 + character as u32)]
+    out.push((1, PUNCTUATION_ORDER.len() as u32 + character as u32));
 }
 
 fn sort_key(name: &str) -> (Vec<(u8, u32)>, String) {
-    let lowered: String = name
-        .trim_start()
-        .chars()
-        .flat_map(char::to_lowercase)
-        .collect();
-    let primary = lowered.chars().flat_map(primary_weights).collect();
+    let trimmed = name.trim_start();
+    let mut lowered = String::with_capacity(trimmed.len());
+    for character in trimmed.chars() {
+        if character.is_ascii() {
+            lowered.push(character.to_ascii_lowercase());
+        } else {
+            lowered.extend(character.to_lowercase());
+        }
+    }
+    let mut primary = Vec::with_capacity(lowered.len());
+    for character in lowered.chars() {
+        push_primary_weights(character, &mut primary);
+    }
     (primary, lowered)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{compare_names, name_sort_key};
+    use super::{compare_names, folded_name, name_sort_key};
+    use crate::store::Store;
     use std::cmp::Ordering;
+
+    #[test]
+    fn a_channel_is_threaded_only_when_its_layout_says_so() {
+        use crate::models::{ChannelLayoutRecord, TeamLayoutRecord, TeamRights};
+        let store = Store::open_in_memory().unwrap();
+        let channel = |channel_id: &str, threaded| ChannelLayoutRecord {
+            channel_id: channel_id.into(),
+            general: false,
+            hidden: false,
+            tabs: Vec::new(),
+            notifications: Default::default(),
+            substrate_group_id: None,
+            threaded,
+            external_members: false,
+            access: Default::default(),
+        };
+        assert!(
+            !store.channel_threaded("19:a").unwrap(),
+            "unknown: not threaded"
+        );
+        store
+            .replace_team_layout(&[TeamLayoutRecord {
+                team_id: "t".into(),
+                copy_blocked: false,
+                hidden: false,
+                rights: TeamRights::default(),
+                channels: vec![channel("19:a", true), channel("19:b", false)],
+            }])
+            .unwrap();
+        assert!(store.channel_threaded("19:a").unwrap());
+        assert!(!store.channel_threaded("19:b").unwrap());
+    }
 
     #[test]
     fn names_compare_like_a_person_reads_them() {
@@ -430,6 +665,15 @@ mod tests {
         let mut names = ["Zoé", "anna", "Élodie", "Anna", "Österreich"];
         names.sort_by_cached_key(|name| name_sort_key(name));
         assert_eq!(names, ["Anna", "anna", "Élodie", "Österreich", "Zoé"]);
+    }
+
+    #[test]
+    fn folded_names_have_no_case_and_no_accents() {
+        assert_eq!(folded_name("Élodie Weiß"), "elodie weiss");
+        assert_eq!(folded_name("Łukasz ØRSTED"), "lukasz orsted");
+        assert_eq!(folded_name("İbrahim Nguyễn"), "ibrahim nguyen");
+        assert_eq!(folded_name("Zoe\u{308}"), "zoe");
+        assert_eq!(folded_name("Release 42 / 日本"), "release 42 / 日本");
     }
 
     #[test]

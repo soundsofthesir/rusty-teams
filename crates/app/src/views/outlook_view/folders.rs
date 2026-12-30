@@ -10,8 +10,8 @@ use graph::MailFolder;
 use super::skin::skin;
 use super::{OUTLOOK_FOLDERS_TAG, OutlookView, error_block, notice};
 use crate::i18n::tr;
-use crate::outlook_mail::OutlookMailState;
 use crate::views::widgets::{filled_icon, icon};
+use state::outlook_mail::OutlookMailState;
 
 const ROW_HEIGHT: f32 = 36.;
 const ICON_SIZE: f32 = 18.;
@@ -275,7 +275,7 @@ mod tests {
     use graph::MailFolder;
 
     use super::{FolderCount, Place, favourites, folder_count, shown_in};
-    use crate::outlook_mail::OutlookMailState;
+    use state::outlook_mail::OutlookMailState;
 
     fn folder(id: &str, unread: u32, total: u32) -> MailFolder {
         MailFolder {
