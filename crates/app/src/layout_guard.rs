@@ -259,7 +259,7 @@ pub(crate) mod frames {
     use crate::views::shortcuts::{
         ClearChatFilters, FilterMutedChats, FindInChat, GoBack, GoForward, OpenActivity,
         OpenAgents, OpenCalendar, OpenCallsTab, OpenChannelsTab, OpenChatFilter, OpenChatsTab,
-        OpenOutlook, OpenSaved,
+        OpenOutlook, OpenSaved, StartAudioCall, StartVideoCall,
     };
     use crate::views::sidebar::SIDEBAR_SCROLL_DIVIDER;
     use crate::views::sidebar::chat_filter_bar::{
@@ -5917,6 +5917,22 @@ pub(crate) mod frames {
             let compose = state.read(cx).outlook.compose.as_ref();
             assert_eq!(compose.unwrap().text.text, "Hello");
         });
+    }
+
+    #[gpui_kit::test]
+    fn a_call_key_in_the_outlook_tab_calls_nobody(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.select(Selection::Chat("demo-chat-priya".into()), cx)
+            });
+        });
+        visual.dispatch_action(OpenOutlook);
+        visual.dispatch_action(StartVideoCall);
+        visual.dispatch_action(StartAudioCall);
+        visual.run_until_parked();
+        assert!(state.read_with(&visual, |state, _| state.call.is_none()));
     }
 
     #[gpui_kit::test]

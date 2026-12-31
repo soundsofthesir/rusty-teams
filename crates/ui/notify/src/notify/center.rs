@@ -74,7 +74,7 @@ use crate::runtime;
 use crate::settings_section::SettingsSection;
 use crate::single_instance;
 use crate::views::app_hooks;
-use crate::views::shortcuts::{OpenCalendar, OpenOutlook};
+use crate::views::shortcuts::OpenCalendar;
 use app_desktop::{notify::wake, notify::wake::Waker};
 use chatsvc::sounds::RingtoneCallType;
 
@@ -1676,7 +1676,7 @@ impl NotificationCenter {
         app_calendar_state::calendar(home, cx).update(cx, |calendar, cx| {
             calendar.show_calendar_event(target.start, target.subjects, cx);
         });
-        self.show_page(home, Box::new(OpenCalendar), cx);
+        self.show_calendar_page(home, cx);
     }
 
     fn present_status_change(&mut self, user_id: &str, text: &str, cx: &mut Context<Self>) {
@@ -1777,10 +1777,20 @@ impl NotificationCenter {
         self.show_alert(id, cx);
     }
 
-    /// The mailbox of `home` opens the mail while it may still be hidden, then shows.
+    /// Brings `home`, which has the mailbox, to the window, also from another org or account, and
+    /// opens the mail in its Outlook tab.
     fn open_mail(&mut self, home: &Entity<AppState>, message_id: &str, cx: &mut Context<Self>) {
-        home.update(cx, |state, cx| state.show_new_outlook_mail(message_id, cx));
-        self.show_page(home, Box::new(OpenOutlook), cx);
+        self.raise_main_window(cx);
+        if self.app != *home {
+            home.update(cx, |_, cx| cx.emit(AppEvent::ShowConversation));
+        }
+        // A task starts after the events above are handled. Only then does an account that was
+        // never shown have the views that open the tab.
+        let (home, message_id) = (home.clone(), message_id.to_owned());
+        cx.spawn(async move |_, cx| {
+            home.update(cx, |state, cx| state.show_new_outlook_mail(&message_id, cx))
+        })
+        .detach();
     }
 
     pub fn present_agent_run(&mut self, run: &AgentRun, cx: &mut Context<Self>) {
@@ -3277,9 +3287,7 @@ impl NotificationCenter {
                         state.open_settings(SettingsSection::Notifications, cx)
                     });
                 }
-                TrayCommand::AllEvents => {
-                    self.show_page(&self.shown_home(cx), Box::new(OpenCalendar), cx)
-                }
+                TrayCommand::AllEvents => self.show_calendar_page(&self.shown_home(cx), cx),
                 TrayCommand::Meeting(key) => {
                     let home = self.shown_home(cx);
                     let choices = super::up_next::tray_choices(home.read(cx));
@@ -3342,23 +3350,19 @@ impl NotificationCenter {
         self.finish_ring_card(ring_id, cx);
     }
 
-    /// Brings `home`, which has the calendar and the mailbox, to the window, also from another org
-    /// or account, and runs `open` there.
-    fn show_page(
-        &mut self,
-        home: &Entity<AppState>,
-        open: Box<dyn Action>,
-        cx: &mut Context<Self>,
-    ) {
+    /// The events are the ones of a home org, so its calendar opens, also from another org.
+    fn show_calendar_page(&mut self, home: &Entity<AppState>, cx: &mut Context<Self>) {
         self.raise_main_window(cx);
         if self.app != *home {
             home.update(cx, |_, cx| cx.emit(AppEvent::ShowConversation));
         }
         // The window may only open now, and the org changes with the event above.
-        cx.defer(move |cx| {
-            cx.defer(move |cx| {
+        cx.defer(|cx| {
+            cx.defer(|cx| {
                 if let Some(window) = app_hooks::main_window(cx) {
-                    let _ = window.update(cx, |_, window, cx| window.dispatch_action(open, cx));
+                    let _ = window.update(cx, |_, window, cx| {
+                        window.dispatch_action(Box::new(OpenCalendar), cx)
+                    });
                 }
             })
         });

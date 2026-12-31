@@ -1951,6 +1951,10 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The Outlook tab hides the chat: a key pressed over a mail calls nobody.
+        if self.sidebar.read(cx).tab() == SidebarTab::Outlook {
+            return;
+        }
         let Some(Selection::Chat(chat_id)) = self.state.read(cx).selection.clone() else {
             return;
         };

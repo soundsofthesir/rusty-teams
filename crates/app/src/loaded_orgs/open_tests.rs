@@ -1190,3 +1190,38 @@ fn count_jumps(state: &Entity<AppState>, cx: &mut TestAppContext) -> Rc<Cell<usi
     });
     jumps
 }
+
+/// The mailbox is the home org's, so its mail opens there.
+#[gpui_kit::test]
+fn a_mail_clicked_in_a_guest_org_opens_in_the_outlook_tab_of_the_home_org(cx: &mut TestAppContext) {
+    let running = running_app(cx);
+    let guest = running.home.read_with(cx, |state, _| {
+        state.orgs.list.iter().find(|org| org.guest).cloned()
+    });
+    switch_to(&running.home, &guest.expect("a guest org"), cx);
+    assert_eq!(
+        running.orgs.read_with(cx, |orgs, _| orgs.shown().clone()),
+        running.guest
+    );
+    running.home.update(cx, |_, cx| {
+        cx.emit(AppEvent::NewMail(vec![state::outlook_mail::NewMail {
+            message_id: "demo-mail-1".into(),
+            sender: "Ana Silva".into(),
+            subject: "Budget".into(),
+        }]))
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let center = notification_center(cx).expect("the shell has one");
+        center.update(cx, |center, cx| {
+            let toast = (0..100).find(|id| center.model(*id).is_some_and(|toast| toast.mail));
+            center.activate(toast.expect("a toast for the mail"), cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        running.orgs.read_with(cx, |orgs, _| orgs.shown().clone()),
+        running.home
+    );
+    assert_eq!(shown_tab(cx), SidebarTab::Outlook);
+}

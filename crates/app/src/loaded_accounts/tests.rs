@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use gpui_kit::base::Root;
+use gpui_kit::{AppContext as _, Entity, TestAppContext, WindowOptions};
 use store::Store;
 use store::account::Account;
 
@@ -9,15 +10,18 @@ use app_base::user_activity::UserInput;
 use gpui_kit::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div};
 
 use super::{
-    LoadedAccounts, Opener, add_account, any_in_call, call_or_shown, can_add_account, homes,
-    install, show_account, states,
+    LoadedAccounts, MainRoot, Opener, add_account, any_in_call, call_or_shown, can_add_account,
+    homes, install, show_account, states,
 };
-use crate::app_state::{AppEvent, AppHandle, AppState, Mode};
+use crate::app_state::{AppEvent, AppHandle, AppState, Mode, Selection};
 use crate::loaded_orgs::GuestSetup;
+use crate::main_window;
 use crate::org_actions::{OpenTarget, OrgRequest};
 use crate::views::org_activity::{OTHER_ORGS_TAG, OrgActivityBar};
-use crate::views::shell::install_globals;
+use crate::views::shell::{Startup, install_globals, notification_center};
+use crate::views::sidebar::SidebarTab;
 use crate::views::status_menu::own_status_button;
+use state::outlook_mail::NewMail;
 
 const MODE: Mode = Mode {
     demo: true,
@@ -268,6 +272,117 @@ fn the_app_bar_shows_and_pins_the_activity_of_another_account(cx: &mut TestAppCo
     press(window, "pinned-org/second/");
     press(window, UNREAD_CHATS);
     window.update(|_, cx| assert_eq!(accounts.read(cx).shown(cx), second));
+}
+
+/// Two accounts, both with the demo content, and the real main window with the first in it.
+fn two_accounts_in_a_window(
+    cx: &mut TestAppContext,
+) -> (Entity<LoadedAccounts>, Entity<AppState>, Entity<AppState>) {
+    cx.update(gpui_kit::init);
+    let loaded = cx.update(|cx| {
+        crate::theme::apply(cx);
+        let [first, second] = ["first", "second"].map(|name| {
+            let store = Store::open_in_memory().unwrap();
+            crate::demo::seed(&store);
+            cx.new(|_| {
+                let mut state = AppState::new(Arc::new(store), MODE);
+                state.account = Account::named(name).unwrap();
+                state
+            })
+        });
+        install_globals(&first, UserInput::new(), cx);
+        crate::agents::install(first.clone(), cx);
+        let accounts = install(first.clone(), setup("first"), cx);
+        main_window::install(
+            |cx| {
+                let opened = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    cx.new(|cx| MainRoot::new(None, Startup::default(), window, cx))
+                });
+                Some(opened.expect("open the main window").0)
+            },
+            cx,
+        );
+        accounts.update(cx, |accounts, cx| {
+            accounts.add(second.clone(), setup("second"), cx)
+        });
+        (accounts, first, second)
+    });
+    cx.run_until_parked();
+    loaded
+}
+
+/// The tab of each account that has been in the window.
+fn tabs(cx: &mut TestAppContext) -> Vec<(Entity<AppState>, SidebarTab)> {
+    cx.update(|cx| {
+        let window = main_window::current(cx).expect("the main window is open");
+        window
+            .update(cx, |_, window, cx| {
+                let root = window.root::<Root>().flatten().expect("a mounted window");
+                let view = root.read(cx).view().clone().downcast::<MainRoot>();
+                let shells = &view
+                    .expect("the main root is the main view")
+                    .read(cx)
+                    .shells;
+                let tab = |(state, shell): &(Entity<AppState>, Entity<super::AppShell>)| {
+                    (state.clone(), shell.read(cx).sidebar().read(cx).tab())
+                };
+                shells.iter().map(tab).collect()
+            })
+            .expect("the main window lives")
+    })
+}
+
+fn click_the_notification_of_a_new_mail(state: &Entity<AppState>, cx: &mut TestAppContext) {
+    let mail = NewMail {
+        message_id: "demo-mail-1".into(),
+        sender: "Ana Silva".into(),
+        subject: "Budget".into(),
+    };
+    state.update(cx, |_, cx| cx.emit(AppEvent::NewMail(vec![mail])));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let center = notification_center(cx).expect("the shell has one");
+        center.update(cx, |center, cx| {
+            // The newest one: a clicked toast takes a moment to fade.
+            let toast = (0..100)
+                .rev()
+                .find(|id| center.model(*id).is_some_and(|toast| toast.mail));
+            center.activate(toast.expect("a toast for the mail"), cx);
+        });
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_mail_of_an_account_behind_the_window_opens_in_its_outlook_tab(cx: &mut TestAppContext) {
+    let (accounts, first, second) = two_accounts_in_a_window(cx);
+    for seen_before in [false, true] {
+        if seen_before {
+            let chat = Selection::Chat("demo-chat-priya".into());
+            second.update(cx, |state, cx| {
+                state.select(chat, cx);
+                cx.emit(AppEvent::ShowConversation);
+            });
+            cx.run_until_parked();
+            cx.update(|cx| show_account(&first, cx));
+            cx.run_until_parked();
+            assert_eq!(tabs(cx)[1].1, SidebarTab::Chats);
+        }
+        click_the_notification_of_a_new_mail(&second, cx);
+        cx.update(|cx| assert_eq!(accounts.read(cx).shown(cx), second));
+        let selected = second.read_with(cx, |state, _| state.outlook.selected_message_id.clone());
+        assert_eq!(selected.as_deref(), Some("demo-mail-1"));
+        assert_eq!(
+            tabs(cx),
+            [
+                (first.clone(), SidebarTab::Chats),
+                (second.clone(), SidebarTab::Outlook)
+            ],
+            "seen before: {seen_before}"
+        );
+        cx.update(|cx| show_account(&first, cx));
+        cx.run_until_parked();
+    }
 }
 
 struct Corner(Entity<OrgActivityBar>);
