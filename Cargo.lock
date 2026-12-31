@@ -122,11 +122,12 @@ dependencies = [
 
 [[package]]
 name = "agents"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "reqwest 0.13.5",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -285,7 +286,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 
 [[package]]
 name = "app"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "agents",
  "app-agents",
@@ -320,6 +321,7 @@ dependencies = [
  "graph",
  "image",
  "log",
+ "mcp",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -338,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "app-agents"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "agents",
  "app-agents-state",
@@ -353,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "app-agents-state"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "agents",
  "app-base",
@@ -379,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "app-base"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -392,6 +394,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "libc",
+ "libproc",
  "libpulse-binding",
  "log",
  "memmap2",
@@ -423,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "app-calendar"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-agents-state",
  "app-base",
@@ -446,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "app-calendar-state"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-base",
  "app-state",
@@ -468,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "app-call"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-base",
  "app-call-model",
@@ -480,14 +483,16 @@ dependencies = [
  "app-widgets",
  "calling",
  "chrono",
+ "futures-util",
  "gpui-kit",
  "image",
+ "serde_json",
  "store",
 ]
 
 [[package]]
 name = "app-call-model"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-base",
  "calling",
@@ -511,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "app-cards"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-base",
  "app-state",
@@ -528,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "app-composer"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "agents",
  "app-agents-state",
@@ -536,6 +541,7 @@ dependencies = [
  "app-people",
  "app-state",
  "app-ui-kit",
+ "app-viewers",
  "app-widgets",
  "arboard",
  "chatsvc",
@@ -560,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "app-conversation"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "agents",
  "app-agents",
@@ -596,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "app-demo"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chatsvc",
  "chrono",
@@ -608,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "app-desktop"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-base",
  "calling",
@@ -644,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "app-notify"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-agents-state",
  "app-base",
@@ -664,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "app-people"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-agents-state",
  "app-base",
@@ -686,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "app-settings"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-agents",
  "app-agents-state",
@@ -714,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "app-sidebar"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-agents",
  "app-agents-state",
@@ -735,7 +741,7 @@ dependencies = [
 
 [[package]]
 name = "app-state"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-base",
  "app-call-model",
@@ -754,6 +760,7 @@ dependencies = [
  "log",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "percent-encoding",
  "regex",
  "reqwest 0.13.5",
  "rusqlite",
@@ -773,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "app-ui-kit"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "app-base",
@@ -800,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "app-viewers"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-base",
  "app-demo",
@@ -815,6 +822,7 @@ dependencies = [
  "log",
  "mermaid-rs-renderer",
  "resvg 0.46.0",
+ "serde_json",
  "store",
  "teams-core",
  "tempfile",
@@ -824,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "app-widgets"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app-agents-state",
  "app-base",
@@ -1568,17 +1576,20 @@ dependencies = [
 
 [[package]]
 name = "browser"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "directories",
  "futures-util",
  "libc",
+ "libproc",
  "log",
+ "plist",
  "rusqlite",
  "serde",
  "serde_json",
  "session",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1684,18 +1695,21 @@ dependencies = [
 
 [[package]]
 name = "calling"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "cc",
  "chatsvc",
  "chrono",
  "cpal",
+ "cxx",
  "deep_filter",
+ "dispatch2",
  "flate2",
  "futures-util",
  "image",
  "libc",
+ "libpulse-binding",
  "libwebrtc",
  "log",
  "ndarray",
@@ -1703,6 +1717,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-core-audio",
  "objc2-core-audio-types",
+ "objc2-core-bluetooth",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "ort",
@@ -1719,6 +1734,7 @@ dependencies = [
  "tract-onnx",
  "url",
  "uuid",
+ "v4l",
  "webrtc-sys",
  "webview",
  "wgpu",
@@ -1877,7 +1893,7 @@ dependencies = [
 
 [[package]]
 name = "chatsvc"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2144,7 +2160,7 @@ dependencies = [
 
 [[package]]
 name = "command-line"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "clap",
@@ -4740,7 +4756,7 @@ dependencies = [
 
 [[package]]
 name = "graph"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5861,6 +5877,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "libproc"
+version = "0.14.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a54ad7278b8bc5301d5ffd2a94251c004feb971feba96c971ea4063645990757"
+dependencies = [
+ "bindgen 0.72.1",
+ "errno",
+ "libc",
+]
+
+[[package]]
 name = "libpulse-binding"
 version = "2.30.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6235,7 +6262,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -7003,6 +7030,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-bluetooth"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "79b30b9eacc37434a61377866f68b27acef9fa5496f25cc9ca8b2549032e0394"
+dependencies = [
+ "bitflags 2.13.2",
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-core-data"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7272,6 +7312,20 @@ dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-location",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-web-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
  "objc2-foundation 0.3.2",
 ]
 
@@ -7717,6 +7771,18 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "plist"
+version = "1.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee9ed0a8a14bf6932f200f29e14f7cd3e63d6a446d21af7429a9058c8d52376c"
+dependencies = [
+ "base64 0.23.1",
+ "indexmap",
+ "quick-xml 0.43.0",
+ "time",
+]
 
 [[package]]
 name = "png"
@@ -9393,7 +9459,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -9688,7 +9754,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "store"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "apple-native-keyring-store",
  "chrono",
@@ -10190,7 +10256,7 @@ dependencies = [
 
 [[package]]
 name = "teams-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "chatsvc",
@@ -10332,6 +10398,7 @@ dependencies = [
  "powerfmt",
  "serde_core",
  "time-core",
+ "time-macros",
 ]
 
 [[package]]
@@ -10339,6 +10406,16 @@ name = "time-core"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109"
+
+[[package]]
+name = "time-macros"
+version = "0.2.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
+dependencies = [
+ "num-conv",
+ "time-core",
+]
 
 [[package]]
 name = "tiny-keccak"
@@ -11637,11 +11714,19 @@ dependencies = [
 
 [[package]]
 name = "webview"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-web-kit",
  "serde_json",
  "session",
+ "sha2 0.10.9",
  "tokio",
+ "url",
  "webview2-com",
  "windows 0.62.2",
  "windows-core 0.62.2",

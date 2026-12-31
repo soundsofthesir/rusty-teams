@@ -19,7 +19,7 @@ use crate::browser_control::BrowserControl;
 use crate::browser_sign_in::BrowserSignInState;
 use crate::call::{ActiveCall, CallLauncher, CallMedia, MissedCall, Rings};
 use crate::card_state::{CardState, TaskDialogState};
-use crate::data::{self, Directory, PresenceKind};
+use crate::data::{self, Directory};
 use crate::forward_selection::ForwardSelection;
 use crate::image_view_gallery::MediaViewerRequest;
 use crate::local_previews::{LocalPreview, load_local_previews};
@@ -121,6 +121,15 @@ pub struct NewChatStart {
     pub text: Option<String>,
 }
 
+/// What notifications would say about messages that arrived together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessagesInFront {
+    pub conversation_id: String,
+    pub newest_id: String,
+    /// One line for each message, the oldest first.
+    pub words: String,
+}
+
 #[derive(Debug, Clone)]
 pub enum AppEvent {
     Sidebar,
@@ -137,6 +146,8 @@ pub enum AppEvent {
         kept_target_draft: bool,
     },
     Messages(String),
+    /// New messages that have no notification, because their conversation is in front.
+    MessagesInFront(MessagesInFront),
     Images(Vec<String>),
     CustomEmoji,
     Jump,
@@ -184,6 +195,12 @@ pub enum AppEvent {
         video: bool,
     },
     StatusMessage,
+    /// Live updates were missed since this time, and the chat list was read after it. `quiet`:
+    /// nothing is known to be lost, the messages are only looked for.
+    MissedUpdates {
+        since: DateTime<Utc>,
+        quiet: bool,
+    },
     /// The session is there and `engine` is set.
     EngineReady,
     PersonalSessionChanged,
@@ -204,6 +221,10 @@ pub enum AppEvent {
     },
     Settings(crate::settings_section::SettingsSection),
     Profile,
+    /// The Organization page opened, changed its focus person or closed.
+    Organization,
+    /// The page with the saved contacts opened or closed, or its list changed.
+    Contacts,
     /// Somebody clicked a source in the answer of a bot.
     Citation,
     Call,
@@ -215,6 +236,13 @@ pub enum AppEvent {
     CallTone(chatsvc::sounds::CallTone),
     SoundSettings,
     ChatSettings,
+    StorylinePolicy,
+    OpenStoryline {
+        chat_id: String,
+        sub_entity_id: Option<String>,
+    },
+    /// Activity asked for the recap of a meeting.
+    OpenRecap(crate::app_page::RecapLink),
     RailOrder,
     FollowedStatus {
         user_id: String,
@@ -359,6 +387,9 @@ pub struct AppState {
     pub(crate) login_ended: bool,
     pub live: LiveState,
     pub last_sync: Option<DateTime<Utc>>,
+    /// Messages may have been missed, and no read of the chat list has made up for it yet. So at
+    /// the start, until a read with live updates on: before that nobody tells of a new message.
+    behind: bool,
     pub sync_progress: Option<crate::backend::SyncProgress>,
     pub mode: Mode,
     /// Copilot answered that this account may not write with it. Counts only while
@@ -393,6 +424,12 @@ pub struct AppState {
     pub call_elsewhere: bool,
     /// The call window comes to the front at its next check, also when it is open already.
     pub raise_call_window: bool,
+    /// The keyboard should go to the bar of the own share.
+    pub focus_share_bar: bool,
+    /// A ringing call was accepted and is not there yet.
+    pub answering: bool,
+    /// When a call last stopped ringing or was answered.
+    pub ring_ended: Option<std::time::Instant>,
     pub pending_jump: Option<MessageJump>,
     /// A message link waiting until a sync brings its conversation into the sidebar.
     pub pending_link: Option<crate::call::remote_command::PendingLink>,
@@ -430,6 +467,8 @@ pub struct AppState {
     /// The main window can show Office files and PDFs itself.
     pub shows_documents: bool,
     pub document: Option<crate::documents::OpenDocument>,
+    pub app_page: Option<crate::app_page::AppPage>,
+    pub(crate) app_pages_opened: u64,
     pub manage_team: Option<crate::manage_team::ManageTeam>,
     pub(crate) channel_about: Option<crate::channel_about::ChannelAbout>,
     pub join_teams: Option<crate::join_teams::JoinTeams>,
@@ -442,6 +481,8 @@ pub struct AppState {
     /// Teams was asked for a new team and has not answered. Closing the form does not take it back.
     pub creating_team: bool,
     pub search_page: Option<crate::search_page::SearchPage>,
+    pub organization: Option<crate::organization::OrganizationView>,
+    pub contacts: crate::contacts::Contacts,
     pub scheduled: Vec<ScheduledDraft>,
     pub scheduled_polling: bool,
     pub(crate) draft_sync: crate::draft_sync::DraftSyncLock,
@@ -459,6 +500,7 @@ pub struct AppState {
     /// Teams shows the title bar Downloads button while a download runs and for 10 s after the last one ends.
     pub downloads_in_title: bool,
     pub(crate) downloads_title_generation: u64,
+    pub(crate) download_news: crate::download_news::DownloadNews,
     /// The list Teams shows for 3 s when a download starts, without taking focus.
     pub downloads_peek: bool,
     pub(crate) downloads_peek_generation: u64,
@@ -469,6 +511,8 @@ pub struct AppState {
     pub(crate) folder_archive_cancellations:
         HashMap<crate::downloads::DownloadKey, crate::download_actions::FolderArchiveCancellation>,
     pub call_history: Vec<teams_core::CallLogEntry>,
+    /// Calls deleted here, so an answer from before the deletion does not bring them back.
+    pub(crate) deleted_calls: HashSet<String>,
     /// The agenda of the next days: the backend loop fills it for calls, reminders and the recap.
     pub calendar_events: Vec<chatsvc::CalendarEvent>,
     pub outlook: crate::outlook_mail::OutlookMailState,
@@ -540,12 +584,17 @@ pub struct AppState {
     /// The call has the sound choice of one share, not the saved one.
     pub(crate) call_share_sound_once: Option<bool>,
     pub recording_policy: teams_core::RecordingPolicy,
+    pub workplace: crate::workplace_link::Workplace,
     pub allow_priority_messages: bool,
+    pub allow_video_messages: bool,
     pub(crate) safe_links: crate::safe_links::SafeLinks,
     /// The user ids of the people who come through "Do not disturb".
     pub priority_contacts: std::collections::HashSet<String>,
     pub(crate) priority_contacts_task: Option<Task<()>>,
+    pub storyline_policy: teams_core::StorylinePolicy,
     pub account_sounds: Option<chatsvc::sound_settings::SoundSettings>,
+    /// The sounds before a choice that waits for the connection to the account.
+    pub(crate) unsent_sounds_from: Option<chatsvc::sound_settings::SoundSettings>,
     pub chat_settings: teams_core::ChatSettingsDocument,
     pub markdown_mode: bool,
     pub actions_on_right_click: bool,
@@ -569,6 +618,8 @@ pub struct AppState {
     pub call_view: crate::call::ViewSettings,
     pub caption_attribution: crate::call::CaptionAttribution,
     pub(crate) caption_attribution_generation: u64,
+    pub second_call: crate::call::SecondCall,
+    pub(crate) second_call_request: u64,
     /// A dragged side panel width that the store does not have yet.
     pub(crate) call_side_panel_unsaved: bool,
     pub call_background: crate::call::BackgroundPick,
@@ -730,6 +781,18 @@ impl AppState {
         cx.notify();
     }
 
+    /// Whether the app knows which chats have newer messages: not before the first sync, nor from a
+    /// break of the connection until a sync made up for it.
+    pub fn knows_what_is_new(&self) -> bool {
+        self.last_sync.is_some() && !self.behind
+    }
+
+    fn fall_behind(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::replace(&mut self.behind, true) {
+            cx.emit(AppEvent::Status);
+        }
+    }
+
     /// Account settings read once at start; read again when the connection comes back after one failed.
     fn refresh_account_settings(&mut self, cx: &mut Context<Self>) {
         if self.skin_tone_saves_in_flight == 0 {
@@ -740,6 +803,7 @@ impl AppState {
         self.refresh_messaging_policy(cx);
         self.refresh_safe_links(cx);
         self.follow_priority_contacts(cx);
+        self.refresh_storyline_policy(cx);
         self.refresh_sound_settings(cx);
         self.refresh_chat_settings(cx);
         self.refresh_app_bar_order(cx);
@@ -857,6 +921,7 @@ impl AppState {
         let mut sidebar = store.sidebar().unwrap_or_default();
         name_general_channels(&mut sidebar);
         let speed_dial = crate::call::speed_dial::load(&store);
+        let restorable_deletes = crate::restorable_deletes::RestorableDeletes::load(&store);
         let chat_list_width = crate::chat_list_width::ChatListWidth::load(&store);
         let notifications_paused_until = crate::notify::pause::load(&store);
         let weekly_pause = crate::notify::pause::WeeklyPause::load(&store);
@@ -947,6 +1012,7 @@ impl AppState {
             login_ended: false,
             live: LiveState::Off,
             last_sync: None,
+            behind: true,
             sync_progress: demo_sync_progress(mode.demo),
             mode,
             copilot_refused: false,
@@ -967,6 +1033,9 @@ impl AppState {
             org_opener: None,
             call_elsewhere: false,
             raise_call_window: false,
+            focus_share_bar: false,
+            answering: false,
+            ring_ended: None,
             pending_jump: None,
             pending_link: None,
             cards: CardState::default(),
@@ -986,7 +1055,7 @@ impl AppState {
             followed_changes: Vec::new(),
             keep_unread: HashSet::new(),
             conversation_covered: false,
-            restorable_deletes: Default::default(),
+            restorable_deletes,
             typing: TypingState::default(),
             typing_timer_running: false,
             saving_channel_layouts: HashSet::new(),
@@ -997,6 +1066,8 @@ impl AppState {
             quick_view: None,
             shows_documents: false,
             document: None,
+            app_page: None,
+            app_pages_opened: 0,
             manage_team: None,
             channel_about: None,
             join_teams: None,
@@ -1006,6 +1077,8 @@ impl AppState {
             tag_loads: Default::default(),
             creating_team: false,
             search_page: None,
+            organization: None,
+            contacts: crate::contacts::Contacts::default(),
             scheduled: Vec::new(),
             scheduled_polling: false,
             draft_sync: Default::default(),
@@ -1022,11 +1095,13 @@ impl AppState {
             downloads_open_in_title: false,
             downloads_in_title: false,
             downloads_title_generation: 0,
+            download_news: Default::default(),
             downloads_peek: false,
             downloads_peek_generation: 0,
             download_requests: HashMap::new(),
             folder_archive_cancellations: HashMap::new(),
             call_history: Vec::new(),
+            deleted_calls: HashSet::new(),
             calendar_events: Vec::new(),
             outlook: Default::default(),
             calendar_loads: 0,
@@ -1088,11 +1163,15 @@ impl AppState {
             call_share_sound: false,
             call_share_sound_once: None,
             recording_policy: teams_core::RecordingPolicy::default(),
+            workplace: Default::default(),
             allow_priority_messages: true,
+            allow_video_messages: false,
             safe_links: Default::default(),
             priority_contacts: Default::default(),
             priority_contacts_task: None,
+            storyline_policy: teams_core::StorylinePolicy::default(),
             account_sounds: None,
+            unsent_sounds_from: None,
             chat_settings,
             markdown_mode,
             actions_on_right_click,
@@ -1117,6 +1196,12 @@ impl AppState {
                 crate::call::CaptionAttribution::Unknown
             },
             caption_attribution_generation: 0,
+            second_call: if mode.demo && mode.capabilities().teams_and_channels {
+                crate::call::SecondCall::settled(Default::default())
+            } else {
+                crate::call::SecondCall::Hidden
+            },
+            second_call_request: 0,
             call_side_panel_unsaved: false,
             call_background: crate::call::BackgroundPick::None,
             call_camera: calling::DeviceChoice::SystemDefault,
@@ -1237,6 +1322,24 @@ impl AppState {
         for id in &newly_collapsed {
             self.collapsed.insert(id.clone());
             self.sync_folder_expanded(id, false);
+        }
+        self.save_collapsed();
+        cx.emit(AppEvent::Sidebar);
+        cx.notify();
+    }
+
+    pub fn expand_sections(&mut self, section_ids: &[String], cx: &mut Context<Self>) {
+        let newly_expanded: Vec<String> = section_ids
+            .iter()
+            .filter(|id| !data::is_pending_folder(id) && self.collapsed.contains(*id))
+            .cloned()
+            .collect();
+        if newly_expanded.is_empty() {
+            return;
+        }
+        for id in &newly_expanded {
+            self.collapsed.remove(id);
+            self.sync_folder_expanded(id, true);
         }
         self.save_collapsed();
         cx.emit(AppEvent::Sidebar);
@@ -2299,13 +2402,23 @@ impl AppState {
         cx.emit(AppEvent::ShowConversation);
     }
 
-    fn close_pages(&mut self) -> bool {
+    pub(crate) fn close_pages(&mut self) -> bool {
+        let left_contacts = std::mem::take(&mut self.contacts.open);
         let left_quick_view = self.quick_view.take().is_some();
         let left_manage_team = self.manage_team.take().is_some();
         let left_join_teams = self.join_teams.take().is_some();
         let left_search_page = self.search_page.take().is_some();
+        let left_organization = self.organization.take().is_some();
         let left_document = self.document.take().is_some();
-        left_quick_view || left_manage_team || left_join_teams || left_search_page || left_document
+        let left_app_page = self.app_page.take().is_some();
+        left_quick_view
+            || left_manage_team
+            || left_join_teams
+            || left_search_page
+            || left_organization
+            || left_contacts
+            || left_document
+            || left_app_page
     }
 
     fn on_done(
@@ -3381,7 +3494,10 @@ impl AppState {
         }
         self.new_chat = false;
         self.search_page = None;
+        self.organization = None;
+        self.contacts.open = false;
         self.document = None;
+        self.app_page = None;
         self.quick_view = Some(view);
         match view {
             QuickView::Saved => self.refresh_saved(cx),
@@ -3402,7 +3518,10 @@ impl AppState {
     pub fn start_new_chat(&mut self, cx: &mut Context<Self>) {
         self.quick_view = None;
         self.search_page = None;
+        self.organization = None;
+        self.contacts.open = false;
         self.document = None;
+        self.app_page = None;
         self.new_chat = true;
         self.pending_jump = None;
         cx.emit(AppEvent::Selection);
@@ -3714,6 +3833,7 @@ impl AppState {
             BackendEvent::Connection(connection) => {
                 if matches!(connection, ConnectionState::LoginRequired) {
                     chatsvc::forget_skype_tokens();
+                    self.unsent_sounds_from = None;
                     // A stored Teams Free session would keep sending through a tab that no
                     // longer matches the expected account. Clones in the outbox and the
                     // realtime receiver share this revoke.
@@ -3748,6 +3868,10 @@ impl AppState {
                 self.diagnostics
                     .record(format!("connection: {connection:?}"));
                 let came_online = connection == ConnectionState::Online;
+                self.behind |= !matches!(
+                    connection,
+                    ConnectionState::Online | ConnectionState::Connecting
+                );
                 self.connection = connection;
                 if self.connection == ConnectionState::Online {
                     // The account that signed in works: the next refusal may retry SSO off again.
@@ -3776,6 +3900,10 @@ impl AppState {
                 self.browser_sign_in = sign_in;
                 self.refresh_connection_banner(cx);
                 cx.emit(AppEvent::Status);
+                cx.notify();
+            }
+            BackendEvent::Workplace(workplace) => {
+                self.workplace = workplace;
                 cx.notify();
             }
             BackendEvent::LoginEnded(ended) => {
@@ -3988,6 +4116,13 @@ impl AppState {
             }
             BackendEvent::Typing(event) => self.apply_typing(event, cx),
             BackendEvent::Live(live) => {
+                // Before the comparison: a second message loss in a row is a new gap.
+                if matches!(
+                    live,
+                    LiveState::Reconnecting | LiveState::Failed | LiveState::MessageLoss
+                ) {
+                    self.fall_behind(cx);
+                }
                 if self.live == live {
                     return;
                 }
@@ -4040,6 +4175,9 @@ impl AppState {
                 }
             }
             BackendEvent::OrgMessage(message) => {
+                if !self.orgs.is_on(&message.org) {
+                    return;
+                }
                 self.org_unread
                     .entry(message.org.id.clone())
                     .or_default()
@@ -4047,7 +4185,12 @@ impl AppState {
                 cx.emit(AppEvent::OrgMessage(message));
                 cx.notify();
             }
-            BackendEvent::Synced { at, full } => {
+            BackendEvent::MayHaveMissed => self.fall_behind(cx),
+            BackendEvent::Synced {
+                at,
+                full,
+                closes_gap,
+            } => {
                 if full
                     && !self.mode.demo
                     && !self.mode.read_only
@@ -4067,12 +4210,20 @@ impl AppState {
                 }
                 let first = self.last_sync.is_none();
                 self.last_sync = Some(at);
+                let down = matches!(self.live, LiveState::Reconnecting | LiveState::Failed);
+                let caught_up = closes_gap && !down && std::mem::take(&mut self.behind);
                 if !first {
+                    if caught_up {
+                        cx.emit(AppEvent::Status);
+                    }
                     return;
                 }
                 self.refresh_saved(cx);
                 self.refresh_reminders(cx);
                 cx.emit(AppEvent::Status);
+            }
+            BackendEvent::MissedUpdates { since, quiet } => {
+                cx.emit(AppEvent::MissedUpdates { since, quiet })
             }
             BackendEvent::SyncProgress(progress) => {
                 if self.sync_progress != progress {
@@ -4184,6 +4335,7 @@ impl AppState {
                 self.refresh_own_status(cx);
                 self.follow_personal_status(cx);
                 self.refresh_chat_settings(cx);
+                self.refresh_sound_settings(cx);
                 self.refresh_personal_call_launcher(old_session_revoked, cx);
                 self.resend_outbox(cx);
                 cx.emit(AppEvent::Directory);
@@ -4503,7 +4655,7 @@ fn section_change_failed(
         Ok(Ok(())) => false,
         Ok(Err(_)) => {
             log::warn!("section change failed");
-            crate::diagnostics::record("section change: not saved");
+            log.record("section change: not saved");
             true
         }
         Err(_) => true,
@@ -4716,6 +4868,7 @@ impl AppState {
                 Orgs {
                     active: Some(org.id.clone()),
                     list: vec![org],
+                    ..Default::default()
                 }
             }
             _ => Orgs::default(),
@@ -4760,7 +4913,7 @@ mod tests {
         AppEvent, AppState, Mode, Selection, chat_title, forget_pending_receipt, selection_for,
         selection_title,
     };
-    use crate::backend::{BackendEvent, ConnectionState};
+    use crate::backend::{BackendEvent, ConnectionState, LiveState};
     use crate::data::Person;
     use store::Sidebar;
 
@@ -5076,6 +5229,49 @@ mod tests {
         app.read_with(cx, |state, _| {
             assert!(state.directory.avatar("untracked").is_none());
         });
+    }
+
+    #[gpui_kit::test]
+    fn what_is_new_is_known_after_a_sync_with_a_working_connection(cx: &mut TestAppContext) {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let app = cx.new(|_| AppState::new(store, Mode::default()));
+        let synced = |closes_gap| BackendEvent::Synced {
+            at: Utc::now(),
+            full: false,
+            closes_gap,
+        };
+        let known = |event: BackendEvent, cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                app.update(cx, |state, cx| {
+                    state.apply(event, cx);
+                    state.knows_what_is_new()
+                })
+            })
+        };
+        assert!(!known(BackendEvent::Live(LiveState::Connecting), cx));
+        assert!(!known(synced(false), cx), "a read before live updates work");
+        assert!(!known(BackendEvent::Live(LiveState::Live), cx));
+        assert!(known(synced(true), cx));
+        for gap in [
+            BackendEvent::Live(LiveState::Reconnecting),
+            BackendEvent::Live(LiveState::Failed),
+            BackendEvent::Live(LiveState::MessageLoss),
+            BackendEvent::Live(LiveState::MessageLoss),
+            BackendEvent::Connection(ConnectionState::Failed("no network".into())),
+            BackendEvent::MayHaveMissed,
+        ] {
+            assert!(!known(gap, cx));
+            assert!(!known(synced(false), cx), "a read from before the gap");
+            assert!(!known(BackendEvent::Live(LiveState::Connecting), cx));
+            assert!(!known(synced(false), cx), "a read while it connects");
+            assert!(!known(BackendEvent::Live(LiveState::Live), cx));
+            assert!(known(synced(true), cx));
+        }
+        assert!(!known(BackendEvent::Live(LiveState::Reconnecting), cx));
+        assert!(
+            !known(synced(true), cx),
+            "it broke off right after the read"
+        );
     }
 
     fn chat(id: &str, title: &str, unread: bool) -> ChatRecord {
@@ -5466,10 +5662,17 @@ mod tests {
         app.update(cx, |state, cx| {
             state.selection = Some(Selection::Chat("chat".into()));
             state.quick_view = Some(super::QuickView::Saved);
+            let link = "https://teams.microsoft.com/l/entity/app-1/home";
+            state.app_page = Some(crate::app_page::AppPage {
+                id: 1,
+                link: crate::app_page::AppLink::parse(link).unwrap(),
+                page: None,
+            });
             state.jump_to_message(Selection::Chat("chat".into()), "message".into(), cx);
         });
         app.read_with(cx, |state, _| {
             assert_eq!(state.quick_view, None);
+            assert!(state.app_page.is_none());
             assert!(state.pending_jump.is_some());
         });
     }
@@ -5796,6 +5999,8 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_request_keeps_its_mark_until_teams_has_accepted_it(cx: &mut TestAppContext) {
+        // The request answers from the network thread.
+        cx.executor().allow_parking();
         cx.update(gpui_kit::init);
         let store = Arc::new(Store::open_in_memory().unwrap());
         let mut asked = chat("asked", "First", true);

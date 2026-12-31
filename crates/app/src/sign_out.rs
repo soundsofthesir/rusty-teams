@@ -126,7 +126,7 @@ fn confirm_with(
         state.update(cx, |state, cx| state.raise_notice(tr(key), None, cx));
         return;
     }
-    let state = crate::loaded_accounts::call_or_shown(cx).unwrap_or_else(|| state.clone());
+    let state = state.clone();
     let app = [("app", app_base::APP_NAME)];
     let mut description = format!(
         "{}\n\n{}",
@@ -141,7 +141,11 @@ fn confirm_with(
         let other_account = tr_with("sign_out.other_account", &accounts);
         description = format!("{other_account}\n\n{description}");
     }
-    if state.read(cx).in_call() {
+    let email = &state.read(cx).own_email;
+    if crate::loaded_accounts::homes(cx).len() > 1 && !email.is_empty() {
+        description = format!("{email}\n\n{description}");
+    }
+    if crate::loaded_accounts::any_in_call(cx) {
         description = format!("{description}\n\n{}", tr("sign_out.in_call"));
     }
     let next_email = change.map(|change| change.typed);
@@ -177,17 +181,20 @@ fn custom_session(arguments: impl IntoIterator<Item = String>) -> bool {
 /// Hangs up a running call and waits for it to end, then restarts into the sign-out. With
 /// `next_email` that is the one of the work account alone, and the next start signs in with it.
 fn start(state: Entity<AppState>, next_email: Option<String>, cx: &mut App) {
-    if !state.read(cx).in_call() {
+    let caller = crate::loaded_accounts::states(cx)
+        .into_iter()
+        .find(|state| state.read(cx).in_call());
+    let Some(caller) = caller else {
         restart(&state, next_email.as_deref(), cx);
         return;
-    }
-    state.update(cx, |state, cx| state.hang_up_all(cx));
+    };
+    caller.update(cx, |caller, cx| caller.hang_up_all(cx));
     let started = Instant::now();
     cx.spawn(async move |cx| {
         loop {
             let waiting = cx.update(|cx| {
-                let state = state.read(cx);
-                state.in_call() || state.call_reports_awaiting_diagnostics()
+                let caller = caller.read(cx);
+                caller.in_call() || caller.call_reports_awaiting_diagnostics()
             });
             if !waiting || started.elapsed() >= HANG_UP_WAIT {
                 break;
@@ -200,6 +207,14 @@ fn start(state: Entity<AppState>, next_email: Option<String>, cx: &mut App) {
 }
 
 fn restart(state: &Entity<AppState>, next_email: Option<&str>, cx: &mut App) {
+    let homes = crate::loaded_accounts::homes(cx);
+    if let [first, next, ..] = homes.as_slice()
+        && next_email.is_none()
+        && first.read(cx).account == state.read(cx).account
+        && let Err(error) = (first.read(cx).store).hand_app_settings_to(&next.read(cx).store)
+    {
+        app_base::diagnostics::record(format!("sign-out: app settings not kept: {error}"));
+    }
     let arguments = match next_email {
         Some(_) => state.read(cx).context_switch_arguments(false, true),
         None => app_base::start_flags::current_restart_arguments(),
@@ -276,6 +291,11 @@ fn leftover_path(account: &Account) -> Option<PathBuf> {
     account
         .data_local_dir()
         .map(|folder| folder.join(LEFTOVER_FILE))
+}
+
+/// Whether the next start signs `account` out of both contexts.
+pub fn is_pending(account: &Account) -> bool {
+    marker_path(account).is_some_and(|path| path.exists())
 }
 
 /// Runs at start, before the store, the orgs and the sign-in browser open: after a sign-out,
@@ -504,6 +524,8 @@ fn remove_work_account(account: &Account, data_dir: &Path) -> Vec<String> {
                 .into_iter()
                 .map(|(path, error)| format!("{}: {error}", path.display())),
         );
+        #[cfg(target_os = "macos")]
+        running.extend(remove_web_stores(account, WORK_ALONE));
         if !running.is_empty() {
             return running;
         }
@@ -676,7 +698,12 @@ fn remove_account(account: &Account, data_dir: &Path) -> RemovalOutcome {
 /// Removes the session and the account's files of both contexts.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn remove_account(account: &Account, data_dir: &Path) -> RemovalOutcome {
-    let running = stop_sign_in_browsers(account, BOTH_CONTEXTS);
+    #[cfg_attr(target_os = "linux", allow(unused_mut))]
+    let mut running = stop_sign_in_browsers(account, BOTH_CONTEXTS);
+    #[cfg(target_os = "macos")]
+    if running.is_empty() {
+        running = remove_web_stores(account, BOTH_CONTEXTS);
+    }
     if !running.is_empty() {
         // A running browser keeps the old session and signs the app back in, so removing
         // the caches now would only lose them again: leave everything for the next start.
@@ -989,6 +1016,31 @@ fn remove_saved_credentials(targets: &[PathBuf]) {
     if receiver.recv_timeout(KEYRING_WAIT).is_err() {
         app_base::diagnostics::record("sign-out: the keyring did not answer, passwords may stay");
     }
+}
+
+/// What the page inside the app keeps, whether or not it is the one in use. Returns what stayed,
+/// if there was something: trouble in WebKit must not hold up who always used a browser.
+#[cfg(target_os = "macos")]
+fn remove_web_stores(account: &Account, contexts: &[TeamsContext]) -> Vec<String> {
+    use crate::account_session::{web_store, web_store_mark};
+    let stores: Vec<(String, PathBuf)> = contexts
+        .iter()
+        .map(|&context| {
+            let name = account.scoped(web_store(context)).into_owned();
+            (name, web_store_mark(account, context))
+        })
+        .collect();
+    let names: Vec<String> = stores.iter().map(|(name, _)| name.clone()).collect();
+    let left = webview::remove_stores(&names);
+    let mut failed = Vec::new();
+    for (name, mark) in stores {
+        if !left.contains(&name) {
+            let _ = std::fs::remove_file(mark);
+        } else if mark.exists() {
+            failed.push(format!("web store {name} not removed"));
+        }
+    }
+    failed
 }
 
 /// The managed sign-in browser profiles of `contexts` (Chromium and Firefox), their mode

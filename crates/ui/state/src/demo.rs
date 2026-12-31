@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Instant;
 
+use chatsvc::outlook_contacts::Contact;
 use chrono::{DateTime, Duration, Local, TimeZone, Utc};
 use gpui_kit::{App, Entity};
 use store::{
@@ -33,6 +34,12 @@ static SEARCHABLE_GIFS: OnceLock<Vec<Gif>> = OnceLock::new();
 
 pub const DEMO_USER_ID: &str = "demo-me";
 /// The recording of the demo voice messages, which the player knows.
+/// The video and the still picture of a clip recorded in the demo.
+pub(crate) fn recorded_clip_urls(number: i64) -> (String, String) {
+    let views = format!("https://eu-api.asm.skype.com/v1/objects/0-weu-d1-clip{number}/views");
+    (format!("{views}/video"), format!("{views}/thumbnail"))
+}
+
 pub const VOICE_URL: &str = "https://eu-api.asm.skype.com/v1/objects/0-weu-d1-demo/views/audio";
 pub const DEMO_HOME_ORG: &str = "00000000-0000-4000-8000-00000000c050";
 pub const DEMO_FABRIKAM_ORG: &str = "00000000-0000-4000-8000-00000000fab1";
@@ -114,6 +121,59 @@ const PEOPLE_DIRECTORY: [(&str, &str, &str, &str); 5] = [
         "tobias.klein@example.com",
     ),
 ];
+
+/// Two colleagues and people from outside, one with a phone number only.
+pub fn contacts() -> Vec<Contact> {
+    let outside = [
+        ("Amelia", "Stone", "Fabrikam", "Buyer", "+1 555 0142"),
+        (
+            "Diego",
+            "Marin",
+            "Northwind Traders",
+            "Logistics",
+            "+1 555 0127",
+        ),
+        ("Hanna", "Berg", "Fabrikam", "Head of Sales", "+1 555 0163"),
+        ("Samir", "Haddad", "Contoso", "Consultant", "+1 555 0118"),
+    ];
+    let outside = outside.map(|(first, last, company, title, phone)| Contact {
+        first_name: first.into(),
+        last_name: last.into(),
+        company: company.into(),
+        job_title: title.into(),
+        emails: vec![format!("{first}.{last}@example.com").to_lowercase()],
+        business_phones: vec![phone.into()],
+        ..Contact::default()
+    });
+    let colleagues = PEOPLE_DIRECTORY.iter().take(2).map(|person| {
+        let (first, last) = person.1.split_once(' ').unwrap_or((person.1, ""));
+        Contact {
+            first_name: first.into(),
+            last_name: last.into(),
+            company: "Contoso".into(),
+            job_title: person.2.into(),
+            office: "Zurich".into(),
+            emails: vec![person.3.into()],
+            notes: "Knows the release plan".into(),
+            ..Contact::default()
+        }
+    });
+    let reception = Contact {
+        display_name: "Reception".into(),
+        business_phones: vec!["+1 555 0100".into()],
+        office: "Ground floor".into(),
+        ..Contact::default()
+    };
+    let mut contacts: Vec<Contact> = colleagues.chain(outside).chain([reception]).collect();
+    for (index, contact) in contacts.iter_mut().enumerate() {
+        contact.id = format!("demo-contact-{index}");
+        contact.created = format!("2026-01-{:02}T08:00:00Z", 28 - index);
+        if contact.display_name.is_empty() {
+            contact.display_name = format!("{} {}", contact.first_name, contact.last_name);
+        }
+    }
+    contacts
+}
 
 pub struct Palette {
     background: [u8; 3],
@@ -539,7 +599,7 @@ fn demo_chats() -> Vec<DemoChat> {
     ]
 }
 
-/// `members`: who is in the chat now. `None` for a channel or a new chat, which mark nobody.
+/// `members`: who is in the chat now. `None` for a channel or a new chat.
 pub fn mention_candidates(
     conversation_id: &str,
     query: &str,
@@ -547,35 +607,23 @@ pub fn mention_candidates(
 ) -> Vec<MentionCandidate> {
     let needle = query.trim().to_lowercase();
     let matches = |name: &str| needle.is_empty() || name.to_lowercase().contains(&needle);
-    let not_in_chat = |user_id: &str| {
-        members.is_some_and(|members| {
-            !members
+    let offered = |user_id: &str| {
+        members.is_none_or(|members| {
+            members
                 .iter()
                 .any(|member| member.user_id.as_deref() == Some(user_id))
         })
     };
-    // Like the engine: members first, the directory from two letters on.
-    let (outsiders, members): (Vec<_>, Vec<_>) = PEOPLE_DIRECTORY
+    let people = PEOPLE_DIRECTORY
         .iter()
-        .filter(|(_, name, _, _)| matches(name))
-        .partition(|(user_id, ..)| not_in_chat(user_id));
-    let outsiders = outsiders
-        .into_iter()
-        .filter(|_| needle.chars().count() >= 2);
-    let people = members
-        .into_iter()
-        .chain(outsiders)
+        .filter(|(user_id, name, _, _)| matches(name) && offered(user_id))
         .map(|(user_id, name, job_title, mail)| {
             MentionCandidate::Person(PersonCandidate {
                 user_id: (*user_id).to_owned(),
                 display_name: (*name).to_owned(),
                 mail: Some((*mail).to_owned()),
                 job_title: Some((*job_title).to_owned()),
-                source: if not_in_chat(user_id) {
-                    PersonSource::NotInChat
-                } else {
-                    PersonSource::Member
-                },
+                source: PersonSource::Member,
             })
         });
     let everyone = demo_chats()
@@ -726,6 +774,11 @@ fn searchable_file(name: &str, author: &str) -> SearchFile {
         url: Some(format!("https://example.com/{}", name.replace(' ', "%20"))),
         ..SearchFile::default()
     }
+}
+
+/// The right spelling of a search with a typing error.
+pub fn suggested_text(query: &str) -> Option<String> {
+    (query.to_lowercase() == "relase").then(|| "release".to_owned())
 }
 
 /// The files a search for `query` finds.
@@ -1675,6 +1728,11 @@ fn seed_message_actions(state: &mut AppState) {
         tabs.map(|name| demo_tab(RELEASE_CHAT, name, "app", Some("https://apps.example.com/")))
             .into(),
     );
+    state.storyline_policy = teams_core::StorylinePolicy {
+        yammer_enabled: true,
+        storyline_enabled: true,
+        allow_storyline_post: true,
+    };
     let ids: Vec<String> = SAVED_MESSAGES.iter().map(|id| (*id).to_owned()).collect();
     let records = state
         .store
@@ -1956,7 +2014,7 @@ pub const LOOP_HTML: &str = r#"<html><body>
 <h1>Actions from the standup</h1>
 <ul><li><input type="checkbox" checked="true"><label>Ask the network team about the proxy</label></li><li><input type="checkbox"><label>Move the demo to Thursday</label></li></ul>
 <table><thead><tr><td>Task</td><td>Who</td><td>Until</td></tr></thead><tbody>
-<tr><td>Update the runbook</td><td>Priya Nair</td><td>Friday</td></tr>
+<tr><td>Update the runbook</td><td><a href="mailto:priya.nair@example.com">Priya Nair</a></td><td>Friday</td></tr>
 <tr><td>Check the alerts</td><td>Jonas Ortega</td><td>Monday</td></tr>
 </tbody></table>
 </body></html>"#;
@@ -2376,6 +2434,7 @@ fn bot_app() -> ChatApp {
         web_application_resource: None,
         // The demo page dialog shows example.com.
         valid_domains: vec!["example.com".to_owned()],
+        tabs: Vec::new(),
     }
 }
 
@@ -3112,6 +3171,7 @@ fn demo_access(channel: &ChannelRecord) -> store::ChannelAccess {
     let lock = archived.then_some(store::ChannelLock::ChannelArchived);
     store::ChannelAccess {
         can_leave: channel.name == DEMO_PRIVATE_CHANNEL,
+        change_tabs: !archived,
         post_lock: lock,
         reply_lock: lock,
     }
@@ -3128,6 +3188,7 @@ fn demo_team_layout(channels: &[ChannelRecord]) -> Vec<TeamLayoutRecord> {
                 delete_channel: *team_id == "demo-team-1",
                 add_channel: true,
                 add_private_channel: true,
+                add_shared_channel: true,
                 leave: true,
                 add_workflow: true,
                 ..Default::default()
@@ -4354,12 +4415,14 @@ mod tests {
         let all = mention_candidates("demo-chat-release", "", None);
         assert_eq!(all.len(), 6);
         assert!(matches!(all[5], MentionCandidate::Everyone { .. }));
-        assert!(all.iter().all(|candidate| !candidate.is_not_in_chat()));
         let mara = [member(MARA_ID, "Mara Lindqvist")];
         let offered = |query| mention_candidates("demo-chat-release", query, Some(&mara));
         assert_eq!(offered("").len(), 2);
-        assert!(!offered("mara")[0].is_not_in_chat());
-        assert!(offered("tobias")[0].is_not_in_chat());
+        assert_eq!(offered("mara")[0].display_name(), "Mara Lindqvist");
+        assert!(matches!(
+            offered("tobias")[..],
+            [MentionCandidate::Everyone { .. }]
+        ));
         let in_bot_chat = mention_candidates(BOT_CHAT, "wiki", None);
         assert!(matches!(in_bot_chat[..], [MentionCandidate::Bot { .. }]));
         assert!(

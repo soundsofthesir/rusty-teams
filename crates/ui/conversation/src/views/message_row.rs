@@ -16,17 +16,17 @@ use super::avatar::{bot_avatar, person_avatar, with_presence};
 use super::bot_feedback::{feedback_buttons, feedback_form};
 use super::call_card::{CallActions, call_card_row};
 use super::jumbo_emoji::jumbo_row;
-use super::jump_highlight::{JumpHighlight, jump_tint};
+use super::jump_highlight::{JumpHighlight, jump_news, jump_tint};
 use super::link_preview::{link_preview_card, meeting_join_chip};
 use super::message_actions::{MessageMenu, ReactionAdder, message_toolbar};
 use super::message_appear::{Appear, appear};
 use super::policy_dialog::open_policy_dialog;
-use super::profile_card::{opens_profile, opens_profile_on_avatar};
+use super::profile_card::{opens_profile_by_name, opens_profile_on_avatar};
 use super::reaction_picker::PickHandler;
 use super::reaction_pills::{ReactionControls, reaction_pills};
 use super::reaction_proposal_pill::{ReactionPill, reaction_pill};
 use super::scheduled_toolbar::{ScheduledMenu, scheduled_toolbar};
-use super::spoken::{SpokenMarks, message_label};
+use super::spoken::{SpokenMarks, call_label, message_label};
 use super::toolbar_placement::{HoverChange, TimelineBounds, ToolbarOverflow, placed_toolbar};
 use super::translation_line::{TranslationActions, translation_line};
 use super::widgets::{icon, symbol};
@@ -586,7 +586,7 @@ fn bubble(
     let meta_inline = has_text(row) && trailing_room.is_some();
     // The trailing room sits at the logical end of the text, which is the visual left of a right-to-left
     // line, so the time goes to the bottom left there instead of over the first letters.
-    let meta_left = meta_inline && row.blocks.last().is_some_and(Block::ends_rtl);
+    let meta_left = meta_inline && row.blocks.last().is_some_and(Block::ends_rtl) != mirrored();
     if let Some(jumbo) = jumbo {
         content = content.child(jumbo_row(&row.key, jumbo, right_aligned, directory, cx));
     } else if has_text(row) {
@@ -1333,8 +1333,9 @@ fn left_row(
     if first {
         column = column.child(
             h_flex().gap(px(8.)).items_baseline().pl(px(2.)).child(
-                opens_profile(
-                    div().id(ElementId::Name(format!("author-{index}").into())),
+                opens_profile_by_name(
+                    div().id(ElementId::Name(format!("author-{}", row.key).into())),
+                    &author,
                     profile_user,
                 )
                 .text_size(theme::text_small())
@@ -1434,16 +1435,14 @@ pub fn render_message_row(
     let directory = &app.read(cx).directory;
     if let Some(call) = &row.call {
         let selecting = actions.select.is_some();
-        let card = call_card_row(row, call, directory, actions.call);
-        return if selecting {
-            div()
-                .w_full()
-                .pl(px(SELECT_BOX_SIZE + SELECT_GAP))
-                .child(card)
-                .into_any_element()
-        } else {
-            card
-        };
+        let spoken = actions.read_aloud.then(|| call_label(row, call));
+        let news = jump_news(actions.highlight.as_ref(), spoken.as_deref());
+        return div()
+            .w_full()
+            .when(selecting, |line| line.pl(px(SELECT_BOX_SIZE + SELECT_GAP)))
+            .children(news)
+            .child(call_card_row(row, call, directory, actions.call))
+            .into_any_element();
     }
     let spoken = spoken_label(row, &actions, directory, cx);
     let RowActions {
@@ -1481,6 +1480,7 @@ pub fn render_message_row(
         under_author,
     } = actions;
     let highlighted = highlight.is_some();
+    let news = jump_news(highlight.as_ref(), spoken.as_deref());
     let extras = BubbleExtras {
         hover: hovered,
         menu,
@@ -1534,6 +1534,7 @@ pub fn render_message_row(
             })
             .map(|element| on_right_click(element, &row.key, right_press, open_context, reply))
             .children(context_menu)
+            .children(news)
             .child(body),
     );
     match entering.filter(|_| !cx.reduce_motion()) {

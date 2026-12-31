@@ -135,6 +135,20 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0124](0124-flatpak-release-notice.md) | Single-file Flatpak bundles check releases and open the release page |
 | [0125](0125-the-repository-can-move.md) | The app finds its releases by repository number, so the repository can move |
 | [0126](0126-manage-access-direct-grants.md) | Manage access changes only verified direct grants |
-| [0130](0130-outlook-mail-tab.md) | Outlook mail is a native Graph tab |
+| [0130](0130-mcp-event-types.md) | An agent names the events it waits for; edits, deletions, own and late messages are new ones |
+| [0131](0131-mcp-connection-event.md) | Agents hear of a lost connection and get the messages they missed |
+| [0132](0132-event-watch-goes-on-and-ends.md) | `event watch` goes on from a cursor and can end after an event |
+| [0133](0133-several-accounts-in-one-window.md) | One window for several accounts |
+| [0134](0134-the-storyline-tab-signs-in-to-engage.md) | The Storyline tab signs in to Viva Engage and to nothing else |
+| [0135](0135-camera-background-on-the-gpu-on-macos.md) | The camera background is composed on the GPU on macOS too |
+| [0136](0136-mirrored-interface.md) | The interface is turned around in GPUI, not in every view |
+| [0137](0137-green-screen-falls-back-to-the-model.md) | Without the green screen in the picture, the model finds the person |
+| [0138](0138-organization-view-reads-the-profile-cache.md) | The Organization view reads the profile cache and follows the Teams card layout |
+| [0139](0139-content-from-camera.md) | The app finds and cleans up a whiteboard in front of the camera with plain image processing |
+| [0140](0140-which-alerts-go-to-the-system.md) | Which alerts go to the system on macOS and Windows |
+| [0141](0141-macos-sign-in-with-webkit.md) | On macOS the sign-in and the hidden Teams page can run inside the app with WebKit, without a browser |
+| [0142](0142-video-clips-are-uploaded-when-added.md) | A recorded video clip is uploaded when it is added to the message |
+| [0143](0143-messages-of-left-chats-go-from-the-computer.md) | The messages of a chat the user is no longer in are deleted here, and deleted text is overwritten |
+| [0144](0144-outlook-mail-tab.md) | Outlook mail is a native Graph tab |
 
 Records `0001` to `0021` are the decisions already shipped. `0024` to `0031` and `0033` are proposed. `0027` supersedes `0006`. `0041` is proposed to supersede `0017`. `0032` replaces the "no rename" line of `0013`. `0042` extends `0022` to macOS. `0059` stops the idle managed browser after parking. `0045` changes how `0003` talks to a Chromium browser. `0046` replaces the device track processing of `0027`. `0053` is proposed to supersede `0036`. `0001` follows Daniel's call-window note in `GUARDRAILS.md`. `0025` and `0031` are proposed for [#169](https://github.com/danieldaeschle/rusty-teams/issues/169).

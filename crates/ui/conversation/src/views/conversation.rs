@@ -1,3 +1,4 @@
+use app_ui_kit::spoken::{SpokenControl as _, read_text};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -50,9 +51,12 @@ mod absence;
 mod activity_read;
 #[cfg(test)]
 mod agent_menu_tests;
+mod agent_news;
 mod appear_tracker;
 #[cfg(test)]
 mod chat_call_tests;
+#[cfg(test)]
+mod chat_header_external_tests;
 #[cfg(test)]
 mod copilot_tests;
 #[cfg(test)]
@@ -63,9 +67,11 @@ mod header_fit;
 pub use header::BACK_TO_CHANNEL_TAG;
 #[cfg(any(test, feature = "test-support"))]
 pub use header_fit::TITLE_MIN_WIDTH as HEADER_TITLE_MIN_WIDTH;
+pub(in crate::views) use recap::RecapStart;
 mod channel_lock;
 mod chat_request;
 mod jump;
+mod new_messages;
 mod notes_space;
 mod open;
 pub(crate) use open::user_active;
@@ -81,6 +87,7 @@ mod scheduled;
 mod send;
 mod shared;
 mod shared_upload;
+mod storyline;
 mod suggested_replies;
 mod thread_pane;
 mod transcript;
@@ -145,6 +152,7 @@ use crate::render::hooks::{QuoteJump, with_quote_jump};
 use crate::rows::{
     Delivery, LocalImage, MessageRow, PendingReactions, Row, RowContext, StartInfo, chat_rows,
     message_copy, placeholder_rows, thread_channel_rows, thread_list_rows, thread_rows,
+    without_gone,
 };
 use crate::runtime;
 use crate::scheduled_rows::SCHEDULED_KEY_PREFIX;
@@ -384,6 +392,8 @@ pub struct ConversationView {
     thread_pane_width: f32,
     pane_dragging: bool,
     popped_out: bool,
+    /// Shows the recap of one meeting and nothing of its chat.
+    recap_only: bool,
     // call window and pop-out each show the image viewer in there own window
     window_handle: AnyWindowHandle,
     scroller: Entity<MessageScrollerState>,
@@ -485,6 +495,9 @@ pub struct ConversationView {
     rebuild_generation: u64,
     window_active: bool,
     covered: bool,
+    /// What agents ask here that a screen reader already said.
+    heard_from_agents: Vec<String>,
+    reads_agent_cards: bool,
     /// The chat request whose messages are shown before an answer.
     previewed_request: Option<String>,
     /// The conversation opened without an engine, like the one reopened at start. Personal
@@ -492,6 +505,7 @@ pub struct ConversationView {
     opened_offline: bool,
     pane: ChannelPane,
     recap: recap::RecapState,
+    storyline: storyline::StorylinePane,
     recap_search: Entity<InputState>,
     channel_tabs: Vec<ChannelTabRecord>,
     tab_links: HashMap<String, String>,
@@ -505,6 +519,7 @@ pub struct ConversationView {
     right_press: RightPress,
     receipt_fade: receipt_fade::ReceiptFade,
     appear_tracker: appear_tracker::AppearTracker,
+    new_messages: new_messages::NewMessages,
     find_panel: Option<Entity<FindPanel>>,
     find_subscription: Option<Subscription>,
     group_name: GroupNameSlot,
@@ -536,6 +551,8 @@ struct LoadedRecords {
     more_cached: bool,
     /// Replies of a Threads channel that were also sent to the channel.
     shared_replies: HashSet<String>,
+    /// Deleted messages with replies.
+    answered_deletes: HashSet<String>,
 }
 
 struct BuiltRows {
@@ -573,6 +590,9 @@ fn load_records(store: &store::Store, plan: &RebuildPlan) -> LoadedRecords {
     };
     LoadedRecords {
         shared_replies,
+        answered_deletes: store
+            .answered_deletes(&plan.conversation_id, &records)
+            .unwrap_or_default(),
         more_cached: plan.thread_root.is_none()
             && plan.window.is_none()
             && records.len() >= plan.limit,
@@ -597,6 +617,12 @@ fn build_rows(plan: &RebuildPlan, loaded: &LoadedRecords, context: &RowContext) 
             placeholders,
         };
     }
+    let records = &without_gone(
+        records,
+        &loaded.answered_deletes,
+        plan.thread_root.as_deref(),
+        context,
+    );
     let (rows, has_older) = match &plan.mode {
         ViewMode::Flat => match plan.window {
             Some((_, _, has_older_window, has_newer_window)) => {
@@ -700,12 +726,24 @@ impl ConversationView {
         files: &[FileCard],
         view: WeakEntity<Self>,
         video: Option<WebViewProfile>,
+        cx: &App,
     ) -> FileActions {
         let conversation_id = self.conversation_id().unwrap_or_default();
         let (key, cards) = (message_key.to_owned(), files.to_vec());
         let (preview_cards, preview_view, preview_key) = (cards.clone(), view.clone(), key.clone());
         let open_urls: Vec<&str> = files.iter().map(|card| card.open_url.as_str()).collect();
+        let add_tab = self.tabs_to_change(cx).map(|conversation_id| {
+            let (app, key, cards) = (self.app.clone(), key.clone(), cards.clone());
+            Rc::new(move |index: usize, cx: &mut App| {
+                if let Some(card) = cards.get(index) {
+                    app.update(cx, |state, cx| {
+                        state.add_file_tab(&conversation_id, &key, card, cx)
+                    });
+                }
+            }) as crate::views::attachments::FileActivate
+        });
         FileActions {
+            add_tab,
             states: downloads.states_for(&conversation_id, message_key, &open_urls),
             activate: Rc::new(move |index, cx| {
                 let Some(card) = cards.get(index).cloned() else {
@@ -1103,10 +1141,35 @@ impl ConversationView {
         }
     }
 
+    /// The recap of one meeting in a window of its own.
+    pub(super) fn recap_window(
+        app: Entity<AppState>,
+        start: recap::RecapStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let chat = Selection::Chat(start.chat_id.clone());
+        let mut view = Self::build_for(app, Some(chat), None, true, window, cx);
+        view.popped_out = true;
+        view.start_recap(start, cx);
+        view
+    }
+
     fn build(
         app: Entity<AppState>,
         pinned: Option<Selection>,
         pinned_thread: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build_for(app, pinned, pinned_thread, false, window, cx)
+    }
+
+    fn build_for(
+        app: Entity<AppState>,
+        pinned: Option<Selection>,
+        pinned_thread: Option<String>,
+        recap_only: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -1155,6 +1218,7 @@ impl ConversationView {
         if let Some(api) = crate::agent_api::handle(cx) {
             subscriptions.push(cx.observe(&api, |this, _, cx| {
                 this.sync_reaction_pills(cx);
+                this.say_what_agents_ask(cx);
                 cx.notify();
             }));
         }
@@ -1198,6 +1262,7 @@ impl ConversationView {
             thread_pane_width,
             pane_dragging: false,
             popped_out: false,
+            recap_only,
             window_handle: window.window_handle(),
             scroller,
             composer,
@@ -1285,10 +1350,13 @@ impl ConversationView {
             rebuild_generation: 0,
             window_active: window.is_window_active(),
             covered: false,
+            heard_from_agents: Vec::new(),
+            reads_agent_cards: false,
             previewed_request: None,
             opened_offline: false,
             pane: ChannelPane::Posts,
             recap: recap::RecapState::default(),
+            storyline: storyline::StorylinePane::default(),
             recap_search,
             channel_tabs: Vec::new(),
             tab_links: HashMap::new(),
@@ -1302,6 +1370,7 @@ impl ConversationView {
             right_press: RightPress::default(),
             receipt_fade: receipt_fade::ReceiptFade::default(),
             appear_tracker: appear_tracker::AppearTracker::default(),
+            new_messages: Default::default(),
             find_panel: None,
             find_subscription: None,
             group_name: GroupNameSlot::default(),
@@ -1347,6 +1416,7 @@ impl ConversationView {
 
     fn on_window_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.window_active = window.is_window_active();
+        self.say_what_agents_ask(cx);
         self.mark_read(ReadTrigger::Activation, cx);
         // The same chat can be open in another window, with the same draft.
         if self.window_active {
@@ -1366,12 +1436,17 @@ impl ConversationView {
             return;
         }
         self.covered = covered;
+        self.new_messages.forget_all();
+        if covered {
+            self.remember_heard_texts();
+        }
         if let Some(pane) = &self.thread_pane {
             pane.view
                 .update(cx, |view, cx| view.set_covered(covered, cx));
         }
         if covered {
             self.chat_call = None;
+            self.storyline.clear_shown();
             self.shared.cover_bulk_delete_context();
             self.save_draft_now(cx);
         } else {
@@ -1383,6 +1458,7 @@ impl ConversationView {
                         this.refresh_shared_items(cx);
                     }
                     this.mark_read(ReadTrigger::Open, cx);
+                    this.say_what_agents_ask(cx);
                     cx.notify();
                 })
                 .ok();
@@ -1466,6 +1542,7 @@ impl ConversationView {
                     None => {
                         self.shared.cancel_bulk_delete();
                         self.leave_thread_pane(cx);
+                        self.close_storyline();
                         self.current = None;
                         self.rebuild(true, cx);
                     }
@@ -1485,6 +1562,7 @@ impl ConversationView {
                     self.on_pins_changed(conversation_id, cx);
                 }
             }
+            AppEvent::MessagesInFront(messages) => self.say_new_messages(messages, cx),
             AppEvent::Images(keys) => self.remeasure_images(keys, cx),
             AppEvent::Cards(conversation_id) => self.refresh_cards(conversation_id, cx),
             AppEvent::Jump if self.pinned || self.pinned_thread.is_some() => {}
@@ -1505,6 +1583,7 @@ impl ConversationView {
                 self.refresh_shared_after_visibility_change(cx);
             }
             AppEvent::Directory => {
+                self.reload_channel_tabs(cx);
                 self.refresh_reactor_names(cx);
                 cx.notify();
             }
@@ -1525,11 +1604,14 @@ impl ConversationView {
             | AppEvent::PersonalSessionChanged
             | AppEvent::ShowConversation
             | AppEvent::Document
+            | AppEvent::Organization
+            | AppEvent::Contacts
             | AppEvent::LocalPreviews
             | AppEvent::Forward
             | AppEvent::MediaViewer { .. }
             | AppEvent::StatusMessage
             | AppEvent::SyncProgress
+            | AppEvent::MissedUpdates { .. }
             | AppEvent::Calendar(_)
             | AppEvent::ShowCalendar { .. }
             | AppEvent::DeviceSettings(_)
@@ -1560,8 +1642,25 @@ impl ConversationView {
                 self.follow_chat_call(cx);
                 cx.notify();
             }
-            AppEvent::Refresh => cx.notify(),
-            AppEvent::Saved | AppEvent::Reminders => cx.notify(),
+            AppEvent::Saved | AppEvent::Reminders | AppEvent::Refresh => cx.notify(),
+            AppEvent::StorylinePolicy => {
+                self.reload_channel_tabs(cx);
+                cx.notify();
+            }
+            AppEvent::OpenRecap(link) => {
+                if !self.pinned && self.conversation_id().as_deref() == Some(link.chat_id.as_str())
+                {
+                    self.open_recap_of(link.clone(), cx);
+                }
+            }
+            AppEvent::OpenStoryline {
+                chat_id,
+                sub_entity_id,
+            } => {
+                if !self.pinned && self.conversation_id().as_deref() == Some(chat_id.as_str()) {
+                    self.open_storyline_with_sub_entity(sub_entity_id.clone(), cx);
+                }
+            }
             AppEvent::Downloads => cx.notify(),
             AppEvent::Translation => self.refresh_rows(cx),
             AppEvent::ChatSettings => {
@@ -1592,7 +1691,9 @@ impl ConversationView {
                     .as_ref()
                     .is_some_and(|current| current.selection.conversation_id() == conversation_id);
                 if is_current && !self.has_draft_pending() {
+                    let failed_before = self.failed_sends();
                     self.reload_pending(cx);
+                    self.say_failed_sends(&failed_before, cx);
                     self.rebuild_unless_opening(cx);
                 }
             }
@@ -2431,7 +2532,10 @@ impl ConversationView {
                 .items_center()
                 .text_size(theme::text_small())
                 .text_color(theme::red_soft())
-                .child(message)
+                .child(
+                    read_text("new-chat-problem", message.clone())
+                        .when(self.is_news(&message), |text| text.aria_live_polite()),
+                )
                 .child(
                     Button::new("retry-new-chat")
                         .ghost()
@@ -2447,6 +2551,53 @@ impl ConversationView {
 
 const GROUP_KIND: &str = "group";
 const HEADER_DIVIDER_HEIGHT: f32 = 20.;
+
+impl ConversationView {
+    fn render_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let notice = self.notice.as_ref()?;
+        let sync_failed = self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.sync.failed);
+        Some(
+            h_flex()
+                .px(px(20.))
+                .py_1()
+                .gap(px(8.))
+                .items_center()
+                .text_xs()
+                .bg(theme::amber().opacity(0.15))
+                .text_color(theme::amber())
+                .child(
+                    div()
+                        .id("conversation-news")
+                        .text_reading(notice.clone())
+                        .when(self.is_news(notice), |text| text.aria_live_polite())
+                        .flex_1()
+                        .min_w_0()
+                        .child(SelectableText::new("conversation-notice", notice.clone())),
+                )
+                .children(error_details(notice).map(|details| {
+                    Button::new("copy-notice")
+                        .ghost()
+                        .compact()
+                        .label(tr("common.copy"))
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(details.clone()))
+                        })
+                }))
+                .when(sync_failed, |bar| {
+                    bar.child(
+                        Button::new("retry-fetch")
+                            .ghost()
+                            .compact()
+                            .label(tr("common.retry"))
+                            .on_click(cx.listener(|this, _, _, cx| this.retry_fetch(cx))),
+                    )
+                }),
+        )
+    }
+}
 
 impl Render for ConversationView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2483,6 +2634,14 @@ impl Render for ConversationView {
             .on_action(cx.listener(|this, _: &ScrollMessagesToBottom, _, cx| {
                 this.scroll_messages(MessageScroll::Bottom, cx)
             }));
+        if self.recap_only {
+            self.hide_transcript(cx);
+            return root
+                .child(self.render_recap_title(cx))
+                .children(self.render_notice(cx))
+                .child(div().flex_1().min_h_0().child(self.render_recap(cx)))
+                .into_any_element();
+        }
         self.follow_chat_call(cx);
         let drafting = self.draft_active;
         if self.current.is_none() && !drafting {
@@ -2522,6 +2681,8 @@ impl Render for ConversationView {
             self.appear_tracker
                 .take_over_room(TYPING_ROOM - COMPOSER_TOP_GAP, Instant::now());
         }
+        self.start_reading_aloud(window, cx);
+        self.forget_texts_that_left();
         let rows = self.rows.clone();
         let rows_seen = self.feed_rows_seen.clone();
         let env = RenderEnv {
@@ -2761,48 +2922,10 @@ impl Render for ConversationView {
             }
             None => root.child(self.draft.clone()),
         };
-        let sync_failed = self
-            .current
-            .as_ref()
-            .is_some_and(|current| current.sync.failed);
         root = root.children(self.not_sent_bar(cx));
-        if let Some(notice) = &self.notice {
-            root = root.child(
-                h_flex()
-                    .px(px(20.))
-                    .py_1()
-                    .gap(px(8.))
-                    .items_center()
-                    .text_xs()
-                    .bg(theme::amber().opacity(0.15))
-                    .text_color(theme::amber())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(SelectableText::new("conversation-notice", notice.clone())),
-                    )
-                    .children(error_details(notice).map(|details| {
-                        Button::new("copy-notice")
-                            .ghost()
-                            .compact()
-                            .label(tr("common.copy"))
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(details.clone()))
-                            })
-                    }))
-                    .when(sync_failed, |bar| {
-                        bar.child(
-                            Button::new("retry-fetch")
-                                .ghost()
-                                .compact()
-                                .label(tr("common.retry"))
-                                .on_click(cx.listener(|this, _, _, cx| this.retry_fetch(cx))),
-                        )
-                    }),
-            );
-        }
+        root = root.children(self.render_notice(cx));
         let recap_active = self.recap_active();
+        let storyline_active = self.storyline_active();
         // Rows still building or a fetch in flight: placeholders follow, not the empty state.
         let loading = self
             .current
@@ -2834,6 +2957,8 @@ impl Render for ConversationView {
             Some(self.render_shared(cx))
         } else if self.recap_active() {
             Some(self.render_recap(cx))
+        } else if storyline_active {
+            Some(self.render_storyline(window, cx))
         } else if let Some(start) = self.notes_space() {
             Some(notes_space::render_notes_space(
                 &self.app.read(cx).directory,
@@ -2919,7 +3044,7 @@ impl Render for ConversationView {
             )
             .children(bottom_new_post.map(|post| runway(post, comfy)))
             .when(
-                !in_feed && !recap_active && !self.shared_active(),
+                !in_feed && !recap_active && !self.shared_active() && !storyline_active,
                 |column| match (&request, &forward_selection) {
                     _ if hides_request => column,
                     (Some(request), _) => {
@@ -2966,7 +3091,8 @@ impl Render for ConversationView {
                     )),
                 },
             )
-            .child(self.render_drop_overlay(cx));
+            .child(self.render_drop_overlay(cx))
+            .children(self.new_messages.elements());
         let root = root
             .child(
                 h_flex()
@@ -4354,6 +4480,7 @@ mod tests {
                     CHANNEL.into(),
                     ChannelAccess {
                         can_leave: false,
+                        change_tabs: false,
                         post_lock: Some(ChannelLock::Moderated),
                         reply_lock: Some(ChannelLock::Moderated),
                     },

@@ -15,9 +15,10 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
 use super::ConversationView;
+use super::header::drag_area;
 use super::render_env::recap_share;
 use crate::active_locale::localized_input;
-use crate::app_state::{AppState, Selection};
+use crate::app_state::{AppState, Selection, selection_title};
 use crate::attendance_report::attendance_file;
 use crate::channel_files::SharedContent;
 use crate::demo_recap;
@@ -28,10 +29,13 @@ use crate::notice::short_error;
 use crate::recap::{Load, RecordingAccess, delete_question, occurrence_label, save_name};
 use crate::rows::{MeetingInfo, MeetingSlot};
 use crate::runtime;
+use crate::theme;
 use crate::views::call_notice::RecapShare;
-use crate::views::channel_tabs::{ChannelPane, render_chat_bar};
+use crate::views::channel_tabs::{ChannelPane, TITLE_TEXT_SIZE, render_chat_bar};
+use crate::views::chat_pop_out;
 use crate::views::recap_tab::{RecapCommand, RecapDownload, RecapRun, RecapView, render_recap};
 use crate::views::shared_tab::{SharedCommand, SharedRun};
+use state::app_page::RecapLink;
 
 const SEARCH_PLACEHOLDER: &str = "conversation.recap.search_transcript";
 const RECORDING_EXTENSION: &str = "mp4";
@@ -99,6 +103,8 @@ pub(super) struct RecapState {
     pub(super) access: RecordingAccess,
     pub(super) generation: u64,
     expiry_days: HashMap<String, i64>,
+    /// The recap that a click in Activity asked for, until the occurrences are listed.
+    asked: Option<RecapLink>,
 }
 
 impl Default for RecapState {
@@ -116,8 +122,36 @@ impl Default for RecapState {
             access: RecordingAccess::default(),
             generation: 0,
             expiry_days: HashMap::new(),
+            asked: None,
         }
     }
+}
+
+/// The title of a recap in a window of its own.
+const TITLE_HEIGHT: f32 = 48.;
+
+/// What the window of a recap takes over from the chat it was opened in.
+#[derive(Clone)]
+pub(in crate::views) struct RecapStart {
+    pub chat_id: String,
+    occurrences: Vec<Occurrence>,
+    selected: usize,
+}
+
+impl RecapStart {
+    /// One window per meeting, also when it is one of a series.
+    pub fn message_id(&self) -> &str {
+        &self.occurrences[self.selected].message_id
+    }
+}
+
+/// The recording that the link names, or else the newest one.
+fn occurrence_of(occurrences: &[Occurrence], link: &RecapLink) -> usize {
+    let recorded = |occurrence: &Occurrence| {
+        let item = occurrence.file.as_ref().map(|file| file.item_id.as_str());
+        item.is_some() && item == link.drive_item_id.as_deref()
+    };
+    occurrences.iter().position(recorded).unwrap_or(0)
 }
 
 enum SaveEvent {
@@ -142,6 +176,52 @@ impl ConversationView {
 
     fn occurrences(&self) -> &[Occurrence] {
         self.recap.listing.ready().map_or(&[], Vec::as_slice)
+    }
+
+    fn recap_start(&self) -> Option<RecapStart> {
+        let start = RecapStart {
+            chat_id: self.conversation_id()?,
+            occurrences: self.occurrences().to_vec(),
+            selected: self.recap.selected,
+        };
+        self.selected_occurrence().map(|_| start)
+    }
+
+    /// The meeting that the window was asked for again, whatever was picked in it since.
+    pub(in crate::views) fn show_recap_of(&mut self, message_id: &str, cx: &mut Context<Self>) {
+        let mut occurrences = self.occurrences().iter();
+        let index = occurrences.position(|occurrence| occurrence.message_id == message_id);
+        if let Some(index) = index.filter(|index| *index != self.recap.selected) {
+            self.select_occurrence(index, cx);
+        }
+    }
+
+    pub(super) fn start_recap(&mut self, start: RecapStart, cx: &mut Context<Self>) {
+        self.pane = ChannelPane::Recap;
+        self.recap.listing = Load::Ready(start.occurrences);
+        self.refresh_shared_items(cx);
+        self.select_occurrence(start.selected, cx);
+    }
+
+    pub(super) fn render_recap_title(&self, cx: &App) -> Div {
+        let title = self
+            .current
+            .as_ref()
+            .map(|open| selection_title(&self.app.read(cx).sidebar, &open.selection));
+        let title = div()
+            .flex()
+            .items_center()
+            .size_full()
+            .px(px(20.))
+            .text_size(px(TITLE_TEXT_SIZE))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme::text())
+            .child(div().truncate().child(title.unwrap_or_default()));
+        let title = match cfg!(target_os = "linux") {
+            true => drag_area(title),
+            false => title,
+        };
+        div().w_full().h(px(TITLE_HEIGHT)).flex_none().child(title)
     }
 
     pub(super) fn selected_occurrence(&self) -> Option<Occurrence> {
@@ -169,6 +249,9 @@ impl ConversationView {
     /// most once per meeting chat and session until a recording event arrives, and stops when the
     /// view moves to another conversation.
     pub(super) fn reset_recap(&mut self, cx: &mut Context<Self>) {
+        if self.recap_only {
+            return;
+        }
         if let Some(task) = self.recap.listing_task.take() {
             task.abort();
         }
@@ -253,6 +336,7 @@ impl ConversationView {
                 if this.pane == ChannelPane::Recap {
                     this.select_occurrence(0, cx);
                 }
+                this.show_asked_recap(cx);
                 cx.notify();
             })
             .ok();
@@ -396,6 +480,29 @@ impl ConversationView {
         }
     }
 
+    /// Teams opens the Recap tab for "Recap is ready", at the meeting that the entry is about.
+    pub(super) fn open_recap_of(&mut self, link: RecapLink, cx: &mut Context<Self>) {
+        self.recap.asked = Some(link);
+        self.show_asked_recap(cx);
+    }
+
+    fn show_asked_recap(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.recap.listing, Load::Loading) {
+            return;
+        }
+        let Some(link) = self.recap.asked.take() else {
+            return;
+        };
+        let index = occurrence_of(self.occurrences(), &link);
+        if self.occurrences().is_empty() {
+            return;
+        }
+        self.select_pane(ChannelPane::Recap, cx);
+        if self.recap.selected != index {
+            self.select_occurrence(index, cx);
+        }
+    }
+
     pub(super) fn open_recap_pane(&mut self, cx: &mut Context<Self>) {
         self.refresh_shared_items(cx);
         if self.recap.access != RecordingAccess::Open {
@@ -518,11 +625,13 @@ impl ConversationView {
             return None;
         }
         let with_recap = self.has_recap_tab(cx);
+        let with_storyline = self.has_storyline_tab(cx);
         let available = self.room_for_tabs(window, cx);
         Some(render_chat_bar(
             &self.channel_tabs,
             self.pane,
             with_recap,
+            with_storyline,
             available,
             self.header_fit.record_tabs(),
             &self.tab_bar_actions(cx),
@@ -601,6 +710,7 @@ impl ConversationView {
                 search: &self.recap_search,
                 query: &self.recap.query,
                 can_delete,
+                in_own_window: self.recap_only,
                 recording_state: self.recap.downloads.get(&RecapDownload::Recording),
                 vtt_state: self
                     .recap
@@ -655,6 +765,11 @@ impl ConversationView {
     fn run_recap(&mut self, command: RecapCommand, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             RecapCommand::Occurrence(index) => self.select_occurrence(index, cx),
+            RecapCommand::PopOut => {
+                if let Some(start) = self.recap_start() {
+                    chat_pop_out::pop_out_recap(&self.app, start, cx);
+                }
+            }
             RecapCommand::Retry => self.select_occurrence(self.recap.selected, cx),
             RecapCommand::Play => {
                 if let Some(occurrence) = self.selected_occurrence() {
@@ -1072,7 +1187,37 @@ fn expiry_days(
 
 #[cfg(test)]
 mod tests {
-    use super::{Listed, MAX_LISTED_CHATS};
+    use super::{Listed, MAX_LISTED_CHATS, occurrence_of};
+    use chatsvc::{Occurrence, recap::RecordingFile};
+    use state::app_page::RecapLink;
+
+    #[test]
+    fn a_recap_link_finds_its_recording_or_the_newest() {
+        let recording = |item_id: Option<&str>| Occurrence {
+            message_id: String::new(),
+            started_at: None,
+            recording_url: String::new(),
+            recording_name: None,
+            duration_seconds: None,
+            organizer_id: None,
+            audio_only: false,
+            file: item_id.map(|item_id| RecordingFile {
+                drive_id: "drive".into(),
+                item_id: item_id.into(),
+            }),
+        };
+        let occurrences = [recording(None), recording(Some("a")), recording(Some("b"))];
+        let index = |drive_item_id: Option<&str>| {
+            let link = RecapLink {
+                chat_id: "chat".into(),
+                drive_item_id: drive_item_id.map(str::to_owned),
+            };
+            occurrence_of(&occurrences, &link)
+        };
+        assert_eq!(index(Some("b")), 2);
+        assert_eq!(index(Some("gone")), 0);
+        assert_eq!(index(None), 0);
+    }
 
     #[test]
     fn the_listing_cache_keeps_the_chats_listed_last() {

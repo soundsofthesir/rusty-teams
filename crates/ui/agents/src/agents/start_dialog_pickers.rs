@@ -1,3 +1,4 @@
+use app_ui_kit::spoken::{SpokenControl as _, joined};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
@@ -23,7 +24,8 @@ pub struct MenuRow {
     pub label: String,
     pub meta: Option<String>,
     pub running: bool,
-    pub selected: bool,
+    /// `None` for a row that is no choice.
+    pub selected: Option<bool>,
     pub choose: Choice,
 }
 
@@ -95,25 +97,35 @@ fn menu_from(menu: PopupMenu, parts: &[MenuPart]) -> PopupMenu {
         MenuPart::Row(row) => {
             let choose = row.choose.clone();
             let (label, meta, running) = (row.label.clone(), row.meta.clone(), row.running);
+            let spoken = joined([row.label.clone(), row.meta.clone().unwrap_or_default()]);
             menu.item(
                 PopupMenuItem::element(move |_, _| {
                     select_body(label.clone(), meta.clone(), running, false).w(px(ROW_WIDTH))
                 })
-                .checked(row.selected)
+                .aria_label(spoken)
+                .when_some(row.selected, |item, selected| item.checked(selected))
                 .on_click(move |_, window, cx| choose(window, cx)),
             )
         }
     })
 }
 
+/// `name` is the label drawn beside it.
 pub fn select(
     id: &'static str,
+    name: &str,
     value: String,
     meta: Option<String>,
     running: bool,
     parts: Vec<MenuPart>,
 ) -> impl IntoElement {
+    let spoken = joined([
+        name.to_owned(),
+        value.clone(),
+        meta.clone().unwrap_or_default(),
+    ]);
     Button::new(id)
+        .aria_label(spoken)
         .ghost()
         .w_full()
         .h(px(SELECT_HEIGHT))
@@ -132,8 +144,10 @@ pub fn select(
         })
 }
 
-pub fn locked_select(value: String, meta: String) -> Div {
+pub fn locked_select(name: &str, value: String, meta: String) -> Stateful<Div> {
     h_flex()
+        .id("locked-select")
+        .text_reading(joined([name.to_owned(), value.clone(), meta.clone()]))
         .w_full()
         .h(px(SELECT_HEIGHT))
         .px(px(12.))

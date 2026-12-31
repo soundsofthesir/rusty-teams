@@ -347,6 +347,7 @@ impl Composer {
         if let Some(id) = self.tray.add_remote(image) {
             self.insert_image_token(id, window, cx);
         }
+        self.load_missing_pictures(cx);
         self.focus(window, cx);
         cx.notify();
     }
@@ -389,6 +390,9 @@ impl Composer {
         }
         if self.draft.in_code(self.selection(cx).start) {
             return false;
+        }
+        if self.paste_link(&text, window, cx) {
+            return true;
         }
         if let Some(copied) = Self::copied(item, &text) {
             let selection = self.selection(cx);

@@ -20,6 +20,7 @@ use crate::call::CallRow;
 use crate::call::remote_command::{LINK_WAIT, RemoteCommand};
 use crate::demo;
 use crate::loaded_accounts::MainRoot;
+use crate::loaded_accounts::tests::click_the_notification_of_a_new_mail;
 use crate::main_window;
 use crate::org_actions::{OpenTarget, OrgRequest};
 use crate::user_activity::UserInput;
@@ -111,8 +112,8 @@ fn guest_setup(mode: Mode) -> GuestSetup {
         start_org: None,
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         browser: None,
-        #[cfg(windows)]
-        task_dialog_host: None,
+        #[cfg(any(windows, target_os = "macos"))]
+        webview: None,
         web_pages: None,
         diagnostics: Default::default(),
     }
@@ -1189,4 +1190,24 @@ fn count_jumps(state: &Entity<AppState>, cx: &mut TestAppContext) -> Rc<Cell<usi
         .detach();
     });
     jumps
+}
+
+/// The mailbox is the home org's, so its mail opens there.
+#[gpui_kit::test]
+fn a_mail_clicked_in_a_guest_org_opens_in_the_outlook_tab_of_the_home_org(cx: &mut TestAppContext) {
+    let running = running_app(cx);
+    let guest = running.home.read_with(cx, |state, _| {
+        state.orgs.list.iter().find(|org| org.guest).cloned()
+    });
+    switch_to(&running.home, &guest.expect("a guest org"), cx);
+    assert_eq!(
+        running.orgs.read_with(cx, |orgs, _| orgs.shown().clone()),
+        running.guest
+    );
+    click_the_notification_of_a_new_mail(&running.home, cx);
+    assert_eq!(
+        running.orgs.read_with(cx, |orgs, _| orgs.shown().clone()),
+        running.home
+    );
+    assert_eq!(shown_tab(cx), SidebarTab::Outlook);
 }

@@ -5,7 +5,7 @@ use gpui_kit::*;
 
 use super::actions::CallChatTarget;
 use super::bubbles::{BUBBLE_SHOWN, ChatBubble, push_bubble};
-use super::caption_style::{CaptionPosition, CaptionSize};
+use super::caption_style::{CaptionColor, CaptionHeight, CaptionPosition, CaptionSize};
 use super::fullscreen::{FullscreenState, HINT_SHOWN};
 use super::side_panel::SIDE_PANEL_WIDTH;
 use super::view_settings::{CallLayout, ViewSettings};
@@ -50,6 +50,11 @@ impl AppState {
     }
 
     pub fn set_call_layout(&mut self, layout: CallLayout, cx: &mut Context<Self>) {
+        if layout == CallLayout::Together {
+            self.start_together_mode(cx);
+            return;
+        }
+        self.leave_together_mode(cx);
         self.change_call_view(|view| view.choose(layout), cx);
     }
 
@@ -84,12 +89,34 @@ impl AppState {
         self.change_call_view(|view| view.hide_no_video = !view.hide_no_video, cx);
     }
 
+    pub fn toggle_call_gallery_on_top(&mut self, cx: &mut Context<Self>) {
+        self.change_call_view(|view| view.gallery_on_top = !view.gallery_on_top, cx);
+    }
+
     pub fn set_call_caption_size(&mut self, size: CaptionSize, cx: &mut Context<Self>) {
         self.change_call_view(|view| view.caption_size = size, cx);
     }
 
     pub fn set_call_caption_position(&mut self, position: CaptionPosition, cx: &mut Context<Self>) {
         self.change_call_view(|view| view.caption_position = position, cx);
+    }
+
+    pub fn set_call_caption_height(&mut self, height: CaptionHeight, cx: &mut Context<Self>) {
+        self.change_call_view(|view| view.caption_height = height, cx);
+    }
+
+    pub fn set_call_caption_text_color(&mut self, color: CaptionColor, cx: &mut Context<Self>) {
+        self.change_call_view(
+            |view| view.caption_colors = view.caption_colors.with_text(color),
+            cx,
+        );
+    }
+
+    pub fn set_call_caption_background(&mut self, color: CaptionColor, cx: &mut Context<Self>) {
+        self.change_call_view(
+            |view| view.caption_colors = view.caption_colors.with_background(color),
+            cx,
+        );
     }
 
     /// Sets the width of the call side panels while the user drags their
@@ -355,11 +382,30 @@ impl AppState {
         cx.notify();
     }
 
+    /// Opens or closes the page that shares a whiteboard or a document with the camera. The own
+    /// video ends first, as in Teams: most cameras only work for one thing at a time.
+    pub fn set_call_share_camera(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.set_call_share_menu(false, cx);
+        let Some(call) = self.call.as_mut() else {
+            return;
+        };
+        call.share_camera_open = open;
+        if open && call.model.camera_on {
+            self.send_call_command(CallCommand::SetCamera(false));
+        }
+        cx.notify();
+    }
+
     pub fn set_call_lobby_list(&mut self, open: bool, cx: &mut Context<Self>) {
         if let Some(call) = self.call.as_mut() {
             call.lobby_list_open = open;
             cx.notify();
         }
+    }
+
+    pub fn go_to_share_bar(&mut self, _: &mut Context<Self>) {
+        self.focus_share_bar =
+            (self.call.as_ref()).is_some_and(|call| call.model.local_share_source.is_some());
     }
 
     pub fn toggle_call_share(&mut self, cx: &mut Context<Self>) {
@@ -381,9 +427,18 @@ impl AppState {
             .call
             .as_ref()
             .is_some_and(|call| call.model.can_admit() && !call.model.lobby_guests().is_empty());
-        if waiting {
-            self.show_call(true, cx);
-            self.set_call_lobby_list(true, cx);
+        if !waiting {
+            return;
+        }
+        self.show_call(true, cx);
+        // The list hangs on the notice. While that is muted, the people show who waits.
+        match self.call.as_ref() {
+            Some(call) if call.model.lobby_mute.is_muted() => {
+                if !call.people_open {
+                    self.toggle_call_people(cx);
+                }
+            }
+            _ => self.set_call_lobby_list(true, cx),
         }
     }
 
@@ -471,6 +526,7 @@ mod share_menu_tests {
                     id: 1,
                     kind: calling::ShareKind::Screen,
                     title: String::new(),
+                    camera: None,
                 }];
             })
         });

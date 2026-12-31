@@ -8,13 +8,20 @@ const STICKER_SIZE: u32 = 250;
 const GIF_ITEMTYPE: &str = "http://schema.skype.com/Giphy";
 const STICKER_ITEMTYPE: &str = "http://schema.skype.com/Sticker";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteKind {
     Gif,
     Sticker,
+    /// A recorded video clip that is uploaded, with its address; the picture is its first one.
+    Clip {
+        video: String,
+        seconds: u32,
+    },
+    /// A picture or clip of the message that is edited, with its element.
+    Sent(String),
 }
 
-/// A GIF or sticker the message points at by URL; nothing is uploaded.
+/// A picture the message points at by URL; nothing is uploaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteImage {
     pub kind: RemoteKind,
@@ -47,7 +54,11 @@ impl RemoteImage {
     }
 
     pub fn html(&self) -> String {
-        let itemtype = match self.kind {
+        let itemtype = match &self.kind {
+            RemoteKind::Sent(html) => return html.clone(),
+            RemoteKind::Clip { video, seconds } => {
+                return teams_core::clip_html(video, *seconds, (self.width, self.height));
+            }
             RemoteKind::Gif => GIF_ITEMTYPE,
             RemoteKind::Sticker => STICKER_ITEMTYPE,
         };
@@ -58,6 +69,21 @@ impl RemoteImage {
             self.height,
             teams_core::escape_html(&self.title),
         )
+    }
+
+    pub fn sent(picture: ImageRef, html: String) -> Self {
+        RemoteImage {
+            kind: RemoteKind::Sent(html),
+            url: picture.url,
+            title: picture.alt.unwrap_or_default(),
+            width: picture.width.unwrap_or_default(),
+            height: picture.height.unwrap_or_default(),
+        }
+    }
+
+    /// Its picture needs the sign-in, so it comes from the app's picture cache.
+    pub fn is_teams_media(&self) -> bool {
+        matches!(self.kind, RemoteKind::Sent(_) | RemoteKind::Clip { .. })
     }
 
     pub fn image_ref(&self) -> ImageRef {

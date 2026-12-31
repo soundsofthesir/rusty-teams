@@ -9,12 +9,14 @@ use std::sync::{
 use std::time::Instant;
 
 use crate::office_files::OfficeFile;
+use app_ui_kit::spoken::{read_news, read_text};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::{Dialog, DialogFooter};
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Disableable as _, Selectable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -32,7 +34,7 @@ use teams_core::{
 use super::transfer_picker::{TransferKind, open_transfer_picker};
 use super::{ConversationView, MessageScroll};
 use crate::active_locale::localized_input;
-use crate::app_state::Selection;
+use crate::app_state::{AppState, Selection};
 use crate::backend::Engine;
 use crate::channel_files::{
     Crumb, DownloadSource, INITIAL_SHARED_CACHE_LIMIT, LibraryPath, LibrarySort,
@@ -50,14 +52,19 @@ use crate::sidebar_model::ChannelKind;
 use crate::theme;
 use crate::views::attachment_tray::{display_name, read_attachment};
 use crate::views::channel_tabs::{
-    ChannelPane, FOLDED_TABS_WIDTH, TabAction, TabBarActions, fallback_tab_link, render_tab_bar,
-    tab_action,
+    ADD_TAB_WIDTH, ChannelPane, FOLDED_TABS_WIDTH, TabAction, TabBarActions, TabChanges,
+    fallback_tab_link, render_tab_bar, tab_action,
+};
+use crate::views::chat_pop_out;
+use crate::views::chat_tab_dialog::{
+    confirm_remove_tab, open_add_tab_dialog, open_rename_tab_dialog,
 };
 use crate::views::shared_tab::{
     AccessActions, AccessOverviewView, AccessTab, LibraryView, Listing, MessageItemAction,
     MessageList, MessagesView, SharedCommand, SharedRun, SharedScope, access_unique_change_role,
     render_access_overview, render_library, render_messages,
 };
+use crate::views::widgets::menu_icon;
 
 const LIBRARY_KEY: &str = "library";
 const NEW_FOLDER_PLACEHOLDER: &str = "conversation.shared.folder_name";
@@ -315,6 +322,9 @@ struct MessageCache {
     dirty: bool,
     expanded_items: Option<Rc<Vec<SharedItem>>>,
     failed_limit: Option<usize>,
+    server_history_loading: Option<Arc<()>>,
+    server_history_exhausted: bool,
+    server_history_failed: bool,
 }
 
 impl Default for MessageCache {
@@ -330,6 +340,9 @@ impl Default for MessageCache {
             dirty: false,
             expanded_items: None,
             failed_limit: None,
+            server_history_loading: None,
+            server_history_exhausted: false,
+            server_history_failed: false,
         }
     }
 }
@@ -355,6 +368,27 @@ impl MessageCache {
 
     fn expandable(&self) -> bool {
         self.more && self.limit < MAX_SHARED_CACHE_LIMIT && self.pending.is_none() && !self.failed
+    }
+
+    /// Messages past the limit would be loaded and never shown.
+    fn wants_server_history(&self) -> bool {
+        !self.expandable()
+            && !self.server_history_exhausted
+            && self.server_history_loading.is_none()
+            && self.limit < MAX_SHARED_CACHE_LIMIT
+    }
+
+    fn take_server_history(&mut self, loaded: Option<(usize, bool)>) {
+        self.server_history_loading = None;
+        let Some((count, more)) = loaded else {
+            self.server_history_failed = true;
+            return;
+        };
+        // An empty answer can still have moved on: only the server says that nothing is left.
+        self.server_history_exhausted = !more;
+        if count > 0 {
+            self.limit = (self.limit + count.max(SHARED_CACHE_STEP)).min(MAX_SHARED_CACHE_LIMIT);
+        }
     }
 }
 
@@ -948,6 +982,7 @@ impl ConversationView {
 
     pub(super) fn reset_channel_tabs(&mut self, cx: &mut Context<Self>) {
         self.pane = ChannelPane::Posts;
+        self.close_storyline();
         self.tab_links.clear();
         self.shared = SharedState {
             generation: self.shared.generation + 1,
@@ -967,12 +1002,34 @@ impl ConversationView {
 
     pub(super) fn reload_channel_tabs(&mut self, cx: &mut Context<Self>) {
         let state = self.app.read(cx);
-        let tabs = match self.current.as_ref().map(|current| &current.selection) {
+        let mut tabs = match self.current.as_ref().map(|current| &current.selection) {
             Some(Selection::Channel(channel_id)) => state.store.channel_tabs(channel_id).ok(),
             Some(Selection::Chat(chat_id)) => state.chat_tabs.get(chat_id).cloned(),
             None => None,
         }
         .unwrap_or_default();
+        if let Some(Selection::Chat(chat_id)) =
+            self.current.as_ref().map(|current| &current.selection)
+        {
+            let show_storyline = state.can_show_storyline_tab(chat_id);
+            #[cfg(not(windows))]
+            if show_storyline
+                && !tabs.iter().any(|tab| {
+                    tab.definition_id
+                        .eq_ignore_ascii_case(state::storyline::STORYLINE_APP_ID)
+                })
+            {
+                tabs.push(ChannelTabRecord {
+                    tab_id: state::storyline::STORYLINE_APP_ID.to_owned(),
+                    name: tr("conversation.tab.storyline"),
+                    definition_id: state::storyline::STORYLINE_APP_ID.to_owned(),
+                    open_url: None,
+                });
+            }
+            if !show_storyline && self.pane == ChannelPane::Storyline {
+                self.select_pane(ChannelPane::Posts, cx);
+            }
+        }
         if tabs != self.channel_tabs {
             self.channel_tabs = tabs;
             cx.notify();
@@ -1011,11 +1068,15 @@ impl ConversationView {
 
     /// What the tabs of a chat or channel may take, also keeping the title its room.
     pub(super) fn room_for_tabs(&self, window: &Window, cx: &App) -> f32 {
+        let add_width = match self.tabs_to_change(cx) {
+            Some(_) => ADD_TAB_WIDTH,
+            None => 0.,
+        };
         self.header_fit
             .folded_tabs(if self.channel_tabs.is_empty() {
-                0.
+                add_width
             } else {
-                FOLDED_TABS_WIDTH
+                add_width + FOLDED_TABS_WIDTH
             });
         if self.tabs_below_title(window, cx) {
             self.header_width(window, cx) - 2. * super::HEADER_PADDING
@@ -1035,7 +1096,42 @@ impl ConversationView {
                     .update(cx, |this, cx| this.open_channel_tab(index, cx))
                     .ok();
             }),
+            changes: self
+                .tabs_to_change(cx)
+                .map(|conversation_id| self.tab_changes(conversation_id)),
         }
+    }
+
+    /// The open chat or channel, when the user can change its tabs.
+    pub(super) fn tabs_to_change(&self, cx: &App) -> Option<String> {
+        let selection = &self.current.as_ref()?.selection;
+        let allowed = self.app.read(cx).can_change_tabs(selection);
+        allowed.then(|| selection.conversation_id().to_owned())
+    }
+
+    fn tab_changes(&self, conversation_id: String) -> TabChanges {
+        let (app, id) = (self.app.clone(), conversation_id.clone());
+        let tabs = self.channel_tabs.clone();
+        let menu_app = self.app.clone();
+        TabChanges {
+            add: Rc::new(move |window, cx| {
+                open_add_tab_dialog(app.clone(), id.clone(), "", window, cx)
+            }),
+            menu: Rc::new(move |popup, index, _, _| match tabs.get(index) {
+                Some(tab) if !is_storyline(tab) => {
+                    tab_menu(popup, &menu_app, &conversation_id, tab)
+                }
+                _ => popup,
+            }),
+        }
+    }
+
+    pub(super) fn has_storyline_tab(&self, cx: &App) -> bool {
+        cfg!(windows)
+            && match self.current.as_ref().map(|current| &current.selection) {
+                Some(Selection::Chat(chat_id)) => self.app.read(cx).can_show_storyline_tab(chat_id),
+                _ => false,
+            }
     }
 
     /// The tabs beside the title in their order there, counted from 0.
@@ -1048,6 +1144,9 @@ impl ConversationView {
         if in_chat && self.has_recap_tab(cx) {
             built_in.push(ChannelPane::Recap);
         }
+        if in_chat && self.has_storyline_tab(cx) {
+            built_in.push(ChannelPane::Storyline);
+        }
         match built_in.get(index) {
             Some(pane) => self.select_pane(*pane, cx),
             None => self.open_channel_tab(index - built_in.len(), cx),
@@ -1058,6 +1157,15 @@ impl ConversationView {
         let Some(tab) = self.channel_tabs.get(index).cloned() else {
             return;
         };
+        if is_storyline(&tab) {
+            self.open_storyline_in_browser(cx);
+            return;
+        }
+        if let Some(url) = &tab.open_url
+            && open_preferred_in_app(url, &tab.name, cx)
+        {
+            return;
+        }
         let resolved = self.tab_links.get(&tab.tab_id).map(String::as_str);
         match tab_action(&tab, resolved) {
             TabAction::Browser(url) => app_base::open_link::open_url(cx, &url),
@@ -1128,8 +1236,14 @@ impl ConversationView {
                 self.load_library(cx);
             }
         }
+        if pane != ChannelPane::Storyline {
+            self.close_storyline();
+        }
         if pane == ChannelPane::Recap {
             self.open_recap_pane(cx);
+        }
+        if pane == ChannelPane::Storyline {
+            self.open_storyline_pane(cx);
         }
         cx.notify();
     }
@@ -1617,6 +1731,7 @@ impl ConversationView {
                         }),
                         has_library: !self.in_chat(),
                         can_upload: self.can_upload_to_chat(cx),
+                        can_add_tab: self.tabs_to_change(cx).is_some(),
                         uploading: self.chat_upload_running,
                         list: &self.shared.message_list,
                         cache_can_expand: current && self.shared.message_cache.expandable(),
@@ -1624,6 +1739,10 @@ impl ConversationView {
                         cache_failed: current
                             && self.shared.message_cache.failed
                             && self.shared.message_cache.pending.is_none(),
+                        server_can_load_older: self.can_load_older_shared_history(cx),
+                        server_loading: current
+                            && self.shared.message_cache.server_history_loading.is_some(),
+                        server_failed: current && self.shared.message_cache.server_history_failed,
                     },
                     &run,
                 )
@@ -1733,6 +1852,9 @@ impl ConversationView {
                         self.refresh_shared_items(cx);
                     }
                 }
+            }
+            SharedCommand::LoadOlderHistory(generation) => {
+                self.load_older_shared_history(generation, cx);
             }
             SharedCommand::Filter(filter) => {
                 self.shared.set_filter(filter);
@@ -2032,6 +2154,18 @@ impl ConversationView {
                     });
                 }
             }
+            MessageItemAction::AddTab => match item.content {
+                SharedContent::File(card) => self.app.update(cx, |state, cx| {
+                    state.add_file_tab(conversation_id, &item.message_id, &card, cx)
+                }),
+                SharedContent::Link(url) => open_add_tab_dialog(
+                    self.app.clone(),
+                    conversation_id.to_owned(),
+                    &url,
+                    window,
+                    cx,
+                ),
+            },
             MessageItemAction::Open => match item.content {
                 SharedContent::File(card) => {
                     if !open_preferred_in_app(&card.open_url, &card.name, cx)
@@ -2064,6 +2198,13 @@ impl ConversationView {
                         cx,
                     );
                 }
+            }
+            MessageItemAction::JumpToPost if self.recap_only => {
+                let chat = Selection::Chat(conversation_id.to_owned());
+                let message_id = item.message_id.clone();
+                self.app
+                    .update(cx, |state, cx| state.jump_to_message(chat, message_id, cx));
+                chat_pop_out::activate_main_window(cx);
             }
             MessageItemAction::JumpToPost => {
                 self.select_pane(ChannelPane::Posts, cx);
@@ -3403,7 +3544,7 @@ impl ConversationView {
         } else {
             let placeholder = match self.shared.scope {
                 SharedScope::Library => "shared_tab.filter_folder",
-                SharedScope::Messages => "shared_tab.filter_loaded",
+                SharedScope::Messages => "shared_tab.search_shared",
             };
             let input = localized_input(move || tr(placeholder), window, cx);
             let subscription = cx.subscribe_in(&input, window, Self::on_shared_search_event);
@@ -3456,6 +3597,88 @@ impl ConversationView {
         true
     }
 
+    fn can_load_older_shared_history(&self, cx: &App) -> bool {
+        if !self.current_message_cache(cx) || !self.shared.message_cache.wants_server_history() {
+            return false;
+        }
+        let Some(conversation_id) = self.conversation_id() else {
+            return false;
+        };
+        let state = self.app.read(cx);
+        if state.engine.is_none() && state.personal_session.is_none() {
+            return false;
+        }
+        state
+            .store
+            .sync_state(&conversation_id)
+            .ok()
+            .flatten()
+            .is_none_or(|sync| sync.has_more)
+    }
+
+    fn load_older_shared_history(&mut self, generation: u64, cx: &mut Context<Self>) {
+        if !self.can_load_older_shared_history(cx) || generation != self.shared.message_generation {
+            return;
+        }
+        let Some(conversation_id) = self.conversation_id() else {
+            return;
+        };
+        let state = self.app.read(cx);
+        let (epoch, store, engine, personal_session) = (
+            state.org_visibility_epoch(),
+            state.store.clone(),
+            state.engine.clone(),
+            state.personal_session.clone(),
+        );
+        if engine.is_none() && personal_session.is_none() {
+            return;
+        }
+
+        let request = Arc::new(());
+        self.shared.message_cache.server_history_loading = Some(request.clone());
+        self.shared.message_cache.server_history_failed = false;
+        cx.notify();
+
+        let task_id = conversation_id.clone();
+        let store_for_task = store.clone();
+        let receiver = if let Some(engine) = engine {
+            runtime::spawn(async move { engine.load_older(&task_id).await })
+        } else {
+            let session = personal_session.unwrap();
+            runtime::spawn(async move {
+                state::personal_sync::load_older_personal(session, store_for_task, task_id).await
+            })
+        };
+
+        cx.spawn(async move |this, cx| {
+            let result = receiver.await;
+            this.update(cx, |this, cx| {
+                // Not the generation: the loaded messages, a new one and typing all change it.
+                let context = (conversation_id.clone(), epoch);
+                let cache = &this.shared.message_cache;
+                let asked = cache.server_history_loading.as_ref();
+                if !asked.is_some_and(|asked| Arc::ptr_eq(asked, &request))
+                    || cache.context.as_ref() != Some(&context)
+                    || !cache.matches_store(&store)
+                {
+                    return;
+                }
+                let more = store.sync_state(&conversation_id).ok().flatten();
+                let more = more.is_none_or(|sync| sync.has_more);
+                let loaded = result.ok().and_then(Result::ok);
+                let loaded = loaded.map(|records| (records.len(), more));
+                let failed = loaded.is_none();
+                this.shared.message_cache.take_server_history(loaded);
+                if !failed {
+                    this.refresh_shared_items(cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn on_shared_search_event(
         &mut self,
         input: &Entity<InputState>,
@@ -3463,16 +3686,26 @@ impl ConversationView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(event, InputEvent::Change)
-            && self.shared_active()
+        if self.shared_active()
             && self
                 .shared
                 .search
                 .as_ref()
                 .is_some_and(|(active, _)| active.entity_id() == input.entity_id())
         {
-            self.shared.set_query(input.read(cx).value().to_string());
-            cx.notify();
+            match event {
+                InputEvent::Change => {
+                    self.shared.set_query(input.read(cx).value().to_string());
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. }
+                    if self.shared.scope == SharedScope::Messages
+                        && self.can_load_older_shared_history(cx) =>
+                {
+                    self.load_older_shared_history(self.shared.message_generation, cx);
+                }
+                _ => {}
+            }
         }
     }
 
@@ -4951,6 +5184,56 @@ impl ConversationView {
     }
 }
 
+fn is_storyline(tab: &ChannelTabRecord) -> bool {
+    tab.definition_id
+        .eq_ignore_ascii_case(state::storyline::STORYLINE_APP_ID)
+}
+
+fn tab_menu(
+    popup: PopupMenu,
+    app: &Entity<AppState>,
+    conversation_id: &str,
+    tab: &ChannelTabRecord,
+) -> PopupMenu {
+    let entry =
+        |label: &str,
+         glyph: IconName,
+         open: fn(Entity<AppState>, String, ChannelTabRecord, &mut Window, &mut App)| {
+            let (app, conversation_id, tab) =
+                (app.clone(), conversation_id.to_owned(), tab.clone());
+            PopupMenuItem::new(tr(label))
+                .icon(menu_icon(glyph))
+                .on_click(move |_, window, cx| {
+                    open(
+                        app.clone(),
+                        conversation_id.clone(),
+                        tab.clone(),
+                        window,
+                        cx,
+                    )
+                })
+        };
+    let link = tab.open_url.clone();
+    popup
+        .item(entry(
+            "chat_tabs.rename",
+            IconName::Pencil,
+            open_rename_tab_dialog,
+        ))
+        .when_some(link, |popup, url| {
+            popup.item(
+                PopupMenuItem::new(tr("common.copy_link"))
+                    .icon(menu_icon(IconName::Link))
+                    .on_click(move |_, _, cx| app_ui_kit::render::hooks::copy_link(&url, cx)),
+            )
+        })
+        .item(entry(
+            "chat_tabs.remove",
+            IconName::Trash,
+            confirm_remove_tab,
+        ))
+}
+
 /// A file keeps its extension when it is renamed, as in Teams: without it nothing opens the file.
 fn split_extension(entry: &DriveEntry) -> (&str, &str) {
     match entry.name.rfind('.') {
@@ -5056,10 +5339,9 @@ fn open_new_link_dialog(
                     .child(gpui_kit::component::input::Input::new(&url_input))
                     .child(gpui_kit::component::input::Input::new(&name_input))
                     .children(err_text.map(|msg| {
-                        div()
+                        read_news("new-link-problem", msg)
                             .text_size(theme::text_small())
                             .text_color(theme::red_soft())
-                            .child(msg)
                     })),
             )
             .footer(DialogFooter::new().child(cancel).child(confirm))
@@ -5241,27 +5523,24 @@ struct VersionHistoryDialog {
 impl Render for VersionHistoryDialog {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         if self.loading {
-            return div()
+            return read_text("versions-loading", tr("shared_tab.version_history_loading"))
                 .text_size(theme::text_small())
                 .text_color(theme::text_muted())
-                .child(tr("shared_tab.version_history_loading"))
                 .into_any_element();
         }
         let versions = match &self.versions {
             Ok(versions) => versions,
             Err(error) => {
-                return div()
+                return read_news("versions-problem", error.clone())
                     .text_size(theme::text_small())
                     .text_color(theme::red_soft())
-                    .child(error.clone())
                     .into_any_element();
             }
         };
         if versions.is_empty() {
-            return div()
+            return read_news("versions-empty", tr("shared_tab.version_history_empty"))
                 .text_size(theme::text_small())
                 .text_color(theme::text_muted())
-                .child(tr("shared_tab.version_history_empty"))
                 .into_any_element();
         }
 
@@ -5762,22 +6041,22 @@ impl Render for ShareLinkDialog {
                         ),
                 ),
             );
-        let line = |text: String, color: Hsla| {
-            div()
-                .text_size(theme::text_small())
-                .text_color(color)
-                .child(text)
+        let line = |line: Stateful<Div>, color: Hsla| {
+            line.text_size(theme::text_small()).text_color(color)
         };
         let result = match &self.step {
             ShareStep::Choosing | ShareStep::Creating => None,
-            ShareStep::Failed(reason) => Some(line(reason.clone(), theme::red_soft())),
+            ShareStep::Failed(reason) => {
+                let problem = read_news("share-problem", reason.clone());
+                Some(line(problem, theme::red_soft()).into_any_element())
+            }
             ShareStep::Created(url) => {
                 let copied = url.clone();
                 Some(
                     v_flex()
                         .gap_1()
                         .child(line(
-                            tr("shared_tab.share_link_created"),
+                            read_news("share-created", tr("shared_tab.share_link_created")),
                             theme::text_muted(),
                         ))
                         .child(
@@ -5788,7 +6067,7 @@ impl Render for ShareLinkDialog {
                                 .bg(theme::surface())
                                 .p_2()
                                 .child(
-                                    line(url.clone(), theme::text_muted())
+                                    line(read_text("share-url", url.clone()), theme::text_muted())
                                         .min_w_0()
                                         .flex_1()
                                         .truncate(),
@@ -5805,7 +6084,8 @@ impl Render for ShareLinkDialog {
                                             }
                                         })),
                                 ),
-                        ),
+                        )
+                        .into_any_element(),
                 )
             }
         };
@@ -7175,6 +7455,7 @@ mod tests {
         use std::sync::Arc;
         use store::Store;
         cx.update(gpui_kit::init);
+        cx.update(|cx| cx.set_reduce_motion(true));
         let store = Arc::new(Store::open_in_memory().unwrap());
         crate::demo::seed(&store);
         let (handle, view) = cx.update(|cx| {
@@ -7905,6 +8186,30 @@ mod tests {
                 assert!(view.shared.message_cache.failed_limit.is_none());
             });
         }
+    }
+
+    #[test]
+    fn older_history_can_load_again_after_each_answer() {
+        let mut history = super::MessageCache::default();
+        history.server_history_loading = Some(std::sync::Arc::new(()));
+        assert!(!history.wants_server_history());
+        history.take_server_history(None);
+        assert!(history.server_history_failed && history.wants_server_history());
+        history.take_server_history(Some((3, true)));
+        assert_eq!(
+            history.limit,
+            super::INITIAL_SHARED_CACHE_LIMIT + super::SHARED_CACHE_STEP
+        );
+        assert!(history.wants_server_history());
+        history.take_server_history(Some((0, true)));
+        assert!(history.wants_server_history());
+        history.take_server_history(Some((0, false)));
+        assert!(!history.wants_server_history());
+        history = super::MessageCache {
+            limit: super::MAX_SHARED_CACHE_LIMIT,
+            ..Default::default()
+        };
+        assert!(!history.wants_server_history());
     }
 
     #[test]

@@ -56,6 +56,7 @@ search_page:
   channel: "قناة"
   clear: "مسح"
   clear_all: "إلغاء تحديد الكل"
+  did_you_mean: "هل تقصد %{suggestion}؟"
   file_type: "نوع الملف"
   modified_by: "تم التعديل بواسطة"
   text_file: "ملف نص"
@@ -85,9 +86,13 @@ settings:
     browser: "المتصفح"
   search:
     no_results: لم يتم العثور على أي إعدادات
+  accounts:
+    org_in_use: "أنت تستخدم هذه المؤسسة الآن. بدّل إلى مؤسسة أخرى لإيقاف تشغيلها."
+    org_detail: "إظهار هذه المؤسسة في قائمة مؤسستك وتلقي الإعلامات"
   nav:
     files: "الملفات والارتباطات"
     general: عام
+    accounts: "الحسابات والمؤسسات"
     privacy: "الخصوصية"
     notifications: "الإعلامات والنشاط"
     appearance: المظهر وإمكانية الوصول
@@ -111,6 +116,10 @@ settings:
     incoming_noise_detail: "يزيل الضوضاء الخلفية من الأصوات التي تسمعها. تتأثر جودة الموسيقى وصوت الحاسوب المشترك"
     off_in_music_mode: "معطّل أثناء تفعيل وضع الموسيقى"
     auto_framing: "إطار تلقائي"
+    green_screen: "شاشة خضراء"
+    green_screen_detail: "قم بتشغيل الشاشة الخضراء للحصول على مظهر أفضل عند استخدام خلفية ظاهرية."
+    screen_color: "ما لون الخلفية لديك؟"
+    pick_screen_color: "انتقاء لون"
     camera_in_use: "الكاميرا قيد الاستخدام في المكالمة"
     music_mode_detail: "يحافظ على إلغاء الصدى، ويعطّل الباقي"
     report: "حفظ تقرير اختبار بعد كل مكالمة"
@@ -185,11 +194,13 @@ settings:
     chat_list: "قائمة الدردشات"
     chats: "الدردشات"
     diagnostics: "التشخيصات"
+    email: "البريد الإلكتروني"
     install: "تثبيت"
     meetings_and_calls: "الاجتماعات والمكالمات"
     out_of_office: "خارج المكتب"
     people: "الأشخاص"
     ringtones: "نغمات الرنين"
+    call_handling: "التعامل مع المكالمات"
     captions: "التسميات التوضيحية والنصوص"
     server: "الخادم"
     teams_and_channels: "الفِرق والقنوات"
@@ -314,6 +325,7 @@ settings:
     sign_in_browser_detail: "يعمل Teams في ملف خاص به في هذا المتصفح، مخفي بعد تسجيل الدخول. التلقائي يأخذ متصفحك الافتراضي إذا كان مبنيًا على Chromium أو Firefox. تغييره يعيد تشغيل التطبيق."
     sign_in_browser_port_note: "يحافظ هذا المتصفح على منفذ تصحيح محلي مفتوح، يمكن لبرامج أخرى على هذا الحاسوب استخدامه للتحكم في جلسة Teams الخاصة بك. متصفح مبني على Chromium يتجنب ذلك."
     sign_in_browser_automatic: تلقائي
+    sign_in_browser_in_app: "داخل التطبيق (WebKit)"
     sign_in_browser_other: متصفح آخر…
     sign_in_browser_path: مسار المتصفح
     sign_in_browser_path_detail: "مسار ملف تنفيذي لمتصفح مبني على Firefox أو Chromium، أو حزمة ‎.app‎ على macOS. استخدمه لمتصفح على قرص آخر أو خارج المجلدات المفحوصة."
@@ -382,18 +394,29 @@ settings:
     hide_in_calls_detail: لا رسائل منبثقة أثناء نشاط مكالمة
     position: الموضع على الشاشة
     position_detail: زاوية الشاشة الرئيسية
+    stay: "تجاهل الإعلامات بعد هذا المقدار من الوقت"
+    stay_detail: "تلقائي: 6 ثوانٍ، والإشارات 10"
+    stay_automatic: "تلقائي"
+    stay_seconds: "عدد الثواني: %{count}"
+    stay_minute: "دقيقة واحدة"
+    stay_minutes: "عدد الدقائق: %{count}"
+    size: "الحجم"
+    size_comfy: "مريحة"
+    size_compact: "مصغرة"
     test: إشعار اختبار
     test_detail: يعرض رسالة منبثقة بالإعدادات أعلاه
-    system_notifications: استخدام إشعارات النظام للرسائل
+    system_notifications: استخدام إشعارات النظام
     system_notifications_detail: اسمح بالإشعارات في إعدادات النظام ثم أرسل اختبارًا أدناه.
     unread_badge: إظهار عدد الرسائل غير المقروءة على أيقونة التطبيق
     send_test: إرسال إشعار اختبار
     notification_sound: صوت الإشعار
     urgent_sound: صوت عاجل
     chat_messages: "إعلامات رسائل الدردشة"
-    meeting_chats: "إعلامات دردشة الاجتماع"
+    accepted_meetings: "إعلامات دردشة الاجتماع للاجتماعات التي قبلتها"
+    open_meetings: "إعلامات دردشة الاجتماع للاجتماعات التي تم وضع علامة عليها كموافقة مبدئية أو بدون استجابة"
     event_invites: "الدعوات والتحديثات والإلغاءات الجديدة التي تم إرسالها إلي"
     event_forwards: "عندما يعيد الأشخاص توجيه الاجتماعات التي قمت بتنظيمها"
+    missed_activity_emails: "رسائل البريد الإلكتروني الخاصة بالنشاط الفائتة"
     likes_reactions: "تسجيلات الإعجاب والتفاعلات"
     teams_channels: الفِرق والقنوات
     show_preview: "إظهار معاينات الرسالة"
@@ -452,6 +475,10 @@ settings:
     manage_vips_detail: "يمكنك الحصول على إعلامات من VIP(أشخاص مهمون جدا) حتى عندما تكون حالتك هي \"ممنوع الإزعاج\"."
     in_reports: "التعرّف عليّ في تقارير الحضور"
     in_reports_detail: "اسمح لمنظم الاجتماع أو الحدث بمعرفة معلومات الحضور الخاصة بك."
+    location: "إدارة موقع عملي"
+    location_detail: "يمكنك تعيين موقعي تلقائياً عبر جميع الأجهزة عند الاتصال بشبكات وأجهزة مؤسستي."
+    location_hidden: "يتعذر علينا تعيين موقع عملك تلقائياً على هذا الجهاز. ستحتاج إلى تمكين أذونات موقع نظام التشغيل لـ Rusty Teams. بمجرد التمكين، أعد تشغيل Rusty Teams لتطبيق التغيير."
+    location_open: "فتح إعدادات خصوصية موقع نظام التشغيل"
   chats:
     unblock: "إلغاء الحظر"
     no_blocked: "لا توجد جهات اتصال محظورة"
@@ -490,6 +517,10 @@ settings:
     read_receipts_detail: "أبلغ الناس عندما ترى رسائلهم واعرف متى يرون رسائلك. أغلق وأعد فتح أي نوافذ دردشة لتطبيق الإعداد في تلك الدردشات."
   calls:
     ringtones: نغمات الرنين
+    second_call: "عندما تكون في مكالمة وتتلقى مكالمة أخرى"
+    second_call_busy: "تشغيل إشارة مشغولة"
+    second_call_ring: "السماح للمكالمات الجديدة بطلبي"
+    second_call_redirect: "إعادة التوجيه كما لو لم يتم الرد على المكالمة"
     identify_me_in_captions: "تحديد هويتي تلقائيًا في التسميات التوضيحية المباشرة والنصوص"
     identify_me_in_captions_detail: "يظهر اسمك بجانب ما تقوله في التسميات التوضيحية المباشرة والنصوص. أوقف التشغيل لإخفاء اسمك في Teams."
     identify_me_loading: "جارٍ التحميل من حساب Teams الخاص بك..."
@@ -502,14 +533,16 @@ settings:
     alert_feed_banner: "إظهار في النشاط ورسالة الإعلام"
     density_comfy: "مريح"
     density_compact: "مدمج"
+    emails_immediately: "في أسرع وقت ممكن"
+    emails_10_minutes: "مرة واحدة كل 10 دقائق"
+    emails_hourly: "مرة كل ساعة"
+    emails_8_hours: "مرة واحدة كل 8 ساعات"
+    emails_daily: "يومياً"
     enter_new_line: "ابدأ سطرًا جديدًا (لإرسال، اختر إرسال أو استخدم Ctrl+Enter)."
     enter_send: "إرسال الرسالة"
     meeting_mute: "كتم الصوت"
-    meeting_mute_detail: "عدم إرسال إعلامات لأي اجتماع."
     meeting_mute_until_join: "كتم الصوت حتى أنضم أو أرسل رسالة"
     meeting_unmute: "إلغاء كتم الصوت"
-    meeting_unmute_detail: "إرسال إعلامات لجميع الاجتماعات."
-    meeting_until_join_detail: "إرسال إعلامات فقط إذا انضممت إلى الاجتماع أو أرسلت رسالة."
     preset_all: "كل النشاط"
     preset_all_detail: "الرسائل الجديدة والتفاعلات وجميع الإشارات"
     preset_custom: "مخصص"
@@ -613,6 +646,17 @@ rail:
   outlook: Outlook
   calls: المكالمات
   agents: الوكلاء
+  other_orgs: "النشاط في حسابات أخرى أو مؤسسات أخرى"
+  unread_chats: "رسائل الدردشة غير المقروءة"
+  unread_channels: "الفرق والقنوات"
+  switch_org: "تبديل"
+  pin_org: "تثبيت هذه المؤسسة"
+  unpin_org: "إزالة تثبيت هذه المؤسسة"
+  pins_full: "تم تثبيت الحد الأقصى للمستأجرين. قم بإلغاء تثبيت أحدها لإضافة آخر."
+  all_activity: "عرض كل الأنشطة"
+  caught_up: "لقد اطلعت على كل شيء هنا!"
+  org_signed_out: "تحتاج هذه المؤسسة أو Teams منك تسجيل الدخول للاطلاع على نشاط جديد."
+  current_org: "المؤسسة الحالية"
   shortcut_activity: فتح النشاط
   shortcut_chats: عرض المحادثات
   shortcut_channels: عرض القنوات
@@ -724,13 +768,15 @@ tray:
   up_next: "التالي"
   now: "الآن"
   back_to_meeting: العودة إلى الاجتماع
+  return: "رجوع"
+  return_to_call: "الرجوع إلى الاتصال مع %{actor}"
   open: فتح
   quit: إنهاء
   do_not_disturb: لا تُزعجني
   notifications: الإشعارات
   mute_sound: كتم الصوت
 notify:
-  delivery_app: "تظهر الرسائل في لافتات داخل التطبيق."
+  delivery_app: "لافتات داخل التطبيق."
   delivery_system: "تم اختيار إشعارات النظام. أرسل اختبارًا للتحقق."
   delivery_off: "الإشعارات متوقفة. يتجاوز الاختبار قواعد الرسائل."
   delivery_bundle: "افتح تطبيق Rusty Teams.app المثبت لاستخدام إشعارات النظام."
@@ -795,6 +841,7 @@ install:
   update_available_body: "Rusty Teams %{version} متاح. لديك %{current}."
   update_now: تحديث
   update_downloading: "جارٍ تنزيل %{version}... %{percent}%"
+  update_started: "جارٍ تنزيل %{version}..."
   hide: إخفاء
   update_ready_title: التحديث جاهز
   update_ready_body: "%{version} تم تنزيله. أعد تشغيل Rusty Teams لإكمال التحديث."
@@ -867,12 +914,16 @@ calls:
     call_transferred: تم تحويل المكالمة
     call_transferred_to: "تم تحويل المكالمة إلى %{name}"
     hand_raised: "تم رفع يدك"
+    role_presenter: "أنت المقدم. يمكنك مشاركة المحتوى وتسهيل الاجتماع."
+    role_attendee: "دورك الآن هو \"حاضر\""
+    role_organizer: "تم تغيير دورك. أنت الآن منظم مشارك ويمكنك إدارة الاجتماع."
     pick_background_picture: "اختر صورة بصيغة JPG أو PNG"
     transfer_failed: لم يتم تنفيذ التحويل
     recording_join_failed: تعذّر انضمام خدمة التسجيل
     echo_test_failed: تعذّر بدء مكالمة الاختبار
     captions_join_failed: تعذّر انضمام خدمة التسميات التوضيحية
     caption_language_failed: تعذّر تغيير اللغة المنطوقة
+    second_call_save_failed: "تعذر حفظ إعداداتك. الرجاء المحاولة مرة أخرى."
     caption_attribution_save_failed: "تعذّر تحديث تحديد هوية المتحدث في التسميات التوضيحية"
     camera_start: "تعذّر بدء الكاميرا: %{detail}"
     camera_restart: "تعذّر إعادة تشغيل الكاميرا: %{detail}"
@@ -919,6 +970,7 @@ calls:
     spotlight_failed: "تعذّر إبراز هذا الشخص"
     stop_spotlight_failed: تعذّر إيقاف الإبراز
     meeting_timer_failed: "تعذّر تحديث مؤقت الاجتماع"
+    listen_to_failed: "تعذر تبديل لغة الترجمة الشفهية"
     no_chat: "لا توجد محادثة مع هذا الشخص بعد"
     bad_meeting_id: "أدخل معرّف الاجتماع من الدعوة."
     consult_hung_up: "%{name} أغلق المكالمة"
@@ -949,6 +1001,7 @@ calls:
     details: "تفاصيل المكالمة"
     title: المكالمات
     history: السجل
+    filter_history: "تصفية حسب الاسم أو الرقم"
     speed_dial: الاتصال السريع
     speed_dial_empty: "أضف أشخاصا لطلب سريع للوصول السريع."
     expired: "سجلات سجل المكالمات السابقة غير متوفرة. تم حذف محفوظات المكالمات القديمة بسبب نهج الاستبقاء الخاص بمؤسستك."
@@ -967,6 +1020,18 @@ calls:
     list_view: "عرض القائمة"
     minimize_preview: "تصغير المعاينة"
     expand_preview: "توسيع المعاينة"
+    more: "المزيد"
+    camera: "المحتوي من الكاميرا"
+    camera_yours: "المحتوى من الكاميرا لديك"
+    camera_detail: "استخدم الكاميرا لديك لمشاركة مستند فعلي وسبورة بيضاء في الغرفة والمزيد."
+    camera_whiteboard: "السبورة البيضاء"
+    camera_document: "مستند"
+    camera_video: "فيديو"
+    camera_content_type: "نوع المحتوى"
+    camera_rotate: "تدوير"
+    camera_document_hint: "ضع المستند في طريقة عرض كاميرا المستند الخاص بك أو كاميرا ويب."
+    camera_whiteboard_hint: "أشر بالكاميرا الخاصة بك إلى سبورة بيضاء قريبة للكشف عنها."
+    camera_edges_found: "تم الكشف عن الحافة"
   breakout:
     action_failed: "تعذر تنفيذ ذلك."
     add: "إضافة غرفة"
@@ -1015,6 +1080,9 @@ calls:
     call_options: خيارات المكالمة
     meet_now: "الاجتماع الآن"
     stop_sharing: إيقاف المشاركة
+    pause_sharing: "إيقاف المشاركة مؤقتاً"
+    resume_sharing: "استئناف المشاركة"
+    sharing_paused: "المشاركة متوقفة مؤقتاً"
     raise_hand: رفع اليد
     lower_hand: خفض اليد
     end_meeting_for_all: إنهاء الاجتماع للجميع
@@ -1048,6 +1116,8 @@ calls:
     you_spoke: "لاحظنا أنك انتهيت من التحدث."
     keep_hand: "الاحتفاظ به مرفوع"
     five_minutes_left: "متبقي 5 دقائق في اجتماعك."
+    spotlighted: "يتم تسليط الضوء عليك. الفيديو الخاص بك مميز للجميع في الاجتماع."
+    no_longer_spotlighted: "لم يعد يتم تسليط الضوء عليك"
     hand_position: "اليد رقم %{position}"
     reconnecting: إعادة الاتصال...
     microphone: "الميكروفون"
@@ -1073,7 +1143,9 @@ calls:
     soft_focus: تركيز ناعم
     background: خلفية
     background_none: لا شيء
-    background_blur: ضبابية
+    background_standard_blur: "تمويه قياسي"
+    background_portrait_blur: "تمويه الصورة الشخصية"
+    green_screen_settings: "إعدادات الشاشة الخضراء"
     add_image: إضافة صورة...
     mic: ميكروفون
     camera: كاميرا
@@ -1100,6 +1172,8 @@ calls:
     search_room: "البحث عن غرفة"
     rooms_failed: "تعذّر تحميل الغرف"
     rooms_none: "لم يتم العثور على غرف"
+    nearby_rooms: "الغرف القريبة"
+    turn_on_bluetooth: "قم بتشغيل Bluetooth للكشف عن الغرف القريبة تلقائياً."
     room_audio_hint: "سينضم جهازك بدون صوت حتى تتولى الغرفة الميكروفون ومكبرات الصوت."
   join_dialog:
     title: "الانضمام باستخدام معرف الاجتماع"
@@ -1239,6 +1313,9 @@ calls:
     size_large: "كبير"
     position_bottom: "أسفل"
     position_top: "أعلى"
+    color_black: "أسود"
+    color_white: "أبيض"
+    color_aqua: "أزرق مائي"
     layout_gallery: "معرض"
     layout_speaker: "متحدث"
     layout_content: "التركيز على المحتوى"
@@ -1330,6 +1407,7 @@ calls:
     no_missed: "لا توجد مكالمات فائتة"
     no_incoming: "لا توجد مكالمات واردة"
     no_outgoing: "لا توجد مكالمات صادرة"
+    no_match: "لم يتم العثور على مكالمات"
     audio_computer: "صوت الحاسوب"
     audio_room: "صوت الغرفة"
     audio_none: "عدم استخدام الصوت"
@@ -1386,6 +1464,11 @@ calls:
     bypass_lobby: "من يمكنه تجاوز ساحة الانتظار"
     chat: "دردشة الاجتماع"
     co_organizers: "المنظمون المشاركون"
+    interpretation: "تمكين الترجمة الفورية للغة"
+    interpreters: "المترجمون"
+    interpreters_need_people: "لتعيين مترجمين، أضف المشاركين إلى الاجتماع أولاً."
+    source_language: "اللغة المصدر"
+    target_language: "اللغة الهدف"
     choice:
       default: "افتراضي"
       everyone: "الجميع"
@@ -1400,6 +1483,7 @@ calls:
       people_in_my_org_and_trusted_orgs: "الأشخاص في منظمتي والمنظمات الموثوقة"
       people_in_my_org_no_guests: "الأشخاص في منظمتي، دون الضيوف"
       specific_people: "أشخاص معينون"
+    facilitator: "Facilitator"
     loading: "جارٍ تحميل خيارات الاجتماع..."
     no_label: "بدون"
     label_reason_title: "المبرر مطلوب"
@@ -1417,6 +1501,8 @@ calls:
     saving: "جارٍ الحفظ..."
     title: "خيارات الاجتماع"
   timer:
+    minutes: "الدقائق"
+    seconds: "الثواني"
     menu_item: "المؤقت"
     start: "بدء"
     pause: "إيقاف مؤقت"
@@ -1426,6 +1512,13 @@ calls:
     add_1_min: "+1 د"
     add_5_min: "+5 د"
     add_10_min: "+10 د"
+  interpretation:
+    title: "الترجمة الفورية للغة"
+    available: "الترجمة الفورية المباشرة متوفرة"
+    choose_detail: "اختر لغة للاستماع إلى الاجتماع فيها."
+    choose: "اختيار لغة الترجمة الفورية"
+    listen_in: "الاستماع إلى الاجتماع في"
+    original: "الصوت الأصلي"
   organizer:
     admit_all: "السماح للجميع"
     allow_camera: "السماح بالكاميرا"
@@ -1441,11 +1534,15 @@ calls:
     hide_for_me: "إخفاء لديّ فقط"
     hold: "وضع في الانتظار"
     lobby_view: "عرض"
+    lobby_mute: "كتم صوت الإعلامات"
+    lobby_muted: "تم كتم صوت إعلامات ساحة الانتظار لبقية الاجتماع."
     lobby_many: "عدد المنتظرين في ساحة الانتظار: %{count}"
     lobby_one: "شخص واحد ينتظر في ساحة الانتظار"
     make_attendee: "تحويل إلى حاضر"
     make_presenter: "تعيين كمقدّم عرض"
     more: "المزيد"
+    mute_notifications: "كتم صوت الإعلامات"
+    allow_notifications: "السماح بالإعلامات"
     mute: "كتم الصوت"
     pin_for_me: "تثبيت لي"
     remove_detail: "سيغادرون المكالمة ولا يمكنهم العودة إلا إذا انضموا مرة أخرى."
@@ -1461,6 +1558,8 @@ calls:
     unpin: "إلغاء التثبيت"
     whiteboard: "لوحة بيضاء"
   people:
+    camera_on: "الكاميرا قيد التشغيل"
+    muted: "مكتوم"
     guest: "ضيف"
     unverified: "لم يتم التحقق منه"
     admit_all: "السماح للجميع"
@@ -1496,11 +1595,15 @@ calls:
     surprised: "متفاجئ"
   recap:
     content: "محتوى"
+    new_window: "فتح ملخص في نافذة جديدة"
     expires_many: "ينتهي خلال %{count} أيام"
     expires_one: "ينتهي خلال يوم واحد"
     view: "عرض الملخص"
   record:
+    background_color: "لون الخلفية"
     captions_settings: "إعدادات التسميات التوضيحية"
+    filter_profanity: "تصفية الكلمات البذيئة"
+    height: "الارتفاع"
     label: "تسجيل ونسخ إلى نص"
     position: "الموضع"
     show_transcript: "إظهار النص"
@@ -1529,11 +1632,32 @@ calls:
     no_match: "لا يوجد إدخال يطابق البحث."
     search: "بحث في النص"
     title: "نسخة مكتوبة"
+  together:
+    needs_people: "بدءًا من 4 أشخاص"
+    title: "وضع التجميع"
+    apply: "تطبيق"
+    for_all: "تحديد وضع التجميع لدى الجميع"
+    applied_by: "قام %{name} بتطبيق وضع التجميع لدى الجميع"
+    applied_for_all: "وضع التجميع مطبق لدى الجميع"
+    change_scene: "تغيير مشهد"
+    choose_scene: "اختيار مشهد"
+    confirm_title: "هل تريد تشغيل طريقة العرض المشتركة في وضع التجميع؟"
+    confirm_detail: "سيتم تغيير طرق عرض المشاركين إلى وضع التجميع أيضًا."
+    scene_detail: "عند تطبيق مشهد جديد، سيتغير المشهد للجميع."
+    scene_changed: "لقد قمت بتغيير المشهد للجميع."
+    scene_changed_by: "قام %{name} بتغيير المشهد."
+    scene_failed: "تعذر تطبيق المشهد. حاول مرة أخرى لاحقًا."
+    unavailable: "لا يتوفر وضع التجميع في الوقت الحالي."
+    for_all_failed: "تعذر تحديد وضع التجميع لدى الجميع. حاول مجدداً."
+    stop_for_all_failed: "تعذر إلغاء تحديد وضع التجميع لدى الجميع. حاول مجدداً."
+    stopped: "توقف وضع التجميع"
+    turn_on: "تشغيل"
   view:
     chat_bubbles: "فقاعات المحادثة"
     hide_me: "إخفائي"
     label_changed: "تم تغيير الاجتماع إلى %{label}"
     hide_no_video: "إخفاء الأشخاص بدون فيديو"
+    gallery_on_top: "إظهار المعرض في الأعلى"
     hide_timer: "إخفاء مؤقت الاجتماع"
     layout: "تخطيط"
     only_while_sharing: "فقط أثناء مشاركة أحد الأشخاص"
@@ -1578,6 +1702,7 @@ calendar:
     open_in_google: فتح في تقويم Google
     email_guests: مراسلة الضيوف
     canceled_prefix: "ملغى: "
+    remove_event: "إزالة الحدث"
     no_title: (بدون عنوان)
     forward: إعادة توجيه
     forward_occurrence: إعادة توجيه هذه المرة
@@ -1596,6 +1721,8 @@ calendar:
     previous_day: الانتقال إلى اليوم السابق
     previous_week: الانتقال إلى الأسبوع السابق
     previous_month: الانتقال إلى الشهر السابق
+    collapse_all_day: "طي قسم جميع أحداث اليوم"
+    expand_all_day: "توسيع قسم جميع أحداث اليوم"
     next_day: الانتقال إلى اليوم التالي
     next_week: الانتقال إلى الأسبوع التالي
     next_month: الانتقال إلى الشهر التالي
@@ -1902,6 +2029,7 @@ status_menu:
   view_account: عرض الحساب
   sign_out: "تسجيل الخروج"
   switch_account: تبديل الحساب
+  add_account: "إضافة حساب آخر"
   set_status_message: تعيين رسالة الحالة
   resume_notifications: استئناف الإشعارات
   chat_list: قائمة المحادثات
@@ -1932,6 +2060,7 @@ sidebar:
   mark_all_read_question: "هل تريد وضع علامة مقروء على كل ما في هذه القائمة؟"
   mark_all_read_detail: "لا يمكن التراجع عن هذا."
   collapse_all: "طي جميع المقاطع"
+  expand_all: "توسيع جميع المقاطع"
   hidden_teams: "الفرق المخفية"
   shared_channel: "قناة مشتركة"
   shared_with_other_orgs: "تتم مشاركة هذه القناة مع أعضاء في مؤسسات أخرى"
@@ -1968,11 +2097,13 @@ sidebar:
   create_team: "إنشاء فريق"
   join_team: "انضمام إلى فريق"
   new_message: رسالة جديدة
+  new_storyline_post: "منشور Storyline جديد"
   new_items: عناصر جديدة
   notifications: الإشعارات
   notify_banner_activity: "الشريط والنشاط"
   notify_activity_only: "النشاط فقط"
   notify_off: "إيقاف"
+  notify_title: "إعدادات إعلامات القناة"
   include_thread_replies: "تضمين ردود سلاسل الرسائل"
   filter:
     placeholder: "تصفية حسب الشخص أو اسم الدردشة"
@@ -2124,6 +2255,7 @@ shortcuts:
     insert_link: "إدراج رابط"
     italic: "مائل"
     join_the_meeting_from_its_reminder: "الانضمام إلى الاجتماع من تذكيره"
+    open_the_meeting_chat_from_its_reminder: "فتح دردشة الاجتماع من تذكيره"
     jump_to_last_read_or_newest_message: "الانتقال السريع إلى آخر قراءة أو أحدث رسالة"
     keyboard_shortcuts: "اختصارات لوحة المفاتيح"
     mute_or_unmute: "كتم أو إلغاء الكتم"
@@ -2138,6 +2270,7 @@ shortcuts:
     open_saved: "فتح المحفوظات"
     open_the_lobby_list: "فتح قائمة ساحة الانتظار"
     open_the_share_menu_or_stop_sharing: "فتح قائمة المشاركة أو إيقاف المشاركة"
+    go_to_the_sharing_toolbar: "الانتقال إلى شريط أدوات المشاركة"
     pan_shared_content_up: "تحريك المحتوى المشترك لأعلى"
     pan_shared_content_down: "تحريك المحتوى المشترك لأسفل"
     pan_shared_content_left: "تحريك المحتوى المشترك لليسار"
@@ -2238,6 +2371,7 @@ video_viewer:
   failed: "تعذّر تشغيل الفيديو: %{detail}"
 group_picture:
   change_picture: تغيير الصورة
+  remove_picture: "إزالة الصورة"
   wrong_type: اختر صورة بصيغة PNG أو JPEG.
   too_large: اختر صورة أصغر من 4 ميغابايت.
   unreadable: "لا يمكن استخدام هذه الصورة. اختر صورة أخرى."
@@ -2279,6 +2413,7 @@ conversation:
     shared: المشترك
     chat: محادثة
     recap: ملخص
+    storyline: Storyline
   details:
     open_channel: فتح تفاصيل القناة
     close_channel: إغلاق تفاصيل القناة
@@ -2305,6 +2440,7 @@ conversation:
     new: "خيط جديد"
     send_to: "إرسال إلى: الخيط فقط"
     send_to_both: "إرسال إلى: الخيط والدردشة"
+    send_to_both_channel: "إرسال إلى: الخيط والقناة"
     close: "إغلاق الخيط"
   header:
     back_to_channel: العودة إلى القناة
@@ -2314,11 +2450,14 @@ conversation:
     taking_longer: يستغرق الأمر وقتًا أطول من المعتاد ...
     loading_messages: جارٍ تحميل الرسائل ...
     external: "خارجي"
+    external_group_tooltip: "تحتوي هذه المجموعة على أعضاء ليسوا جزءاً من مؤسستك."
     more_channel: "المزيد من خيارات القناة"
     more_chat: "خيارات إضافية للمحادثة"
     schedule_meeting: "جدولة اجتماع"
   pin:
     fallback: رسالة مثبّتة
+    previous: "الرسالة المثبتة السابقة"
+    next: "الرسالة المثبتة التالية"
     unpin_for_everyone: "إلغاء التثبيت للجميع"
     position: "%{position} من %{total}"
   deleted_tombstone: تم حذف هذه الرسالة.
@@ -2350,6 +2489,7 @@ conversation:
     new_chat: "أفلت لإرفاق بالمحادثة الجديدة"
     new_chat_detail: "%{files}. تذهب الصور إلى الرسالة. يمكن إضافة الملفات بمجرد إنشاء المحادثة."
   notice:
+    message_too_large: "الرسالة كبيرة جدا بحيث يتعذر إرسالها."
     add_person: "أضف شخصًا واحدًا على الأقل أولًا"
     create_failed: "تعذّر إنشاء المحادثة."
     delete_failed: "فشل الحذف: %{error}"
@@ -2452,6 +2592,26 @@ proposal:
   revision_unheard: "%{agent} غير متصل: %{feedback}"
   write_myself: "سأكتبه بنفسي"
 composer:
+  clip:
+    camera: "الكاميرا"
+    windows: "النوافذ"
+    screens: "شاشات"
+    uploading: "جارٍ التحميل..."
+    source: "المصدر"
+    microphone: "الميكروفون"
+    play: "تشغيل"
+    pause: "إيقاف مؤقت"
+    add: "إضافة"
+    in_call: "لا يتوفر إنشاء تسجيل أثناء الاجتماعات والمكالمات"
+    retake: "إعادة التقاط"
+    stop: "إيقاف التسجيل"
+    start: "بدء التسجيل"
+    title: "تسجيل مقطع فيديو"
+    name: "مقطع فيديو"
+    trim: "قص المقطع"
+    not_added: "لم تتم إضافة مقطع الفيديو: %{detail}"
+    pick: "اختر ما تريد تسجيله في نافذة النظام."
+    silent: "لم يلتقط الميكروفون أي صوت، لذا فإن المقطع صامت."
   alt:
     title: "إضافة نص بديل"
     edit: "تحرير نص بديل"
@@ -2468,6 +2628,7 @@ composer:
   placeholder: اكتب رسالة
   message_to: "رسالة إلى %{name}"
   reply_in_thread: "رد في سلسلة رسائل"
+  enter_hint: "%{key} يبدأ سطرًا جديدًا."
   spelling:
     finding_suggestions: جارٍ البحث عن اقتراحات...
     no_suggestions: لا توجد اقتراحات
@@ -2477,6 +2638,8 @@ composer:
     copy: نسخ
     paste: لصق
     select_all: تحديد الكل
+    edit_link: "تحرير الرابط"
+    remove_link: "إزالة الرابط"
   attach:
     attach_failed: "تعذّر إرفاق %{name}."
     button: "إرفاق ملف"
@@ -2575,6 +2738,8 @@ composer:
     more: "خيارات إضافية"
     link_apply: "تطبيق"
     link_invalid: "روابط http و https و mailto فقط"
+    link_text: "النص المراد عرضه"
+    link_address: "العنوان"
     style_paragraph: "فقرة"
     style_heading_1: "عنوان 1"
     style_heading_2: "عنوان 2"
@@ -2584,7 +2749,6 @@ composer:
     share_contact: "مشاركة معلومات جهة الاتصال الخاصة بشخص ما"
     channel: "قناة"
     everyone: "إعلام الجميع في الدردشة"
-    not_in_chat: "ليس في هذه المحادثة"
     suggestions: "اقتراحات"
     tag: "وسم"
     team: "فريق"
@@ -2617,12 +2781,14 @@ composer:
     adjust_length: "الطول"
     adjust_professional: "احترافي"
     adjust_tone: "النبرة"
+    agent_actions: "إجراءات الوكيل"
     ai_generated: "من إعداد الذكاء الاصطناعي"
     button: "الكتابة باستخدام Copilot"
     custom_placeholder: "أخبرني إن كنت بحاجة إلى تغييرات"
     disclaimer: "قد يكون المحتوى الذي تم إنشاؤه بواسطة الذكاء الاصطناعي غير صحيح"
     empty: "اكتب رسالة أولًا، ثم دع %{name} يعيد كتابتها."
     failed: "تعذّر على %{name} إعادة كتابة هذا:"
+    no_message: "لا توجد رسالة في هذه الدردشة للعمل عليها."
     proofread: "تحسين التدقيق النحوي والإملائي"
     rewrite: "إعادة كتابة"
     switch_hint: "اختر نموذجًا آخر من الإعدادات > الوكلاء، اكتب مع."
@@ -2656,6 +2822,8 @@ composer:
     desc_leavemeeting: "مغادرة الاجتماع"
     desc_meetnow: "بدء اجتماع سريع"
     desc_mute: "كتم صوت الدردشة"
+    desc_notifications_chat: "إدارة إعلامات الدردشة"
+    desc_notifications_channel: "إدارة إعلامات القناة"
     desc_offline: "تعيين حالتك إلى \"غير متصل\""
     desc_participants: "معرفة الأشخاص الموجودين في الدردشة"
     desc_record: "تسجيل مقطع صوتي"
@@ -2957,7 +3125,10 @@ state:
   find:
     find_in_chat: "بحث في الدردشة"
     find_in_channel: "البحث في القناة"
-    empty_hint: "البحث عن الرسائل والارتباطات التي تمت مشاركتها في هذه الدردشة."
+    empty_hint: "ابحث عن الرسائل والملفات وعناوين URL المشتركة في هذه الدردشة."
+    empty_hint_channel: "البحث عن الرسائل والملفات وعناوين URL المشتركة في هذه القناة."
+    empty_hint_post: "البحث عن الرسائل والملفات وعناوين URL المشتركة في هذا المنشور."
+    empty_hint_thread: "البحث عن الرسائل والملفات وعناوين URL المشتركة في سلسلة الرسائل هذه."
     no_results_chat: "تعذر العثور على أي نتائج في هذه الدردشة"
     no_results_channel: "تعذر العثور على أي نتائج في هذه القناة"
     find_in_post: "البحث في هذا المنشور"
@@ -3014,6 +3185,7 @@ state:
     post_unpinned: "تم إلغاء تثبيت المنشور"
     post_pin_failed: "تعذر تثبيت المنشور."
     post_unpin_failed: "تعذر علينا إزالة تثبيت المنشور."
+    max_pinned_messages: "تم الوصول إلى الحد الأقصى البالغ %{count} من الرسائل المثبتة. قم بإزالة تثبيت رسالة لتثبيت واحدة جديدة."
     title_fallback: "قناة"
   team_admin:
     create_failed: "لم نتمكن من إنشاء القناة."
@@ -3280,6 +3452,9 @@ channel_dialog:
   edit_title: "تحرير قناة %{channel} في فريق %{team}"
   name_placeholder: "مسموح بالأحرف والأرقام والمسافات"
   private: "خاص: أعضاء فريق محددون لديهم وصول"
+  shared: "مشترك: يمكن للأشخاص أو الفرق في مؤسستك أو خارج مؤسستك الوصول"
+  share_with_team: "شارك هذه القناة مع جميع أعضاء الفريق"
+  share_with_team_hint: "تحقق من ذلك إذا كنت تريد أن يرى جميع أعضاء الفريق القناة وأن يكون لديهم حق الوصول إليها. إذا كنت لا تريد مشاركة القناة مع فريقك - أو تريد مشاركتها مع أشخاص محددين فقط - فغير تحديدها."
   standard: "قياسي: جميع أعضاء الفريق لديهم وصول"
 chat_menu:
   all_new_messages: "جميع الرسائل الجديدة"
@@ -3331,6 +3506,20 @@ forward:
   title: "إعادة توجيه هذه الرسالة"
   to_group_chat: "ستتم إعادة توجيه الرسالة إلى دردشة جماعية"
   to: "إلى: %{title}"
+chat_tabs:
+  add: "إضافة علامة تبويب"
+  add_website: "إضافة موقع ويب"
+  invalid_link: "هذا ليس عنوان URL صالحاً."
+  link: "إضافة ارتباط موقع الويب"
+  name: "اسم علامة التبويب"
+  name_taken: "لديك بالفعل علامة تبويب بالاسم نفسه. قم بتجربة اسم آخر."
+  opens_in_browser: "ستتم إضافة هذا الموقع كعلامة تبويب وفتحه في نافذة مستعرض."
+  remove: "إزالة"
+  remove_body: "ستتم إزالة علامة التبويب %{name} نهائياً."
+  remove_question: "هل تريد إزالة علامة التبويب هذه؟"
+  remove_yes: "نعم، إزالة علامة التبويب"
+  rename: "إعادة تسمية"
+  title: "إضافة عنوان موقع ويب (اختياري)"
 group_name:
   button_tooltip: "تسمية الدردشة الجماعية"
   field_label: "اسم المجموعة"
@@ -3454,6 +3643,7 @@ new_chat:
   no_messages: "لا توجد رسائل بعد. قل مرحبًا."
   no_people: "لم يتم العثور على أشخاص لـ \"%{query}\""
   people: "أشخاص"
+  picked: "تمت إضافة %{name}"
   search_failed: "فشل البحث"
   searching: "جارٍ البحث ..."
   starting_hint: "اكتب رسالتك الأولى أدناه."
@@ -3461,12 +3651,65 @@ new_chat:
   suggested: "مقترح"
   to_placeholder: "أدخل الاسم أو البريد الإلكتروني"
   to_label: "إلى:"
+  unpicked: "تمت إزالة %{name}"
 notice_toast:
   update_failed: "فشل التحديث: %{message}"
 post_card:
   announcement: "إعلان"
   post: "منشور"
   post_in_channel: "النشر في القناة"
+contacts:
+  title: "الأشخاص"
+  all: "كل جهات الاتصال"
+  add_contact: "إضافة جهة اتصال"
+  add_to_contacts: "إضافة إلى جهات الاتصال"
+  view: "عرض جهات الاتصال"
+  find: "البحث عن جهة اتصال"
+  loading: "يتم الآن تحميل جهات الاتصال"
+  name: "الاسم"
+  contact_info: "معلومات جهة الاتصال"
+  company: "الشركة"
+  office: "مكان المكتب"
+  sort_by: "فرز حسب"
+  recently_added: "تمت إضافته مؤخراً"
+  sort_order: "ترتيب الفرز"
+  a_to_z: "أ إلى ي"
+  z_to_a: "ي إلى أ"
+  old_to_new: "قديم إلى جديد"
+  new_to_old: "جديد إلى قديم"
+  empty: "لم تقم بإضافة أي جهات اتصال حتى الآن"
+  no_match: "لم يتم العثور على أي شخص يتطابق مع بحثك"
+  try_again: "جرّب كلمة أساسية مختلفة"
+  load_failed: "حدث خطأ ما وتعذر علينا الحصول على الصفحة لعرضها"
+  refresh: "تحديث"
+  new_contact: "جهة اتصال جديدة"
+  edit_contact: "تحرير جهة الاتصال"
+  edit: "تحرير"
+  delete_title: "حذف جهة الاتصال"
+  delete_text: "هل تريد حذف جهة الاتصال %{name}؟"
+  first_name: "الاسم الأول"
+  last_name: "اسم العائلة"
+  email: "البريد الإلكتروني"
+  other_email: "بريد إلكتروني آخر"
+  mobile_phone: "الجوال"
+  business_phone: "الأعمال"
+  home_phone: "المنزل"
+  job_title: "المسمى الوظيفي"
+  department: "القسم"
+  notes: "الملاحظات"
+  invalid_email: "الرجاء إدخال عنوان بريد إلكتروني صالح"
+  saved: "تم حفظ جهة الاتصال."
+  save_failed: "تعذر حفظ جهة الاتصال."
+  deleted: "تم حذف جهة الاتصال."
+  delete_failed: "تعذر حذف جهة الاتصال."
+org_view:
+  home: "الرئيسية"
+  people_reporting_to: "الأشخاص الذين يقدمون تقارير إلى %{name}"
+  search_placeholder: "البحث عن شخص"
+  show_less: "عرض أقل"
+  show_more_managers: "عرض %{count} المزيد"
+  show_more_reports: "عرض المزيد من التقارير"
+  view_profile: "عرض الملف الشخصي"
 profile_card:
   audio_call_with: "بدء مكالمة صوتية مع %{name}"
   contact: "جهة اتصال"
@@ -3475,11 +3718,14 @@ profile_card:
   email: "البريد الإلكتروني"
   load_failed: "تعذر تحميل تفاصيل الملف الشخصي."
   manager: "المدير"
+  mobile_phone: "الهاتف المحمول"
+  office: "المكتب"
   one_direct_report: "مرؤوس مباشر واحد"
   organization: "المؤسسة"
   schedule_meeting: "جدولة اجتماع"
   unknown_person: "شخص غير معروف"
   video_call_with: "بدء مكالمة فيديو مع %{name}"
+  work_phone: "هاتف العمل"
 quick_view:
   complete: "إكمال"
   reminder_due: "مستحق"
@@ -3487,6 +3733,10 @@ quick_view:
   reminder_completed: "مكتملة"
   unknown_author: "غير معروف"
   unsave: "إلغاء الحفظ"
+  saved_chats: "رسائل الدردشة"
+  saved_channels: "منشورات القناة"
+  saved_chats_empty: "ليس لديك أي رسائل دردشة محفوظة."
+  saved_channels_empty: "لا توجد لديك أي رسائل قناة محفوظة."
   saved_detail_empty: "عند تحديد رسالة دردشة محفوظة، ستظهر هنا."
 reactions:
   choose_emoji: "اختيار رمز مشاعر"
@@ -3663,6 +3913,9 @@ shared_tab:
   sort_type: "النوع"
   filter_folder: "تصفية هذا المجلد"
   filter_loaded: "تصفية العناصر المشتركة المحملة"
+  search_shared: "البحث في العناصر المشتركة"
+  load_older_messages: "تحميل الرسائل الأقدم"
+  search_older_messages: "البحث في الرسائل الأقدم"
   refresh: "تحديث المجلد"
   sort_ascending: "تصاعدي"
   sort_descending: "تنازلي"
@@ -3851,6 +4104,7 @@ team_page:
   change_connectors: "إنشاء الموصلات وتحديثها وإزالتها"
   delete_messages: "حذف رسائله"
   edit_messages: "تحرير رسائله"
+  manage_tags: "إنشاء علامات وتحريرها وحذفها"
   guest_permissions: "أذونات الضيف"
   guests_about: "تمكين إنشاء قناة"
   guests_create_channels: "السماح للضيوف بإنشاء القنوات وتحديثها"
@@ -3861,6 +4115,7 @@ team_page:
   mentions_about: "اختر من يمكنه استخدام إشارات @الفريق و@القناة"
   mention_team: "إظهار خيار إشارة @الفريق أو @[اسم الفريق] للأعضاء (سيرسل هذا الخيار إعلاماً لكل من بالفريق)"
   mention_channel: "امنح الأعضاء خيار @الإشارة إلى القناة أو @الإشارة إلى [اسم القناة]. سيؤدي هذا إلى إعلام الجميع الذين انضموا إلى القناة."
+  automatic_tags: "تطبيق العلامات تلقائياً من التطبيقات الأخرى"
   team_code: "رمز الفريق"
   team_code_about: "مشاركة هذا الرمز حتى يتمكن الأشخاص من الانضمام إلى الفريق مباشرةً - لن تحصل على طلبات انضمام"
   team_code_guests: "ملاحظة: لن يتمكن الضيوف من الانضمام باستخدام رمز فريق"

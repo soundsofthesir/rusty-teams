@@ -1,4 +1,5 @@
 use super::*;
+use app_ui_kit::spoken::read_news;
 
 use super::super::avatar::{bot_tile, person_avatar, spec_avatar, team_avatar, with_presence};
 use super::super::call_controls::header_call_controls;
@@ -105,6 +106,7 @@ impl ConversationView {
             window,
             move |this, _, event: &FindPanelEvent, window, cx| match event {
                 FindPanelEvent::Close => this.close_find(window, cx),
+                FindPanelEvent::Say(words) => this.say(words.clone(), cx),
                 FindPanelEvent::Jump(jump) => {
                     this.app
                         .update(cx, |state, cx| state.jump_to(jump.clone(), cx));
@@ -281,7 +283,7 @@ impl ConversationView {
         let mut stack: Option<AnyElement> = None;
         let mut rename: Option<AnyElement> = None;
         let mut names_title: Option<Div> = None;
-        let mut external: Option<Div> = None;
+        let mut external: Option<AnyElement> = None;
         let mut header_title = current.title.clone();
         match &current.selection {
             Selection::Chat(chat_id) => {
@@ -350,9 +352,6 @@ impl ConversationView {
                         if is_one_on_one(chat) && !is_notes_chat(chat_id) {
                             stack = Some(add_people_button(&self.app, chat_id));
                         }
-                        if user_id.is_some_and(|id| directory.is_external(id)) {
-                            external = Some(chat_header_actions::external_badge());
-                        }
                     } else {
                         let editable = chat.kind == GROUP_KIND
                             && me.is_some_and(|me| {
@@ -410,6 +409,12 @@ impl ConversationView {
                                 .debug_selector(|| MEMBERS_BUTTON.into()),
                             &self.members_open,
                         ));
+                    }
+                    if app.chat_has_external_member(chat_id) {
+                        external = Some(
+                            chat_header_actions::external_badge(!is_one_on_one(chat))
+                                .into_any_element(),
+                        );
                     }
                 }
             }
@@ -708,22 +713,24 @@ impl ConversationView {
     }
 
     /// Why the window stayed, until nothing holds it any more.
-    pub(super) fn not_sent_bar(&self, cx: &App) -> Option<Div> {
+    pub(super) fn not_sent_bar(&self, cx: &App) -> Option<Stateful<Div>> {
         let leaving = self.stays_for.get()?;
         if !self.holds_unstored(cx) {
             self.stays_for.set(None);
             return None;
         }
-        let bar = div()
-            .px(px(20.))
-            .py_1()
-            .text_xs()
-            .bg(theme::amber().opacity(0.15))
-            .text_color(theme::amber());
-        Some(bar.child(tr(match leaving {
+        let reason = match leaving {
             Leaving::Return => "chat_pop_out.not_sent",
             Leaving::Close => "chat_pop_out.close_again",
-        })))
+        };
+        Some(
+            read_news(reason, tr(reason))
+                .px(px(20.))
+                .py_1()
+                .text_xs()
+                .bg(theme::amber().opacity(0.15))
+                .text_color(theme::amber()),
+        )
     }
 
     /// Back to the main window from a window of its own. It would take a file, an edit or a reply
@@ -755,7 +762,7 @@ impl ConversationView {
     }
 }
 
-fn drag_area(area: Div) -> Div {
+pub(super) fn drag_area(area: Div) -> Div {
     area.h_full()
         .on_mouse_down(MouseButton::Left, |_, window, _| {
             // The group rename button inside the title claims its own mouse press.

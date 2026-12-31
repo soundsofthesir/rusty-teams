@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 
 use crate::roster::{AttendeeLimits, MeetingRole};
 use crate::signaling::{Callee, MEETING_MESSAGE_ID, MeetingTarget};
+use crate::together::{TOGETHER_BOT_MRI, TOGETHER_STATE};
 use crate::transfer::Replacement;
 use crate::trouter_events::{CallbackLinks, find_key};
 
@@ -250,6 +251,21 @@ pub fn spotlight_body(from: Value, sequence_number: u32, mri: &str, own_mri: &st
     body
 }
 
+/// Applies together mode for everyone: a state on the bot that draws it.
+pub fn together_for_all_body(from: Value, sequence_number: u32, own_mri: &str) -> Value {
+    json!({
+        "from": from,
+        "publishedState": {
+            "stateType": TOGETHER_STATE,
+            "level": "user",
+            "content": {"pinningUserMri": own_mri},
+            "sequenceNumber": sequence_number,
+        },
+        "scope": SPECIFIED,
+        "to": [{"id": TOGETHER_BOT_MRI}],
+    })
+}
+
 pub fn lock_body(from: Value, locked: bool, sequence_number: u32) -> Value {
     json!({"from": from, "meetingSettings": {"lockMeeting": locked}, "sequenceNumber": sequence_number})
 }
@@ -301,11 +317,16 @@ pub fn add_link_name(has_thread: bool) -> &'static str {
     }
 }
 
+/// How the room was found, as Teams counts it.
+const FOUND_BY_BLUETOOTH: u8 = 1;
+
+/// A room that gets the code it sends out itself takes the call without ringing.
 pub fn add_participants_body(
     from: Value,
     invitees: &[Invitee],
     group_chat: Value,
     meeting: Option<&MeetingTarget>,
+    room_code: Option<u16>,
     callbacks: &CallbackLinks,
 ) -> Value {
     let to: Vec<Value> = invitees
@@ -319,18 +340,23 @@ pub fn add_participants_body(
             if let Some(replaces) = &invitee.replaces {
                 person["replacementDetails"] = replaces.details();
             }
-            if meeting.is_some() {
+            if meeting.is_some() && room_code.is_none() {
                 person["invitationPreferences"] = json!({"requestedMeetingRoles": [PRESENTER]});
             }
             person
         })
         .collect();
-    let invitation_data = match meeting {
+    let mut invitation_data = match meeting {
         Some(meeting) => {
             json!({"invitationData": {"meetingInfo": {"organizerId": meeting.organizer_id, "tenantId": meeting.tenant_id}}})
         }
         None => json!({}),
     };
+    if let Some(code) = room_code {
+        invitation_data["invitationData"]["proximitySource"] = json!(FOUND_BY_BLUETOOTH);
+        invitation_data["invitationData"]["deviceType"] = json!("computer");
+        invitation_data["invitationData"]["autoAcceptAuthorization"] = json!({"token": code});
+    }
     let mut body = json!({
         "disableUnmute": false,
         "participants": {"from": from, "to": to},
@@ -518,6 +544,7 @@ mod tests {
             &invitees,
             group_chat_for(&meeting.thread_id, true),
             Some(&meeting),
+            None,
             &callbacks(),
         );
         assert_eq!(body["participants"]["to"][0]["id"], "8:orgid:ana");
@@ -562,6 +589,7 @@ mod tests {
             from(),
             &invitees,
             group_chat_for("19:group@thread.v2", false),
+            None,
             None,
             &callbacks(),
         );

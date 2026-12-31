@@ -25,7 +25,7 @@ impl ConversationView {
     }
 
     fn mark_activity_on_screen(&self, cx: &mut Context<Self>) {
-        if !self.window_active || self.covered || !self.shows_messages() {
+        if !self.window_active || self.covered || self.recap_only || !self.shows_messages() {
             return;
         }
         let (Some(conversation_id), Some(activity)) = (
@@ -202,10 +202,16 @@ mod tests {
                 active_pop_out: |_, _| None,
                 main_window: |_| None,
                 loaded_orgs: |_| Vec::new(),
+                accounts: |_| Vec::new(),
+                show_account: |_, _| {},
+                set_org_on: |_, _, _, _| {},
+                can_add_account: |_| false,
+                add_account: |_| {},
                 activity_for: |state, cx| {
                     let TestActivity(owner, activity) = cx.global::<TestActivity>();
                     (owner == state).then(|| activity.clone())
                 },
+                open_activity: |_, _, _| None,
                 confirm_sign_out: |_, _, _| {},
                 quit_would_ask: |_| false,
                 request_quit: |_| {},

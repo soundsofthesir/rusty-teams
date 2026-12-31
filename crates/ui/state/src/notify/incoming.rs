@@ -18,6 +18,8 @@ const UNLISTED_KEPT: chrono::TimeDelta = chrono::TimeDelta::minutes(30);
 /// quiet.
 const UNLISTED_GRACE: chrono::TimeDelta = chrono::TimeDelta::minutes(5);
 const LATE_ARRIVALS_KEPT: usize = 500;
+/// How old a message may be to count as arrived just now: not what came while the computer slept.
+const JUST_NOW: chrono::TimeDelta = chrono::TimeDelta::minutes(5);
 
 #[derive(Default)]
 pub struct LateArrivals {
@@ -46,6 +48,24 @@ impl LateArrivals {
     }
 }
 
+/// New messages of others whether read or not: the conversation in front marks itself as read, at
+/// times before its new message is there.
+#[derive(Default)]
+struct JustArrived {
+    known: HashMap<(String, String), DateTime<Utc>>,
+    waiting: Vec<Incoming>,
+}
+
+impl JustArrived {
+    fn is_new(&mut self, record: &MessageRecord) -> bool {
+        let now = Utc::now();
+        self.known
+            .retain(|_, created_at| now - *created_at < JUST_NOW);
+        let key = (record.conversation_id.clone(), record.message_id.clone());
+        now - record.created_at < JUST_NOW && self.known.insert(key, record.created_at).is_none()
+    }
+}
+
 pub struct IncomingTracker {
     started: DateTime<Utc>,
     watermarks: HashMap<String, DateTime<Utc>>,
@@ -55,6 +75,7 @@ pub struct IncomingTracker {
     /// Chats whose messages came before the chat list had them, the first messages of a new
     /// chat, and since when. Their watermark stays, so the messages count once it does.
     unlisted: HashMap<String, DateTime<Utc>>,
+    just_arrived: JustArrived,
 }
 
 impl IncomingTracker {
@@ -64,7 +85,39 @@ impl IncomingTracker {
             watermarks: HashMap::new(),
             own_elsewhere: Vec::new(),
             unlisted: HashMap::new(),
+            just_arrived: JustArrived::default(),
         }
+    }
+
+    /// The messages that arrived since the last call, for the conversation in front.
+    pub fn take_just_arrived(&mut self) -> Vec<Incoming> {
+        std::mem::take(&mut self.just_arrived.waiting)
+    }
+
+    fn note_just_arrived(
+        &mut self,
+        records: &[MessageRecord],
+        store: &Store,
+        sidebar: &Sidebar,
+        my_user_id: Option<&str>,
+    ) {
+        for record in records {
+            if record.created_at > self.started
+                && !record.deleted
+                && record.call_event_json.is_none()
+                && !is_own(record, my_user_id, &self.own_elsewhere)
+                && self.just_arrived.is_new(record)
+            {
+                let incoming = build_incoming(record, store, sidebar, my_user_id);
+                self.just_arrived.waiting.extend(incoming);
+            }
+        }
+    }
+
+    /// The messages missed since a drop or a sleep are about to be read, for all chats at once: old
+    /// ones stay quiet.
+    pub fn catches_up(&mut self, now: DateTime<Utc>) {
+        self.started = self.started.max(now - UNLISTED_KEPT);
     }
 
     pub fn set_own_elsewhere(&mut self, user_ids: Vec<String>) {
@@ -163,6 +216,7 @@ impl IncomingTracker {
         sidebar: &Sidebar,
         my_user_id: Option<&str>,
     ) -> Vec<Incoming> {
+        self.note_just_arrived(&records, store, sidebar, my_user_id);
         let mut incoming = Vec::new();
         let newest_own = newest_own_message(&records, my_user_id, &self.own_elsewhere);
         for record in records {
@@ -311,14 +365,16 @@ fn chat_signals(
     conversation_id: &str,
     my_user_id: Option<&str>,
 ) -> ChatSignals {
-    let meeting = sidebar
+    let meeting_chat = sidebar
         .chats
         .iter()
-        .any(|chat| chat.id == conversation_id && chat.kind.eq_ignore_ascii_case("meeting"));
+        .find(|chat| chat.id == conversation_id && chat.kind.eq_ignore_ascii_case("meeting"));
+    let meeting = meeting_chat.is_some();
     let participated = meeting && took_part(store, conversation_id, my_user_id);
     ChatSignals {
         meeting,
         participated,
+        meeting_answer: meeting_chat.and_then(|chat| chat.meeting_answer),
         ..ChatSignals::default()
     }
 }
@@ -726,6 +782,31 @@ mod tests {
                 .collect(&store, &listed, Some("me"), &late, "new")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn old_missed_messages_stay_quiet_when_they_are_read() {
+        let now = Utc::now();
+        let store = Store::open_in_memory().unwrap();
+        let mut listed = sidebar();
+        listed.chats.push(ChatRecord {
+            id: "missed".into(),
+            kind: "oneOnOne".into(),
+            title: "Ada".into(),
+            ..Default::default()
+        });
+        store
+            .upsert_messages(&[
+                record("missed", "u1", now - Duration::hours(3), "old"),
+                record("missed", "u1", now - Duration::minutes(1), "recent"),
+            ])
+            .unwrap();
+        let late = LateArrivals::default();
+        let mut tracker = IncomingTracker::new(now - Duration::hours(9));
+        tracker.catches_up(now);
+        let found = tracker.collect(&store, &listed, Some("me"), &late, "missed");
+        let shown: Vec<_> = found.iter().map(|incoming| &incoming.preview).collect();
+        assert_eq!(shown, [&Preview::Text("recent".into())]);
     }
 
     #[test]
@@ -1345,5 +1426,53 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let found = collect_one(record("group", "u1", Utc::now(), "x"), &store);
         assert_eq!(found.signals, ChannelSignals::default());
+    }
+
+    fn just_arrived(
+        store: &Store,
+        tracker: &mut IncomingTracker,
+        read_at: Option<DateTime<Utc>>,
+    ) -> Vec<String> {
+        let mut sidebar = sidebar();
+        sidebar.chats[0].last_read_at = read_at;
+        tracker.collect(
+            store,
+            &sidebar,
+            Some("me"),
+            &LateArrivals::default(),
+            "direct",
+        );
+        let arrived = tracker.take_just_arrived().into_iter();
+        arrived.map(|incoming| incoming.message_id).collect()
+    }
+
+    #[test]
+    fn a_message_of_the_open_chat_arrives_once_although_it_counts_as_read() {
+        let now = Utc::now();
+        let store = Store::open_in_memory().unwrap();
+        let mut tracker = IncomingTracker::new(now - Duration::hours(8));
+        let theirs = record("direct", "u1", now - Duration::seconds(2), "hi");
+        let mine = record("direct", "me", now - Duration::seconds(1), "hello");
+        store.upsert_messages(&[mine]).unwrap();
+        assert!(just_arrived(&store, &mut tracker, None).is_empty());
+        // It was written before mine and came after it.
+        store
+            .upsert_messages(std::slice::from_ref(&theirs))
+            .unwrap();
+        assert_eq!(
+            just_arrived(&store, &mut tracker, Some(now)),
+            [theirs.message_id]
+        );
+        assert!(just_arrived(&store, &mut tracker, Some(now)).is_empty());
+    }
+
+    #[test]
+    fn what_came_while_the_computer_slept_did_not_arrive_just_now() {
+        let now = Utc::now();
+        let store = Store::open_in_memory().unwrap();
+        let mut tracker = IncomingTracker::new(now - Duration::hours(8));
+        let at_night = record("direct", "u1", now - Duration::hours(3), "hi");
+        store.upsert_messages(&[at_night]).unwrap();
+        assert!(just_arrived(&store, &mut tracker, None).is_empty());
     }
 }

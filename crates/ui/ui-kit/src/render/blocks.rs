@@ -159,14 +159,16 @@ impl Inline {
 
     /// The text with a word for each emoji that is only a picture.
     pub fn spoken_text(&self) -> String {
-        let words = self.segments.iter().map(|segment| {
-            let text = &self.text[segment.range.clone()];
-            match &segment.emoji {
-                Some(emoji) if text == EMOJI_PLACEHOLDER => emoji.words.clone(),
-                _ => text.replace(CODE_PADDING, ""),
-            }
-        });
+        let words = self.segments.iter().map(|segment| self.words_of(segment));
         words.collect()
+    }
+
+    pub(super) fn words_of(&self, segment: &Segment) -> String {
+        let text = &self.text[segment.range.clone()];
+        match &segment.emoji {
+            Some(emoji) if text == EMOJI_PLACEHOLDER => emoji.words.clone(),
+            _ => text.replace(CODE_PADDING, ""),
+        }
     }
 
     fn text_with_addresses(&self) -> String {
@@ -612,26 +614,33 @@ pub fn strip_image_placeholders(blocks: Vec<Block>) -> Vec<Block> {
 
 pub fn emoji_urls(blocks: &[Block]) -> Vec<String> {
     let mut urls: Vec<String> = Vec::new();
-    let mut add = |inline: &Inline| {
-        for (_, url) in inline.emoji() {
-            if !urls.contains(&url) {
-                urls.push(url);
-            }
-        }
-    };
-    let mut pending: Vec<&Block> = blocks.iter().collect();
-    while let Some(block) = pending.pop() {
-        match block {
-            Block::Paragraph(inline) | Block::Heading { inline, .. } => add(inline),
-            Block::Table { rows, .. } => rows.iter().flatten().for_each(|cell| add(&cell.inline)),
-            Block::Reply { children, .. }
-            | Block::Quote(children)
-            | Block::Indent { children, .. } => pending.extend(children),
-            Block::List { items, .. } => pending.extend(items.iter().flatten()),
-            Block::Code { .. } | Block::CodeLine { .. } | Block::Rule | Block::Image { .. } => {}
+    for (_, url) in inlines(blocks).into_iter().flat_map(Inline::emoji) {
+        if !urls.contains(&url) {
+            urls.push(url);
         }
     }
     urls
+}
+
+/// Every text in the blocks and in what they hold, as they are read.
+pub(super) fn inlines(blocks: &[Block]) -> Vec<&Inline> {
+    let mut found = Vec::new();
+    for block in blocks {
+        match block {
+            Block::Paragraph(inline) | Block::Heading { inline, .. } => found.push(inline),
+            Block::Table { rows, .. } => {
+                found.extend(rows.iter().flatten().map(|cell| &cell.inline));
+            }
+            Block::Reply { children, .. }
+            | Block::Quote(children)
+            | Block::Indent { children, .. } => found.extend(inlines(children)),
+            Block::List { items, .. } => {
+                found.extend(items.iter().flat_map(|item| inlines(item)));
+            }
+            Block::Code { .. } | Block::CodeLine { .. } | Block::Rule | Block::Image { .. } => {}
+        }
+    }
+    found
 }
 
 pub fn layout_blocks(spans: &[Span]) -> Vec<Block> {

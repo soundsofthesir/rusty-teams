@@ -1431,6 +1431,13 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Make a screen reader say the value of this element when it appears or changes, once it has
+    /// finished what it is saying.
+    fn aria_live_polite(mut self) -> Self {
+        self.interactivity().aria.live_polite = true;
+        self
+    }
+
     /// Set the numeric value for this element.
     fn aria_numeric_value(mut self, value: f64) -> Self {
         self.interactivity().aria.numeric_value = Some(value);
@@ -2161,6 +2168,7 @@ pub(crate) struct AriaProperties {
     pub(crate) expands_on_click: bool,
     pub(crate) toggled: Option<accesskit::Toggled>,
     pub(crate) disabled: bool,
+    pub(crate) live_polite: bool,
     pub(crate) numeric_value: Option<f64>,
     pub(crate) min_numeric_value: Option<f64>,
     pub(crate) max_numeric_value: Option<f64>,
@@ -2465,8 +2473,16 @@ impl Interactivity {
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
                             let scrolls = style.overflow.y == Overflow::Scroll;
-                            let result = window.with_scroll_viewport(scrolls, |window| {
-                                f(&style, scroll_offset, hitbox, window, cx)
+                            let position = || {
+                                Some(crate::window::A11yScrollPosition::Offset {
+                                    offset: self.scroll_offset.clone()?,
+                                    overflow: style.overflow,
+                                })
+                            };
+                            let result = window.with_a11y_scroll_area(bounds, position, |window| {
+                                window.with_scroll_viewport(scrolls, |window| {
+                                    f(&style, scroll_offset, hitbox, window, cx)
+                                })
                             });
                             (result, element_state)
                         },
@@ -2563,7 +2579,12 @@ impl Interactivity {
                 scroll_handle_state.bounds = bounds;
             }
 
-            *scroll_offset
+            // An offset counts from the start of the content, which is at the right when mirrored.
+            let mut shift = *scroll_offset;
+            if crate::mirrored() {
+                shift.x = -shift.x;
+            }
+            shift
         } else {
             Point::default()
         }
@@ -3450,6 +3471,7 @@ impl Interactivity {
             let line_height = window.line_height();
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
+            let mirrored = crate::mirrored();
             let area_id = Rc::as_ptr(&scroll_offset) as usize;
             let area: ScrollArea = Rc::new(move |delta, _, cx| {
                 scroll_within(&scroll_offset, delta, scroll_max, current_view, cx);
@@ -3470,6 +3492,7 @@ impl Interactivity {
                     }
 
                     let mut delta_x = match overflow.x {
+                        Overflow::Scroll if !delta.x.is_zero() && mirrored => -delta.x,
                         Overflow::Scroll if !delta.x.is_zero() => delta.x,
                         Overflow::Scroll
                             if !restrict_scroll_to_axis && overflow.y != Overflow::Scroll =>
@@ -3668,6 +3691,9 @@ impl Interactivity {
         }
         if self.aria.disabled {
             node.set_disabled();
+        }
+        if self.aria.live_polite {
+            node.set_live(accesskit::Live::Polite);
         }
         if let Some(value) = self.aria.numeric_value {
             node.set_numeric_value(value);
@@ -4508,7 +4534,15 @@ impl ScrollHandle {
                 if state.overflow.x == Overflow::Scroll {
                     let child_width = bounds.size.width;
                     let viewport_width = state.bounds.size.width;
-                    if child_width > viewport_width {
+                    if crate::mirrored() {
+                        let start = bounds.right() - state.bounds.right();
+                        let end = bounds.left() - state.bounds.left();
+                        if child_width > viewport_width || start > scroll_offset.x {
+                            scroll_offset.x = start;
+                        } else if end < scroll_offset.x {
+                            scroll_offset.x = end;
+                        }
+                    } else if child_width > viewport_width {
                         scroll_offset.x = state.bounds.left() - bounds.left();
                     } else if bounds.left() + scroll_offset.x < state.bounds.left() {
                         scroll_offset.x = state.bounds.left() - bounds.left();

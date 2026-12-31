@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use gpui_kit::{App, Keystroke};
 use store::Store;
 
-use super::shortcuts::{SHORTCUTS, Scope, Shortcut, bind_again};
+use super::shortcuts::{SHORTCUTS, Scope, Shortcut, bind_again, may_share_keys};
 
 const SETTING: &str = "shortcuts";
 
@@ -117,6 +117,34 @@ pub fn is_custom(label: &str) -> bool {
     CUSTOM.with_borrow(|custom| custom.contains_key(label))
 }
 
+/// Whether the user gave `keys` to another shortcut that works where `shortcut` does.
+pub(super) fn taken(shortcut: &Shortcut, keys: &str) -> bool {
+    CUSTOM.with_borrow(|custom| {
+        SHORTCUTS
+            .iter()
+            .filter(|other| {
+                let own = custom.get(other.label);
+                own.is_some_and(|own| same_keys(own, keys))
+            })
+            .any(|other| in_the_way(shortcut, other))
+    })
+}
+
+/// The order of the modifiers does not count: what the user presses is saved as "alt-cmd-s", and
+/// the list of shortcuts has "cmd-alt-s".
+fn same_keys(first: &str, second: &str) -> bool {
+    match (Keystroke::parse(first), Keystroke::parse(second)) {
+        (Ok(first), Ok(second)) => first.modifiers == second.modifiers && first.key == second.key,
+        _ => false,
+    }
+}
+
+fn in_the_way(shortcut: &Shortcut, other: &Shortcut) -> bool {
+    other.label != shortcut.label
+        && !may_share_keys(shortcut, other)
+        && share_a_place(shortcut.scope, other.scope)
+}
+
 pub fn any_custom() -> bool {
     CUSTOM.with_borrow(|custom| !custom.is_empty())
 }
@@ -145,8 +173,7 @@ pub fn conflicts(shortcut: &Shortcut, keys: &str) -> Vec<&'static Shortcut> {
     };
     SHORTCUTS
         .iter()
-        .filter(|other| other.label != shortcut.label)
-        .filter(|other| share_a_place(shortcut.scope, other.scope))
+        .filter(|other| in_the_way(shortcut, other))
         .filter(|other| {
             other
                 .bound_keys()
@@ -188,12 +215,18 @@ fn share_a_place(first: Scope, second: Scope) -> bool {
 pub fn assign(shortcut: &Shortcut, keys: Option<&str>, store: Option<&Store>, cx: &mut App) {
     CUSTOM.with_borrow_mut(|custom| custom.remove(shortcut.label));
     let default = shortcut.keys_for_platform();
-    let taken_from = conflicts(shortcut, keys.unwrap_or(default));
+    let keys = keys.filter(|keys| *keys != default);
+    // The default ones can be several: on a Mac, Ctrl+Shift+O works besides Cmd+Shift+O.
+    let wanted = keys.map_or_else(|| shortcut.bound_keys(), |keys| vec![keys.into()]);
+    let taken_from: Vec<_> = wanted
+        .iter()
+        .flat_map(|keys| conflicts(shortcut, keys))
+        .collect();
     CUSTOM.with_borrow_mut(|custom| {
         for other in taken_from {
             custom.insert(other.label.to_owned(), String::new());
         }
-        if let Some(keys) = keys.filter(|keys| *keys != default) {
+        if let Some(keys) = keys {
             custom.insert(shortcut.label.to_owned(), keys.to_owned());
         }
     });
@@ -307,6 +340,12 @@ mod tests {
             // The camera takes its default keys back.
             assign(shortcut("Turn camera on or off"), None, Some(&store), cx);
             assert_eq!(mute.current_keys(), None);
+
+            // Also the ones that work besides those in the list.
+            let search = shortcut("Go to search");
+            assign(search, Some("ctrl-tab"), Some(&store), cx);
+            assign(shortcut("Next chat or channel"), None, Some(&store), cx);
+            assert_eq!(search.current_keys(), None);
 
             reset_all(Some(&store), cx);
             assert!(!any_custom());

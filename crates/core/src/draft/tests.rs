@@ -1118,6 +1118,57 @@ fn links_are_set_replaced_and_removed() {
 }
 
 #[test]
+fn a_cursor_between_two_links_is_in_the_second() {
+    let mut draft = Draft::plain("ab");
+    draft.set_link(0..1, "https://a.test");
+    draft.set_link(1..2, "https://b.test");
+    assert_eq!(draft.link_around(&(1..1)), Some((1..2, "https://b.test")));
+}
+
+#[test]
+fn text_put_before_a_link_text_takes_the_formats_of_the_link() {
+    let mut draft = Draft::plain("see docs");
+    draft.toggle(4..8, MarkKind::Bold);
+    draft.replace_link(4..8, "the docs", "https://a.test");
+    assert_eq!(draft.text(), "see the docs");
+    assert_eq!(draft.state(4..12, &MarkKind::Bold), FormatState::On);
+    assert_eq!(draft.state(0..4, &MarkKind::Bold), FormatState::Off);
+}
+
+#[test]
+fn a_link_is_found_around_a_selection_and_gets_another_text() {
+    let mut draft = Draft::plain("go here now");
+    draft.set_link(3..7, "https://a.test");
+    draft.toggle(0..7, MarkKind::Bold);
+    assert_eq!(draft.link_around(&(2..2)), None);
+    for inside in [3..3, 7..7, 4..6, 3..7] {
+        assert_eq!(draft.link_around(&inside), Some((3..7, "https://a.test")));
+    }
+    assert_eq!(draft.link_around(&(4..8)), None);
+
+    assert_eq!(
+        draft.replace_link(3..7, "to the docs", "https://b.test"),
+        14
+    );
+    assert_eq!(draft.text(), "go to the docs now");
+    assert_eq!(
+        draft.link_around(&(13..13)),
+        Some((3..14, "https://b.test"))
+    );
+    assert_eq!(draft.state(0..14, &MarkKind::Bold), FormatState::On);
+    assert!(!draft.take_edits().is_empty());
+
+    draft.toggle(3..9, MarkKind::Bold);
+    draft.replace_link(3..14, "to the notes", "https://b.test");
+    assert_eq!(draft.state(3..9, &MarkKind::Bold), FormatState::Off);
+    assert_eq!(draft.state(10..15, &MarkKind::Bold), FormatState::On);
+
+    draft.replace_link(3..15, "home", "");
+    assert_eq!(draft.text(), "go home now");
+    assert_eq!(draft.link_around(&(4..4)), None);
+}
+
+#[test]
 fn pasted_marks_outside_their_line_or_inside_a_character_are_fitted_to_the_text() {
     let mark = |start, end| Mark {
         range: start..end,
@@ -1990,4 +2041,44 @@ fn an_oversized_markdown_table_stays_text() {
         assert!(!draft.lines().iter().any(LineKind::is_table));
         assert!(draft.text().ends_with("|b|\n"));
     }
+}
+
+#[test]
+fn a_sent_message_has_its_pictures_between_its_lines() {
+    let html = concat!(
+        "<p>above \u{FFFC}<at id=\"0\">Ann</at></p>",
+        "<p><img src=\"https://pictures.example/a\" alt=\"1 > 0\"></p>",
+        "<p>below</p>",
+        "<p><img src=\"https://pictures.example/other\"></p>",
+    );
+    let record = store::MessageRecord {
+        body_html: html.into(),
+        ..Default::default()
+    };
+    let (picture, element) = crate::stored::edit_preserved(&record).pictures().remove(0);
+    assert!(element.contains("alt=\"1 &gt; 0\""), "{element}");
+    assert!(element.starts_with("<img ") && element.ends_with("\">"));
+    let spans = crate::message_spans(&record);
+    let (draft, _, placed) = Draft::from_sent_spans(&spans, &[], &[picture.url]);
+    assert_eq!(draft.text(), "above @Ann\n\u{FFFC}\nbelow");
+    assert_eq!(placed, ["https://pictures.example/a"]);
+}
+
+#[test]
+fn a_picture_that_is_also_in_a_table_gets_no_place() {
+    let picture = "<img src=\"https://pictures.example/a\">";
+    let record = store::MessageRecord {
+        body_html: format!(
+            "<p>text</p><p>{picture}</p><table><tr><td>cell{picture}</td></tr></table>"
+        ),
+        ..Default::default()
+    };
+    let urls: Vec<String> = (crate::stored::edit_preserved(&record)
+        .pictures()
+        .into_iter())
+    .map(|(picture, _)| picture.url)
+    .collect();
+    assert_eq!(urls.len(), 2);
+    let (_, _, placed) = Draft::from_sent_spans(&crate::message_spans(&record), &[], &urls);
+    assert!(placed.is_empty());
 }

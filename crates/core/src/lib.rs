@@ -98,6 +98,7 @@ mod time_zone;
 mod translate_sync;
 mod translation;
 mod user_writes;
+mod video_clips;
 mod voice_notes;
 mod workflows;
 mod youtube;
@@ -112,6 +113,7 @@ pub use adaptive_card::{
     InvokePayload, SubmitAction, TextColor, TextSize, ToggleTarget, VerticalAlignment,
     card_content_text, split_overflow, task_value,
 };
+pub use ams_video::video_thumbnail_url;
 pub use announcement::{
     ANNOUNCEMENT_APP_ID, ANNOUNCEMENT_BANNER_TYPE, AnnouncementBanner, BannerBackground,
     TeamsBannerImage, teams_theme,
@@ -158,25 +160,30 @@ pub use card_width::{TargetWidth, WidthClass};
 pub use chat_send::{image_file_name, with_ams_images};
 pub use chat_settings_sync::{store_chat_settings, stored_chat_settings};
 pub use chatsvc::DeletedChannel;
+pub use chatsvc::ams::ClipUpload;
 pub use chatsvc::compose_copilot::{Adjustment as ComposeAdjustment, ComposeAction};
-pub use chatsvc::pins::{TagChange, TagMember, TagOutcome, TagPolicy, TeamTag, TeamTags};
+pub use chatsvc::pins::{
+    TagChange, TagMember, TagOutcome, TagPolicy, TeamTag, TeamTagSettings, TeamTags,
+};
 pub use chatsvc::substrate_search;
 pub use chatsvc::{
     ActivityAlert, ChatAccountSettings, ChatNotificationMode, ChatSettingChange,
     ChatSettingsDocument, DesktopNotifications, EnterKeyBehavior, MeetingChatNotifications,
-    MessageDensity, NotificationAccountSettings, NotificationPreset, UpArrowBehavior,
+    MessageDensity, MissedActivityEmails, NotificationAccountSettings, NotificationPreset,
+    UpArrowBehavior,
 };
 pub use chatsvc::{ActivityHorizons, ActivityItem, ActivitySnapshot};
 pub use chatsvc::{
-    CallDirection, CallLogEntry, CallOutcome, ChatApp, ComposeDraft, DraftList, ForcedAvailability,
-    ForcedKind, ForwardResult, Gif, MessageReminder, PinnedMessage, PostFollowState,
-    PresenceStatus, ReminderChange, SavedMessage, ScheduledDraft, StatusNote, WindowDirection,
-    WorkLocation, WorkLocationKind, WorkLocationSource,
+    AppTab, CallDirection, CallLogEntry, CallOutcome, ChatApp, ComposeDraft, DraftList,
+    ForcedAvailability, ForcedKind, ForwardResult, Gif, MessageReminder, PinnedMessage,
+    PostFollowState, PresenceStatus, ReminderChange, SavedMessage, ScheduledDraft, StatusNote,
+    WindowDirection, WorkLocation, WorkLocationKind, WorkLocationSource,
 };
 pub use chatsvc::{
     ChannelPrivacy, ChatSection, ChatSectionSettings, CreateTeamOutcome, JoinRefusal, JoinableTeam,
-    JoinedByCode, LeaveTeamOutcome, RecordingPolicy, SafeLinksPolicy, TeamChange, TeamCreation,
-    TeamMemberChange, TeamMemberOutcome, TeamPrivacy, link_needs_check,
+    JoinedByCode, LeaveTeamOutcome, MessagingPolicy, RecordingPolicy, SafeLinksPolicy,
+    StorylinePolicy, TeamChange, TeamCreation, TeamMemberChange, TeamMemberOutcome, TeamPrivacy,
+    link_needs_check,
 };
 pub use chatsvc::{
     DialogLength, MANAGE_WORKFLOWS_URL, WORKFLOWS_APPS, WorkflowPlace, WorkflowTemplate,
@@ -187,6 +194,10 @@ pub use chatsvc::{
     Language, LanguageSettings, MessageLanguage, Translation, TranslationBehavior,
     TranslationStatus, TranslationTrigger, authoring_patch, behavior_patch, language_code,
     parse_language_settings, target_patch,
+};
+pub use chatsvc::{
+    NewTab, TabTarget, entity_tab_link, entity_tab_link_with_sub_entity, file_site_url,
+    file_tab_viewer,
 };
 pub use code_detect::detect_code_language;
 pub use code_languages::{CODE_LANGUAGES, CodeLanguage, PLAIN_LANGUAGE, code_language};
@@ -306,6 +317,7 @@ pub use translation::{
     FALLBACK_TARGET, LanguageStamp, confident_language, default_target, language_name, min_chars,
     offered_language,
 };
+pub use video_clips::{UploadedClip, clip_html};
 pub use voice_notes::{
     VOICE_FILE_NAME, VoiceNote, VoicePost, card_id as voice_card_id, voice_notes,
 };

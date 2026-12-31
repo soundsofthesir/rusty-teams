@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use serde_json::Value;
+use crate::together::{TOGETHER_BOT_MRI, TOGETHER_STATE};
+use serde_json::{Value, json};
 
 use crate::recording::CONSENT_STATE;
 use crate::transfer::Replacement;
@@ -142,6 +143,33 @@ pub struct ScreenStream {
     pub md_request_id: Option<u32>,
 }
 
+/// Content somebody presents (a PowerPoint Live deck, a whiteboard, an app). Teams names it at
+/// the endpoint of the presenter and tells more only to those who join its session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AnnouncedShare {
+    pub(crate) correlation_id: String,
+    pub(crate) session_id: String,
+    pub(crate) presenter: String,
+    pub(crate) participant_id: String,
+    pub(crate) controller: String,
+    pub(crate) identifier: Value,
+    subject: Value,
+    session_state: Value,
+}
+
+impl AnnouncedShare {
+    /// The share in the form of a `contentSharingUpdate`.
+    pub(crate) fn update(&self) -> Value {
+        json!({
+            "sessionId": self.session_id,
+            "identifier": self.identifier,
+            "presenter": {"id": self.presenter},
+            "subject": self.subject,
+            "sessionState": self.session_state,
+        })
+    }
+}
+
 /// Identifies a specific active screen-sharing endpoint in the roster.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ActivePresenter {
@@ -176,6 +204,7 @@ pub struct Member {
     pub video_source: Option<u32>,
     pub screen_source: Option<u32>,
     pub screen_streams: Vec<ScreenStream>,
+    pub(crate) content_shares: Vec<AnnouncedShare>,
     pub streams: Vec<String>,
     pub hand: Option<RaisedHand>,
     pub spotlight: Option<Spotlight>,
@@ -184,6 +213,9 @@ pub struct Member {
     pub role: Option<MeetingRole>,
     pub limits: AttendeeLimits,
     pub captions: Option<CaptionBot>,
+    /// Where the together mode bot takes its commands on the data channel.
+    pub data_source: Option<u32>,
+    pub together_for_all: Option<String>,
     pub replacement: Option<Replacement>,
     version: u64,
 }
@@ -202,6 +234,8 @@ pub struct RosterEntry {
     pub organizer: bool,
     pub role: Option<MeetingRole>,
     pub limits: AttendeeLimits,
+    /// On the together mode bot: who applied together mode for everyone.
+    pub together_for_all: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -258,6 +292,7 @@ impl Roster {
                 organizer: member.organizer,
                 role: member.role,
                 limits: member.limits.clone(),
+                together_for_all: member.together_for_all.clone(),
             })
             .collect()
     }
@@ -685,6 +720,12 @@ impl Roster {
             .as_ref()
     }
 
+    pub fn together_bot(&self) -> Option<&Member> {
+        self.members
+            .iter()
+            .find(|member| member.mri == TOGETHER_BOT_MRI)
+    }
+
     pub fn caption_bot(&self) -> Option<&CaptionBot> {
         self.members
             .iter()
@@ -833,6 +874,16 @@ impl Roster {
                     .find_map(|stream| stream.source_id)?;
                 Some((member.mri.clone(), source))
             })
+    }
+
+    /// Content presented by everyone but this device.
+    pub(crate) fn announced_shares(&self, own_participant_id: &str) -> Vec<AnnouncedShare> {
+        self.members
+            .iter()
+            .flat_map(|member| &member.content_shares)
+            .filter(|share| share.participant_id != own_participant_id)
+            .cloned()
+            .collect()
     }
 
     /// All active screen-sharing endpoints other than our own local endpoint,
@@ -1129,6 +1180,7 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
             .filter_map(|key| participant[*key].as_str())
             .find_map(MeetingRole::parse)
     };
+    let omits_states = !has_endpoints && participant.get("publishedStates").is_none();
     Member {
         mri: mri.to_owned(),
         display_name,
@@ -1171,6 +1223,16 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
         } else {
             screen_streams(&in_call_entries)
         },
+        content_shares: if !has_endpoints {
+            previous
+                .map(|member| member.content_shares.clone())
+                .unwrap_or_default()
+        } else {
+            endpoints
+                .iter()
+                .filter_map(|endpoint| announced_share(mri, endpoint))
+                .collect()
+        },
         streams: if !has_endpoints {
             previous
                 .map(|member| member.streams.clone())
@@ -1179,8 +1241,12 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
             stream_summaries(&in_call)
         },
         hand: published_state(participant, &endpoints, RAISE_HANDS),
-        spotlight: published_state(participant, &endpoints, SPOTLIGHT),
-        consented_to_recording: if !has_endpoints && participant.get("publishedStates").is_none() {
+        spotlight: if omits_states {
+            previous.and_then(|member| member.spotlight.clone())
+        } else {
+            published_state(participant, &endpoints, SPOTLIGHT)
+        },
+        consented_to_recording: if omits_states {
             previous.is_some_and(|member| member.consented_to_recording)
         } else {
             published_state(participant, &endpoints, CONSENT_STATE).is_some()
@@ -1197,6 +1263,21 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
             .starts_with(BOT_PREFIX)
             .then(|| caption_bot(mri, &endpoints))
             .flatten(),
+        data_source: if has_endpoints {
+            in_call
+                .iter()
+                .flat_map(|endpoint| endpoint["call"]["mediaStreams"].as_array())
+                .flatten()
+                .find(|stream| stream["type"] == "data")
+                .and_then(|stream| source_id(&stream["sourceId"]))
+        } else {
+            previous.and_then(|member| member.data_source)
+        },
+        together_for_all: if omits_states {
+            previous.and_then(|member| member.together_for_all.clone())
+        } else {
+            together_for_all(participant, &endpoints)
+        },
         replacement: in_call
             .iter()
             .copied()
@@ -1204,6 +1285,24 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
             .find_map(|endpoint| leg_replacement(endpoint)),
         version,
     }
+}
+
+fn announced_share(mri: &str, endpoint: &Value) -> Option<AnnouncedShare> {
+    let session = &endpoint["contentSharing"]["sessionInformation"];
+    if session["role"] != "presenter" {
+        return None;
+    }
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    Some(AnnouncedShare {
+        correlation_id: session["contentSharingCorrelationId"].as_str()?.to_owned(),
+        session_id: text(&session["contentSharingSessionId"]),
+        presenter: mri.to_owned(),
+        participant_id: text(&endpoint["participantId"]),
+        controller: text(&session["contentSharingController"]),
+        identifier: session["identifier"].clone(),
+        subject: session["subject"].clone(),
+        session_state: session["sessionState"].clone(),
+    })
 }
 
 fn leg_replacement(endpoint: &Value) -> Option<Replacement> {
@@ -1264,6 +1363,19 @@ fn caption_bot(mri: &str, endpoints: &[&Value]) -> Option<CaptionBot> {
         recording_by: started_by("recording"),
         transcript_by: started_by("realTimeTranscript"),
     })
+}
+
+/// Who applied together mode for everyone. With several, the first one counts.
+fn together_for_all(participant: &Value, endpoints: &[&Value]) -> Option<String> {
+    std::iter::once(participant)
+        .chain(endpoints.iter().copied())
+        .flat_map(|holder| holder["publishedStates"].as_array().into_iter().flatten())
+        .filter(|state| state["stateType"] == TOGETHER_STATE)
+        .min_by_key(|state| state["typeRank"].as_u64().unwrap_or(u64::MAX))
+        .map(|state| {
+            let by = &state["content"]["pinningUserMri"];
+            by.as_str().unwrap_or_default().to_owned()
+        })
 }
 
 fn published_state(
@@ -2313,6 +2425,48 @@ mod tests {
             json!({"8:orgid:a": participant("Ana", 2, "active", false, 201)}),
         ));
         assert_eq!(roster.spotlight_of("8:orgid:a"), None);
+    }
+
+    #[test]
+    fn the_together_bot_brings_its_data_source_and_who_applied_it_for_everyone() {
+        let mut roster = Roster::default();
+        let mut bot = participant("", 1, "active", false, 426);
+        let endpoint = bot["endpoints"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .next()
+            .unwrap();
+        (endpoint["call"]["mediaStreams"].as_array_mut().unwrap())
+            .push(json!({"type": "data", "label": "data", "sourceId": 427}));
+        bot["publishedStates"] = json!([{
+            "stateType": "togetherMode", "stateId": "t-1", "typeRank": 1,
+            "content": {"pinningUserMri": "8:orgid:ana"},
+        }]);
+        roster.apply(&delta(json!({TOGETHER_BOT_MRI: bot})));
+        let bot = roster.together_bot().unwrap();
+        assert_eq!(bot.data_source, Some(427));
+        assert_eq!(bot.together_for_all.as_deref(), Some("8:orgid:ana"));
+
+        let reduced = json!({"version": 2, "state": "active", "details": {"displayName": ""}});
+        roster.apply(&delta(json!({TOGETHER_BOT_MRI: reduced})));
+        let bot = roster.together_bot().unwrap();
+        assert_eq!(bot.data_source, Some(427));
+        assert!(bot.together_for_all.is_some());
+
+        let without = participant("", 3, "active", false, 426);
+        roster.apply(&delta(json!({TOGETHER_BOT_MRI: without})));
+        assert_eq!(roster.together_bot().unwrap().together_for_all, None);
+    }
+
+    #[test]
+    fn a_reduced_update_keeps_the_spotlight() {
+        let mut roster = Roster::default();
+        let spotlit = with_spotlight(participant("Ana", 1, "active", false, 201), "sp-1", 1);
+        roster.apply(&delta(json!({"8:orgid:a": spotlit})));
+        let reduced = json!({"version": 2, "state": "active", "details": {"displayName": "Ana"}});
+        roster.apply(&delta(json!({"8:orgid:a": reduced})));
+        assert!(roster.spotlight_of("8:orgid:a").is_some());
     }
 
     #[test]

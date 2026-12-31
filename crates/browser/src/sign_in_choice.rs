@@ -3,9 +3,8 @@
 //! The choice lives in a file beside the browser profiles, since every org shares them.
 
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
-use serde_json::Value;
+use plist::{Dictionary, Value};
 
 use crate::config::{
     Engine, FLATPAK_BROWSERS, LINUX_CHROME_NAMES, LINUX_FIREFOX_NAMES, MACOS_CHROME_APP_PATHS,
@@ -13,12 +12,16 @@ use crate::config::{
 };
 
 const CHOICE_FILE: &str = "rusty-teams-sign-in-browser";
+/// In the choice file instead of a path. An older version finds no such program: Automatic.
+const IN_APP: &str = "in-app";
 const USER_AGENT_FILE: &str = "rusty-teams-sign-in-user-agent";
 pub const MAX_USER_AGENT_LEN: usize = 512;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInBrowser {
     Automatic,
+    /// macOS: the page inside the app, in WebKit.
+    InApp,
     Program(PathBuf),
 }
 
@@ -153,11 +156,9 @@ impl SignInBrowser {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
                 _ => Ok(()),
             },
+            SignInBrowser::InApp => write_choice(&path, IN_APP.as_bytes()),
             SignInBrowser::Program(program) => {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&path, program.to_string_lossy().as_bytes())
+                write_choice(&path, program.to_string_lossy().as_bytes())
             }
         }
     }
@@ -165,6 +166,7 @@ impl SignInBrowser {
     fn parse(text: &str) -> SignInBrowser {
         match text.trim() {
             "" => SignInBrowser::Automatic,
+            IN_APP => SignInBrowser::InApp,
             path => SignInBrowser::Program(PathBuf::from(path)),
         }
     }
@@ -173,9 +175,32 @@ impl SignInBrowser {
     pub fn is_usable(&self) -> bool {
         match self {
             SignInBrowser::Automatic => true,
+            SignInBrowser::InApp => cfg!(target_os = "macos"),
             SignInBrowser::Program(program) => saved_program_usable(program),
         }
     }
+}
+
+fn write_choice(path: &Path, choice: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, choice)
+}
+
+/// Whether the session's page runs inside the app: chosen in Settings, or because there is no
+/// browser that could run it. Only macOS has that page.
+pub fn signs_in_inside_the_app() -> bool {
+    let platform = Platform::detect();
+    cfg!(target_os = "macos")
+        && (SignInBrowser::load() == SignInBrowser::InApp
+            || chosen_executable(
+                platform,
+                directories::BaseDirs::new()
+                    .as_ref()
+                    .map(|dirs| dirs.home_dir()),
+            )
+            .is_none())
 }
 
 /// Chromium and Firefox browsers on this machine, Chromium first.
@@ -292,8 +317,9 @@ fn is_app_bundle(path: &Path) -> bool {
 
 /// The executable of a macOS app bundle, from `CFBundleExecutable` in its Info.plist.
 fn app_bundle_executable(bundle: &Path) -> Option<PathBuf> {
-    let plist = plist_json(&bundle.join("Contents/Info.plist"))?;
-    let executable = bundle_executable_name(plist["CFBundleExecutable"].as_str()?)?;
+    let plist = plist_dict(&bundle.join("Contents/Info.plist"))?;
+    let executable =
+        bundle_executable_name(plist.get("CFBundleExecutable").and_then(Value::as_string)?)?;
     Some(bundle.join("Contents/MacOS").join(executable))
 }
 
@@ -487,33 +513,32 @@ fn system_default(platform: Platform, installed: &[InstalledBrowser]) -> Option<
     }
 }
 
-fn plist_json(path: &Path) -> Option<Value> {
+fn plist_dict(path: &Path) -> Option<Dictionary> {
     if !path.is_file() {
         return None;
     }
-    let output = Command::new("plutil")
-        .args(["-convert", "json", "-o", "-"])
-        .arg(path)
-        .output()
-        .ok()?;
-    serde_json::from_slice(&output.stdout).ok()
+    Value::from_file(path).ok()?.into_dictionary()
 }
 
 fn macos_default_bundle_id() -> Option<String> {
     let home = directories::BaseDirs::new()?.home_dir().to_path_buf();
     let handlers = home
         .join("Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist");
-    handler_bundle_id(&plist_json(&handlers)?)
+    handler_bundle_id(&plist_dict(&handlers)?)
 }
 
 /// The app LaunchServices opens https links with, falling back to http.
-fn handler_bundle_id(handlers: &Value) -> Option<String> {
-    let entries = handlers["LSHandlers"].as_array()?;
+fn handler_bundle_id(handlers: &Dictionary) -> Option<String> {
+    let entries = handlers.get("LSHandlers").and_then(Value::as_array)?;
     ["https", "http"].iter().find_map(|scheme| {
         entries
             .iter()
-            .find(|entry| entry["LSHandlerURLScheme"] == *scheme)?["LSHandlerRoleAll"]
-            .as_str()
+            .filter_map(Value::as_dictionary)
+            .find(|entry| {
+                entry.get("LSHandlerURLScheme").and_then(Value::as_string) == Some(*scheme)
+            })?
+            .get("LSHandlerRoleAll")
+            .and_then(Value::as_string)
             .map(str::to_owned)
     })
 }
@@ -525,8 +550,9 @@ fn bundle_id(executable: &Path) -> Option<String> {
     if !info.is_file() {
         return None;
     }
-    plist_json(&info)?["CFBundleIdentifier"]
-        .as_str()
+    plist_dict(&info)?
+        .get("CFBundleIdentifier")
+        .and_then(Value::as_string)
         .map(str::to_owned)
 }
 
@@ -561,8 +587,6 @@ fn desktop_entry_match<'a>(
 mod tests {
     use std::ffi::OsString;
 
-    use serde_json::json;
-
     use super::*;
 
     #[test]
@@ -592,16 +616,58 @@ mod tests {
 
     #[test]
     fn reads_the_https_handler() {
-        let handlers = json!({"LSHandlers": [
-            {"LSHandlerContentType": "public.html", "LSHandlerRoleAll": "com.apple.safari"},
-            {"LSHandlerURLScheme": "http", "LSHandlerRoleAll": "org.mozilla.firefox"},
-            {"LSHandlerURLScheme": "https", "LSHandlerRoleAll": "app.zen-browser.zen"},
-        ]});
+        let entry = |pairs: &[(&str, &str)]| {
+            let mut dict = Dictionary::new();
+            for (key, value) in pairs {
+                dict.insert((*key).to_owned(), Value::String((*value).to_owned()));
+            }
+            Value::Dictionary(dict)
+        };
+        let mut handlers = Dictionary::new();
+        handlers.insert(
+            "LSHandlers".to_owned(),
+            Value::Array(vec![
+                entry(&[
+                    ("LSHandlerContentType", "public.html"),
+                    ("LSHandlerRoleAll", "com.apple.safari"),
+                ]),
+                entry(&[
+                    ("LSHandlerURLScheme", "http"),
+                    ("LSHandlerRoleAll", "org.mozilla.firefox"),
+                ]),
+                entry(&[
+                    ("LSHandlerURLScheme", "https"),
+                    ("LSHandlerRoleAll", "app.zen-browser.zen"),
+                ]),
+            ]),
+        );
         assert_eq!(
             handler_bundle_id(&handlers).as_deref(),
             Some("app.zen-browser.zen")
         );
-        assert_eq!(handler_bundle_id(&json!({"LSHandlers": []})), None);
+
+        let mut empty = Dictionary::new();
+        empty.insert("LSHandlers".to_owned(), Value::Array(Vec::new()));
+        assert_eq!(handler_bundle_id(&empty), None);
+
+        // Verify both XML and binary plist files parse through plist_dict.
+        let dir = tempfile::tempdir().unwrap();
+        let xml_path = dir.path().join("handlers.xml.plist");
+        Value::Dictionary(handlers.clone())
+            .to_file_xml(&xml_path)
+            .unwrap();
+        assert_eq!(
+            handler_bundle_id(&plist_dict(&xml_path).unwrap()).as_deref(),
+            Some("app.zen-browser.zen")
+        );
+        let bin_path = dir.path().join("handlers.bin.plist");
+        Value::Dictionary(handlers)
+            .to_file_binary(&bin_path)
+            .unwrap();
+        assert_eq!(
+            handler_bundle_id(&plist_dict(&bin_path).unwrap()).as_deref(),
+            Some("app.zen-browser.zen")
+        );
     }
 
     #[test]
@@ -1010,7 +1076,7 @@ mod tests {
         assert_eq!(bundle_executable_name("bin/zen"), None);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn reads_a_macos_bundle_info_plist() {
         let directory = tempfile::tempdir().unwrap();
@@ -1038,6 +1104,7 @@ mod tests {
     #[test]
     fn parses_the_saved_choice() {
         assert_eq!(SignInBrowser::parse(" \n"), SignInBrowser::Automatic);
+        assert_eq!(SignInBrowser::parse(IN_APP), SignInBrowser::InApp);
         assert_eq!(
             SignInBrowser::parse("/Applications/Zen.app/Contents/MacOS/zen\n"),
             SignInBrowser::Program(PathBuf::from("/Applications/Zen.app/Contents/MacOS/zen"))

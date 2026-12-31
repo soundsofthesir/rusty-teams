@@ -11,9 +11,9 @@ use super::call_notice::expiry_words;
 use super::message_row::{deleted_text, policy_texts};
 use super::translation_line::translation_words;
 use crate::data::Directory;
-use crate::i18n::{tr, tr_with};
+use crate::i18n::tr;
 use crate::reaction_model::chip_tooltip;
-use crate::render::blocks::Block;
+use crate::render::{Block, blocks_words};
 use crate::rows::{
     CallCard, Delivery, MessageRow, ReactionChip, RecapCard, Receipt, RepliedIn, ScheduledState,
     ThreadSummary, reaction_text,
@@ -101,6 +101,21 @@ fn content(row: &MessageRow, cards: Vec<String>, directory: &Directory) -> Strin
     ])
 }
 
+/// What the message itself says, without the message it answers.
+pub(super) fn own_words(row: &MessageRow) -> String {
+    let own = row.blocks.iter();
+    let own: Vec<Block> = own
+        .filter(|block| !matches!(block, Block::Reply { .. }))
+        .cloned()
+        .collect();
+    let words = blocks_words(&own);
+    if !words.is_empty() {
+        return words;
+    }
+    let names = row.files.iter().map(|file| file.name.clone());
+    joined(names.chain(row.images.iter().map(image_label)))
+}
+
 pub(super) fn replied_label(replied: &RepliedIn) -> String {
     let intro = tr("state.replies.replied_in_thread");
     format!("{intro} {}", replied.preview)
@@ -127,68 +142,6 @@ fn importance_words(importance: MessageImportance) -> String {
         MessageImportance::High => tr("state.delivery.important"),
         MessageImportance::Urgent => tr("state.delivery.urgent"),
     }
-}
-
-fn blocks_words(blocks: &[Block]) -> String {
-    lines(blocks.iter().map(block_words), "\n")
-}
-
-fn block_words(block: &Block) -> String {
-    match block {
-        Block::Paragraph(inline) | Block::Heading { inline, .. } => inline.spoken_text(),
-        Block::Code { code, .. } | Block::CodeLine { code } => code.clone(),
-        Block::Quote(children) | Block::Indent { children, .. } => blocks_words(children),
-        Block::Reply { children, .. } => quoted_message(children),
-        Block::List {
-            ordered,
-            start,
-            items,
-        } => {
-            let items = items.iter().zip(*start..).map(|(item, number)| {
-                let words = blocks_words(item);
-                if *ordered {
-                    format!("{number}. {words}")
-                } else {
-                    words
-                }
-            });
-            lines(items, "\n")
-        }
-        Block::Table { rows, .. } => {
-            let rows = rows
-                .iter()
-                .map(|row| lines(row.iter().map(|cell| cell.inline.spoken_text()), ", "));
-            lines(rows, "\n")
-        }
-        Block::Rule | Block::Image { .. } => String::new(),
-    }
-}
-
-/// Teams puts the author of the quoted message in bold on its first line.
-fn quoted_message(children: &[Block]) -> String {
-    let words = blocks_words(children);
-    if !starts_bold(children) {
-        return words;
-    }
-    let (author, message) = words.split_once('\n').unwrap_or((&words, ""));
-    let intro = tr_with("composer.render.replying_to", &[("name", author)]);
-    joined([intro, message.to_owned()])
-}
-
-fn starts_bold(blocks: &[Block]) -> bool {
-    let Some(Block::Paragraph(first_line)) = blocks.first() else {
-        return false;
-    };
-    let name = first_line.segments.first();
-    name.is_some_and(|segment| segment.style.bold)
-}
-
-fn lines(lines: impl Iterator<Item = String>, between: &str) -> String {
-    let lines: Vec<String> = lines
-        .map(|line| line.trim().to_owned())
-        .filter(|line| !line.is_empty())
-        .collect();
-    lines.join(between)
 }
 
 fn attachments(row: &MessageRow, cards: Vec<String>, directory: &Directory) -> String {
@@ -328,6 +281,19 @@ mod tests {
             cards.map(Option::unwrap_or_default).collect(),
             &Directory::default(),
         )
+    }
+
+    #[test]
+    fn a_reply_is_named_by_its_own_words() {
+        let _english = locale_test_lock();
+        let quoted = "<blockquote itemtype=\"http://schema.skype.com/Reply\" itemid=\"1\">\
+                      <strong>Ann</strong><p>Lunch?</p></blockquote>";
+        let mut row = row_of(&format!("{quoted}<p>Sure</p>"));
+        assert!(matches!(row.blocks[0], Block::Reply { .. }));
+        assert_eq!(own_words(&row), "Sure");
+        row.blocks.truncate(1);
+        row.images = vec![picture("image")];
+        assert_eq!(own_words(&row), "Image");
     }
 
     fn row_of(html: &str) -> MessageRow {

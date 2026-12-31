@@ -56,6 +56,7 @@ search_page:
   channel: "Канал"
   clear: "Очистити"
   clear_all: "Очистити все"
+  did_you_mean: "Можливо, ви мали на увазі %{suggestion}?"
   file_type: "Тип файлу"
   modified_by: "Автор змін"
   text_file: "Текстовий файл"
@@ -85,9 +86,13 @@ settings:
     browser: "Браузер"
   search:
     no_results: Параметрів не знайдено
+  accounts:
+    org_in_use: "Зараз ви використовуєте цю організацію. Щоб вимкнути її, перейдіть до іншої."
+    org_detail: "Відображати цю організацію в списку організації та отримувати сповіщення"
   nav:
     files: "Файли та посилання"
     general: Загальні
+    accounts: "Облікові записи та організації"
     privacy: "Конфіденційність"
     notifications: Сповіщення та дії
     appearance: "Зовнішній вигляд і спеціальні можливості"
@@ -111,6 +116,10 @@ settings:
     incoming_noise_detail: "Прибирає фоновий шум із голосів, які ви чуєте. Музика та спільний звук комп’ютера звучать гірше"
     off_in_music_mode: "Вимкнено, поки ввімкнено музичний режим"
     auto_framing: "Автоматичне кадрування"
+    green_screen: "Зелений екран"
+    green_screen_detail: "Увімкніть Зелений екран, щоб покращити вигляд під час використання віртуального фону."
+    screen_color: "Який фоновий колір ви використовуєте?"
+    pick_screen_color: "Вибрати колір"
     camera_in_use: "Камера зайнята викликом"
     music_mode_detail: "Лишає придушення відлуння, решту вимикає"
     report: "Зберігати тестовий звіт після кожного виклику"
@@ -185,11 +194,13 @@ settings:
     chat_list: "СПИСОК ЧАТІВ"
     chats: "ЧАТИ"
     diagnostics: "ДІАГНОСТИКА"
+    email: "ЕЛЕКТРОННА ПОШТА"
     install: "ВСТАНОВЛЕННЯ"
     meetings_and_calls: "НАРАДИ Й ВИКЛИКИ"
     out_of_office: "ПОЗА ОФІСОМ"
     people: "ЛЮДИ"
     ringtones: "МЕЛОДІЇ ДЗВІНКА"
+    call_handling: "ОБРОБКА ВИКЛИКІВ"
     captions: "СУБТИТРИ ТА СТЕНОГРАМИ"
     server: "СЕРВЕР"
     teams_and_channels: "КОМАНДИ Й КАНАЛИ"
@@ -314,6 +325,7 @@ settings:
     sign_in_browser_detail: "Teams працює в окремому профілі цього браузера, прихованому після входу. «Автоматично» бере ваш типовий браузер, якщо він на основі Chromium або Firefox. Зміна перезапускає застосунок."
     sign_in_browser_port_note: "Цей браузер залишає відкритим локальний порт налагодження, який інші програми на цьому комп’ютері можуть використовувати для керування сеансом Teams. Браузер на основі Chromium цього не робить."
     sign_in_browser_automatic: Автоматично
+    sign_in_browser_in_app: "У програмі (WebKit)"
     sign_in_browser_other: Інший браузер…
     sign_in_browser_path: Шлях до браузера
     sign_in_browser_path_detail: "Шлях до виконуваного файлу браузера на основі Firefox або Chromium чи до пакета .app macOS. Використовуйте для браузера на іншому диску або поза переглянутими папками."
@@ -382,18 +394,29 @@ settings:
     hide_in_calls_detail: Без спливних повідомлень, поки триває виклик
     position: Розташування на екрані
     position_detail: Кут основного екрана
+    stay: "Закрити сповіщення через визначений час"
+    stay_detail: "Автоматично: 6 секунд, згадки 10"
+    stay_automatic: "Автоматично"
+    stay_seconds: "%{count} секунд"
+    stay_minute: "1 хвилина"
+    stay_minutes: "%{count} хвилин"
+    size: "Розмір"
+    size_comfy: "Зручно"
+    size_compact: "Компактно"
     test: Тестове сповіщення
     test_detail: Показує спливне сповіщення з налаштуваннями вище
-    system_notifications: Використовувати системні сповіщення для повідомлень
+    system_notifications: Використовувати системні сповіщення
     system_notifications_detail: Дозвольте сповіщення в налаштуваннях системи та надішліть тест нижче.
     unread_badge: Показувати кількість непрочитаних повідомлень на піктограмі
     send_test: Надіслати тестове сповіщення
     notification_sound: Звук сповіщення
     urgent_sound: Звук термінового сповіщення
     chat_messages: "Сповіщення про повідомлення чату"
-    meeting_chats: "Сповіщення чатів нарад"
+    accepted_meetings: "Сповіщення чату нарад про прийняті мною запрошення"
+    open_meetings: "Сповіщення чату нарад про позначені як \"Під питанням\" або \"Без відповіді\""
     event_invites: "Надіслані мені нові запрошення, оновлення та скасування"
     event_forwards: "Коли користувачі пересилають наради, організовані мною"
+    missed_activity_emails: "Електронні листи про пропущені заходи"
     likes_reactions: "Відмітки \"Подобається\" та реакції"
     teams_channels: "Команди та канали"
     show_preview: "Показати попередній перегляд повідомлення"
@@ -452,6 +475,10 @@ settings:
     manage_vips_detail: "Ви можете отримувати сповіщення від VIP-контактів (дуже важливих людей), навіть коли ваш статус – \"Не турбувати\"."
     in_reports: "Ідентифікувати мене у звітах про присутність"
     in_reports_detail: "Надайте організатору наради або події інформацію про свою присутність."
+    location: "Керувати моїм робочим розташуванням"
+    location_detail: "Автоматично встановлювати моє розташування на всіх пристроях під час підключення до мереж і пристроїв моєї організації."
+    location_hidden: "Не вдається автоматично встановити ваше робоче розташування на цьому пристрої. Увімкніть дозволи для розташування ОС для Rusty Teams. Після цього перезапустіть Rusty Teams, щоб застосувати зміни."
+    location_open: "Відкрити параметри конфіденційності розташування операційної системи"
   chats:
     unblock: "Розблокувати"
     no_blocked: "Немає заблокованих контактів"
@@ -490,6 +517,10 @@ settings:
     read_receipts_detail: "Повідомляйте людям, що ви бачили їхні повідомлення, і знайте, коли вони побачили ваші. Закрийте й знову відкрийте вікна чатів, щоб налаштування набуло чинності в них."
   calls:
     ringtones: Мелодії дзвінка
+    second_call: "Коли ви розмовляєте по телефону та отримуєте інший виклик"
+    second_call_busy: "Відтворити сигнал \"Зайнято\""
+    second_call_ring: "Дозволити нові виклики на мій телефон"
+    second_call_redirect: "Переспрямувати як виклик без відповіді"
     identify_me_in_captions: "Автоматично визначати моє ім'я в субтитрах у реальному часі та стенограмах"
     identify_me_in_captions_detail: "Ваше ім'я відображається поруч із вашими словами в субтитрах у реальному часі та стенограмах. Вимкніть, щоб приховати своє ім'я в Teams."
     identify_me_loading: "Завантаження з вашого облікового запису Teams..."
@@ -502,14 +533,16 @@ settings:
     alert_feed_banner: "Відображати в розділі \"Активність і банер\""
     density_comfy: "Просторо"
     density_compact: "Компактно"
+    emails_immediately: "Якомога швидше"
+    emails_10_minutes: "Кожні 10 хвилин"
+    emails_hourly: "Раз на годину"
+    emails_8_hours: "Кожні 8 годин"
+    emails_daily: "Щодня"
     enter_new_line: "Почати новий рядок (щоб надіслати, виберіть «Надіслати» або натисніть Ctrl+Enter)."
     enter_send: "Надіслати повідомлення"
     meeting_mute: "Вимкнути звук"
-    meeting_mute_detail: "Не надсилати сповіщення про наради."
     meeting_mute_until_join: "Вимкнути сповіщення, доки я не приєднаюсь або не надішлю повідомлення"
     meeting_unmute: "Увімкнути звук"
-    meeting_unmute_detail: "Надсилати сповіщення про всі наради."
-    meeting_until_join_detail: "Надсилати сповіщення, лише якщо я приєднуюся до наради або надсилаю повідомлення."
     preset_all: "Усі дії"
     preset_all_detail: "Нові повідомлення, реакції та всі згадки"
     preset_custom: "Користувацькі"
@@ -613,6 +646,17 @@ rail:
   outlook: Outlook
   calls: Виклики
   agents: Агенти
+  other_orgs: "Дії в інших облікових записах й організаціях"
+  unread_chats: "Непрочитані повідомлення в чаті"
+  unread_channels: "Команди та канали"
+  switch_org: "Перейти"
+  pin_org: "Закріпити цю організацію"
+  unpin_org: "Відкріпити цю організацію"
+  pins_full: "Закріплено максимальну кількість осередків. Відкріпіть один із них, щоб додати інший."
+  all_activity: "Переглянути всі дії"
+  caught_up: "Ви все переглянули!"
+  org_signed_out: "Щоб переглянути нові дії, потрібно ввійти в цю організацію або Teams."
+  current_org: "Поточна організація"
   shortcut_activity: Відкрити «Дії»
   shortcut_chats: Показати чати
   shortcut_channels: Показати канали
@@ -724,6 +768,8 @@ tray:
   up_next: "Далі"
   now: "Зараз"
   back_to_meeting: Повернутися до наради
+  return: "Повернутися"
+  return_to_call: "Повернутися до виклику з контактом %{actor}"
   open: Відкрити
   quit: Вийти
   do_not_disturb: Не турбувати
@@ -798,6 +844,7 @@ install:
   update_available_body: "Доступна версія Rusty Teams %{version}. У вас %{current}."
   update_now: Оновити
   update_downloading: "Завантаження %{version}... %{percent}%"
+  update_started: "Завантаження %{version}..."
   hide: Приховати
   update_ready_title: Оновлення готове
   update_ready_body: "%{version} завантажено. Перезапустіть Rusty Teams, щоб завершити оновлення."
@@ -867,12 +914,16 @@ calls:
     call_transferred: Виклик переадресовано
     call_transferred_to: "Виклик переадресовано: %{name}"
     hand_raised: "Вашу руку піднято"
+    role_presenter: "Ви доповідач. Ви можете ділитися матеріалами та координувати нараду."
+    role_attendee: "Вашу роль змінено на учасника"
+    role_organizer: "Вашу роль змінено. Тепер ви співорганізатор і можете керувати нарадою."
     pick_background_picture: "Виберіть зображення JPG або PNG"
     transfer_failed: Переадресація не вдалася
     recording_join_failed: Служба запису не змогла приєднатися
     echo_test_failed: Не вдалося розпочати тестовий виклик
     captions_join_failed: Служба субтитрів не змогла приєднатися
     caption_language_failed: Не вдалося змінити мову мовлення
+    second_call_save_failed: "Не вдалося зберегти ваші налаштування. Спробуйте ще раз."
     caption_attribution_save_failed: "Не вдалося оновити визначення імені в субтитрах"
     camera_start: "Не вдалося увімкнути камеру: %{detail}"
     camera_restart: "Не вдалося перезапустити камеру: %{detail}"
@@ -919,6 +970,7 @@ calls:
     spotlight_failed: Не вдалося виділити цю людину
     stop_spotlight_failed: Не вдалося зняти виділення
     meeting_timer_failed: "Не вдалося оновити таймер наради"
+    listen_to_failed: "Не вдалося змінити мову усного перекладу"
     no_chat: "Чату з цією людиною ще немає"
     bad_meeting_id: "Введіть ідентифікатор наради із запрошення."
     consult_hung_up: "%{name}: виклик завершено"
@@ -949,6 +1001,7 @@ calls:
     details: "Відомості про виклик"
     title: Виклики
     history: Історія
+    filter_history: "Відфільтруйте за іменем або номером"
     speed_dial: Швидкий набір
     speed_dial_empty: "Додайте користувачів до швидкого набору."
     expired: "Записи минулих журналів недоступні. Стара історія викликів видаляється через політику збереження вашої організації."
@@ -967,6 +1020,18 @@ calls:
     list_view: "Подання списком"
     minimize_preview: "Зменшити попередній перегляд"
     expand_preview: "Розгорнути попередній перегляд"
+    more: "Додатково"
+    camera: "Вміст із камери"
+    camera_yours: "Вміст із камери"
+    camera_detail: "Використовуйте камеру, щоб поділитися фізичним документом, дошкою в кімнаті тощо."
+    camera_whiteboard: "Дошка Whiteboard"
+    camera_document: "Документ"
+    camera_video: "Відео"
+    camera_content_type: "Тип вмісту"
+    camera_rotate: "Повернути"
+    camera_document_hint: "Помістіть документ в об'єктив камери для документів або веб-камери."
+    camera_whiteboard_hint: "Щоб виявити камеру, наведіть її на найближчу дошку."
+    camera_edges_found: "Виявлено краї"
   breakout:
     action_failed: "Не вдалося виконати."
     add: "Додати кімнату"
@@ -1015,6 +1080,9 @@ calls:
     call_options: Параметри виклику
     meet_now: "Миттєва нарада"
     stop_sharing: Зупинити поширення
+    pause_sharing: "Призупинити спільний доступ"
+    resume_sharing: "Відновити спільний доступ"
+    sharing_paused: "Спільний доступ призупинено"
     raise_hand: Підняти руку
     lower_hand: Опустити руку
     end_meeting_for_all: Завершити нараду для всіх
@@ -1048,6 +1116,8 @@ calls:
     you_spoke: "Ми помітили, що ви говорили."
     keep_hand: "Залишити піднятою"
     five_minutes_left: "На нараді залишилося 5 хвилин."
+    spotlighted: "Ваше відео закріплено. Ваше відео в центрі уваги для всіх учасників наради."
+    no_longer_spotlighted: "Ваше відео більше не закріплено"
     hand_position: "Рука №%{position}"
     reconnecting: Повторне з’єднання...
     microphone: Мікрофон
@@ -1073,7 +1143,9 @@ calls:
     soft_focus: М’який фокус
     background: Фон
     background_none: Немає
-    background_blur: Розмиття
+    background_standard_blur: "Стандартне розмиття"
+    background_portrait_blur: "Портретне розмиття"
+    green_screen_settings: "Параметри зеленого екрана"
     add_image: Додати зображення...
     mic: Мікрофон
     camera: Камера
@@ -1100,6 +1172,8 @@ calls:
     search_room: "Пошук кімнати"
     rooms_failed: "Не вдалося завантажити кімнати"
     rooms_none: "Кімнат не знайдено"
+    nearby_rooms: "Кімнати поблизу"
+    turn_on_bluetooth: "Увімкніть Bluetooth, щоб автоматично знаходити кімнати поблизу."
     room_audio_hint: "Ваш пристрій приєднається без звуку, щоб мікрофон і динаміки обслуговувала кімната."
   join_dialog:
     title: "Приєднатися до наради за ідентифікатором"
@@ -1239,6 +1313,9 @@ calls:
     size_large: "Великий"
     position_bottom: "Знизу"
     position_top: "Згори"
+    color_black: "Чорний"
+    color_white: "Білий"
+    color_aqua: "Темно-бірюзовий"
     layout_gallery: "Галерея"
     layout_speaker: "Мовець"
     layout_content: "Фокус на вмісті"
@@ -1330,6 +1407,7 @@ calls:
     no_missed: "Немає пропущених викликів"
     no_incoming: "Немає вхідних викликів"
     no_outgoing: "Немає вихідних викликів"
+    no_match: "Викликів не знайдено"
     audio_computer: "Звук комп’ютера"
     audio_room: "Звук кімнати"
     audio_none: "Не використовувати звук"
@@ -1386,6 +1464,11 @@ calls:
     bypass_lobby: "Хто може оминати фойє"
     chat: "Чат наради"
     co_organizers: "Співорганізатори"
+    interpretation: "Увімкнути переклад мовлення"
+    interpreters: "Перекладачі"
+    interpreters_need_people: "Щоб призначити перекладачів, спочатку додайте учасників до наради."
+    source_language: "Вихідна мова"
+    target_language: "Цільова мова"
     choice:
       default: "Типовий"
       everyone: "Усі"
@@ -1400,6 +1483,7 @@ calls:
       people_in_my_org_and_trusted_orgs: "Люди з моєї та довірених організацій"
       people_in_my_org_no_guests: "Люди з моєї організації, без гостей"
       specific_people: "Певні учасники"
+    facilitator: "Facilitator"
     loading: "Завантаження параметрів наради..."
     no_label: "Немає"
     label_reason_title: "Потрібне обґрунтування"
@@ -1417,6 +1501,8 @@ calls:
     saving: "Збереження..."
     title: "Параметри наради"
   timer:
+    minutes: "Хвилини"
+    seconds: "Секунди"
     menu_item: "Таймер"
     start: "Почати"
     pause: "Пауза"
@@ -1426,6 +1512,13 @@ calls:
     add_1_min: "+1 хв"
     add_5_min: "+5 хв"
     add_10_min: "+10 хв"
+  interpretation:
+    title: "Мовна інтерпретація"
+    available: "Доступна інтерпретація наживо"
+    choose_detail: "Виберіть мову для прослуховування наради."
+    choose: "Виберіть мову інтерпретації"
+    listen_in: "Прослухати нараду в"
+    original: "Вихідний звук"
   organizer:
     admit_all: "Впустити всіх"
     allow_camera: "Дозволити камеру"
@@ -1441,11 +1534,15 @@ calls:
     hide_for_me: "Приховати для мене"
     hold: "Поставити на утримання"
     lobby_view: "Переглянути"
+    lobby_mute: "Вимкнути сповіщення"
+    lobby_muted: "Звук сповіщень щодо фойє вимкнено до кінця наради."
     lobby_many: "Людей у фойє: %{count}"
     lobby_one: "1 людина чекає у фойє"
     make_attendee: "Зробити учасником"
     make_presenter: "Зробити доповідачем"
     more: Додатково
+    mute_notifications: "Вимкнути сповіщення"
+    allow_notifications: "Дозволити сповіщення"
     mute: "Вимкнути звук"
     pin_for_me: "Закріпити для мене"
     remove_detail: "Людина вийде з виклику й зможе повернутися, лише приєднавшись знову."
@@ -1461,6 +1558,8 @@ calls:
     unpin: "Відкріпити"
     whiteboard: "Дошка"
   people:
+    camera_on: "Камеру ввімкнено"
+    muted: "Мікрофон вимкнено"
     guest: "Гість"
     unverified: "Не перевірено"
     admit_all: "Впустити всіх"
@@ -1496,11 +1595,15 @@ calls:
     surprised: "Здивування"
   recap:
     content: "Вміст"
+    new_window: "Відкрити зведення наради в новому вікні"
     expires_many: "Термін спливає через %{count} дн."
     expires_one: "Термін спливає через 1 день"
     view: "Переглянути зведення"
   record:
+    background_color: "Колір фону"
     captions_settings: "Налаштування субтитрів"
+    filter_profanity: "Фільтрувати ненормативну лексику"
+    height: "Висота"
     label: "Записати та транскрибувати"
     position: "Розташування"
     show_transcript: "Показати стенограму"
@@ -1529,11 +1632,32 @@ calls:
     no_match: "Жоден запис не відповідає пошуку."
     search: "Пошук у стенограмі"
     title: "Транскрипт"
+  together:
+    needs_people: "Від 4 осіб"
+    title: "Режим спільного простору"
+    apply: "Застосувати"
+    for_all: "Вибрати режим спільного простору для всіх"
+    applied_by: "Користувач %{name} вибрав режим спільного простору для всіх"
+    applied_for_all: "Режим спільного простору застосовується для всіх"
+    change_scene: "Зміна фону"
+    choose_scene: "Виберіть оформлення"
+    confirm_title: "Увімкнути спільне подання режиму спільного простору?"
+    confirm_detail: "Подання учасників також буде змінено на режим спільного простору."
+    scene_detail: "Коли ви застосовуєте нову сцену, ця сцена зміниться для всіх."
+    scene_changed: "Ви змінили оформлення для всіх користувачів."
+    scene_changed_by: "%{name} змінив(ла) оформлення."
+    scene_failed: "Не вдалося застосувати оформлення. Спробуйте ще раз пізніше."
+    unavailable: "Режим \"Разом\" наразі недоступний."
+    for_all_failed: "Не вдалося вибрати режим спільного простору для всіх. Повторіть спробу."
+    stop_for_all_failed: "Не вдалося скасувати режим спільного простору для всіх. Повторіть спробу."
+    stopped: "Режим спільного простору зупинено"
+    turn_on: "Увімкнути"
   view:
     chat_bubbles: "Бульбашки чату"
     hide_me: "Приховати мене"
     label_changed: "Нараду змінено на %{label}"
     hide_no_video: "Приховати людей без відео"
+    gallery_on_top: "Показати галерею вгорі"
     hide_timer: "Приховати таймер наради"
     layout: "Макет"
     only_while_sharing: "Лише під час демонстрації"
@@ -1578,6 +1702,7 @@ calendar:
     open_in_google: Відкрити в Google Calendar
     email_guests: Написати гостям
     canceled_prefix: "Скасовано: "
+    remove_event: "Видалити подію"
     no_title: (Без назви)
     forward: "Переслати"
     forward_occurrence: "Переслати цю подію"
@@ -1596,6 +1721,8 @@ calendar:
     previous_day: Перейти до попереднього дня
     previous_week: Перейти до попереднього тижня
     previous_month: Перейти до попереднього місяця
+    collapse_all_day: "Згорнути розділ подій на весь день"
+    expand_all_day: "Розгорнути розділ подій на весь день"
     next_day: Перейти до наступного дня
     next_week: Перейти до наступного тижня
     next_month: Перейти до наступного місяця
@@ -1902,6 +2029,7 @@ status_menu:
   view_account: Переглянути обліковий запис
   sign_out: "Вийти"
   switch_account: Змінити обліковий запис
+  add_account: "Додати інший обліковий запис"
   set_status_message: Указати опис стану
   resume_notifications: Відновити сповіщення
   chat_list: Список чатів
@@ -1932,6 +2060,7 @@ sidebar:
   mark_all_read_question: "Позначити все в цьому списку як прочитане?"
   mark_all_read_detail: "Цю дію не можна скасувати."
   collapse_all: Згорнути всі розділи
+  expand_all: Розгорнути всі розділи
   hidden_teams: Приховані команди
   shared_channel: "Спільний канал"
   shared_with_other_orgs: "Доступ до цього каналу надано учасникам з інших організацій"
@@ -1968,11 +2097,13 @@ sidebar:
   create_team: "Створити команду"
   join_team: "Приєднатися до команди"
   new_message: Нове повідомлення
+  new_storyline_post: "Новий допис у Storyline"
   new_items: Нові елементи
   notifications: Сповіщення
   notify_banner_activity: Банер і «Дії»
   notify_activity_only: Лише «Дії»
   notify_off: "Вимкнено"
+  notify_title: "Параметри сповіщень для каналу"
   include_thread_replies: "Включити відповіді в розмові"
   filter:
     placeholder: "Фільтрувати за іменем користувача або чату"
@@ -2124,6 +2255,7 @@ shortcuts:
     insert_link: "Вставити посилання"
     italic: "Курсив"
     join_the_meeting_from_its_reminder: "Приєднатися до наради з нагадування"
+    open_the_meeting_chat_from_its_reminder: "Відкрити чат наради з нагадування"
     jump_to_last_read_or_newest_message: "Перейти до останнього прочитаного або найновішого повідомлення"
     keyboard_shortcuts: "Комбінації клавіш"
     mute_or_unmute: "Вимкнути або увімкнути мікрофон"
@@ -2138,6 +2270,7 @@ shortcuts:
     open_saved: "Відкрити «Збережені»"
     open_the_lobby_list: "Відкрити список фойє"
     open_the_share_menu_or_stop_sharing: "Відкрити меню демонстрації або зупинити демонстрацію"
+    go_to_the_sharing_toolbar: "Перейти до панелі інструментів демонстрації"
     pan_shared_content_up: "Перемістити спільний вміст вгору"
     pan_shared_content_down: "Перемістити спільний вміст вниз"
     pan_shared_content_left: "Перемістити спільний вміст ліворуч"
@@ -2238,6 +2371,7 @@ video_viewer:
   failed: "Не вдалося відтворити відео: %{detail}"
 group_picture:
   change_picture: Змінити зображення
+  remove_picture: "Видалити зображення"
   wrong_type: Виберіть зображення PNG або JPEG.
   too_large: Виберіть зображення розміром до 4 МБ.
   unreadable: "Це зображення не можна використати. Виберіть інше."
@@ -2279,6 +2413,7 @@ conversation:
     shared: Спільні
     chat: Чат
     recap: "Зведення"
+    storyline: Storyline
   details:
     open_channel: Відкрити відомості про канал
     close_channel: Закрити відомості про канал
@@ -2305,6 +2440,7 @@ conversation:
     new: "Нова гілка"
     send_to: "Надіслати до: лише гілка"
     send_to_both: "Надіслати до: гілка та чат"
+    send_to_both_channel: "Надіслати до: гілка та канал"
     close: "Закрити гілку"
   header:
     back_to_channel: Назад до каналу
@@ -2314,11 +2450,14 @@ conversation:
     taking_longer: Це триває довше, ніж зазвичай ...
     loading_messages: Завантаження повідомлень ...
     external: "Зовнішній"
+    external_group_tooltip: "У цій групі є учасники, які не належать до вашої організації."
     more_channel: "Додаткові параметри каналу"
     more_chat: "Додаткові параметри чату"
     schedule_meeting: "Запланувати нараду"
   pin:
     fallback: Закріплене повідомлення
+    previous: "Попереднє закріплене повідомлення"
+    next: "Наступне закріплене повідомлення"
     unpin_for_everyone: Відкріпити для всіх
     position: "%{position} з %{total}"
   deleted_tombstone: Це повідомлення видалено.
@@ -2350,6 +2489,7 @@ conversation:
     new_chat: "Відпустіть, щоб прикріпити до нового чату"
     new_chat_detail: "%{files}. Зображення потраплять у повідомлення. Файли можна буде додати, коли чат з’явиться."
   notice:
+    message_too_large: "Повідомлення завелике для надсилання."
     add_person: "Спершу додайте хоча б одну людину"
     create_failed: "Не вдалося створити чат."
     delete_failed: "Не вдалося видалити: %{error}"
@@ -2452,6 +2592,26 @@ proposal:
   revision_unheard: "%{agent} не підключений: %{feedback}"
   write_myself: "Написати самостійно"
 composer:
+  clip:
+    camera: "Камера"
+    windows: "Windows"
+    screens: "Екрани"
+    uploading: "Передавання..."
+    source: "Джерело"
+    microphone: "Мікрофон"
+    play: "Відтворити"
+    pause: "Призупинити"
+    add: "Додати"
+    in_call: "Створення запису недоступне під час нарад і викликів"
+    retake: "Зняти ще раз"
+    stop: "припинити записування"
+    start: "Почати записування"
+    title: "Записування відеокліпу"
+    name: "Відеокліп"
+    trim: "Обрізати кліп"
+    not_added: "Відеокліп не додано: %{detail}"
+    pick: "Виберіть у вікні системи, що записувати."
+    silent: "Мікрофон не передав звук, тому кліп без звуку."
   alt:
     title: "Додати текст заміщення"
     edit: "Редагувати текст заміщення"
@@ -2468,6 +2628,7 @@ composer:
   placeholder: Введіть повідомлення
   message_to: "Повідомлення для %{name}"
   reply_in_thread: "Відповісти у розмові"
+  enter_hint: "%{key} починає новий рядок."
   spelling:
     finding_suggestions: "Пошук пропозицій..."
     no_suggestions: "Немає пропозицій"
@@ -2477,6 +2638,8 @@ composer:
     copy: "Копіювати"
     paste: "Вставити"
     select_all: "Вибрати все"
+    edit_link: "Редагувати посилання"
+    remove_link: "Видалити посилання"
   attach:
     attach_failed: "Не вдалося вкласти %{name}."
     button: "Вкласти файл"
@@ -2575,6 +2738,8 @@ composer:
     more: "Інші параметри"
     link_apply: "Застосувати"
     link_invalid: "Лише посилання http, https і mailto"
+    link_text: "Текст для відображення"
+    link_address: "Адреса"
     style_paragraph: "Абзац"
     style_heading_1: "Заголовок 1"
     style_heading_2: "Заголовок 2"
@@ -2584,7 +2749,6 @@ composer:
     share_contact: "Поділитися контактними даними користувача"
     channel: "Канал"
     everyone: "Сповістити всіх у чаті"
-    not_in_chat: "Не в цьому чаті"
     suggestions: "Пропозиції"
     tag: "Тег"
     team: "Команда"
@@ -2617,12 +2781,14 @@ composer:
     adjust_length: "Довжина"
     adjust_professional: "Професійно"
     adjust_tone: "Тон"
+    agent_actions: "Дії агента"
     ai_generated: "Створено ШІ"
     button: "Писати за допомогою Copilot"
     custom_placeholder: "Дайте мені знати, якщо потрібно внести зміни"
     disclaimer: "Вміст на основі ШІ може бути неправильним"
     empty: "Спершу введіть повідомлення, а потім дайте %{name} його переписати."
     failed: "%{name} не вдалося переписати це:"
+    no_message: "У цьому чаті немає повідомлення, з яким можна працювати."
     proofread: "Покращити правопис і граматику"
     rewrite: "Переписати"
     switch_hint: "Іншу модель можна вибрати у розділі Параметри > Агенти, «Писати за допомогою»."
@@ -2656,6 +2822,8 @@ composer:
     desc_leavemeeting: "Вийти з наради"
     desc_meetnow: "Почати швидку нараду"
     desc_mute: "Вимкнути звук чату"
+    desc_notifications_chat: "Керування сповіщеннями в чаті"
+    desc_notifications_channel: "Керування сповіщеннями каналу"
     desc_offline: "Установити стан \"Офлайн\""
     desc_participants: "Перегляньте учасників чату"
     desc_record: "Записування аудіо"
@@ -2957,7 +3125,10 @@ state:
   find:
     find_in_chat: "Знайти в чаті"
     find_in_channel: "Пошук у каналі"
-    empty_hint: "Пошук повідомлень і посилань, якими ділилися в цьому чаті."
+    empty_hint: "Знаходьте повідомлення, файли та URL-адреси в цьому чаті."
+    empty_hint_channel: "Знаходьте повідомлення, файли та URL-адреси в цьому каналі."
+    empty_hint_post: "Знаходьте повідомлення, файли та URL-адреси в цьому дописі."
+    empty_hint_thread: "Знаходьте повідомлення, файли та URL-адреси в цій розмові."
     no_results_chat: "Результатів в цьому чаті не знайдено"
     no_results_channel: "Не вдалося знайти результати в цьому каналі"
     find_in_post: "Знайти у цьому дописі"
@@ -2979,6 +3150,7 @@ state:
   restore_failed: "Не вдалося відновити повідомлення. Спробуйте ще раз"
   share_outlook: "Поділитися в Outlook"
   channel:
+    max_pinned_messages: "Досягнуто максимальної кількості закріплених повідомлень: %{count}. Відкріпіть повідомлення, щоб закріпити нове."
     notifications: "Сповіщення каналу"
     pin: "Закріпити"
     unpin: "Відкріпити"
@@ -3280,6 +3452,9 @@ channel_dialog:
   edit_title: "Редагування каналу \"%{channel}\" в списку каналів команди \"%{team}\""
   name_placeholder: "Допускаються букви, цифри та пробіли"
   private: "Приватний: доступ мають окремі учасники команди"
+  shared: "Спільний доступ: доступ мають люди й команди у вашій організації чи поза її межами"
+  share_with_team: "Надати спільний доступ до цього каналу всім учасникам команди"
+  share_with_team_hint: "Установіть цей прапорець, щоб усі учасники команди мали доступ до каналу та могли його переглядати. Якщо ви не хочете надавати спільний доступ до каналу вашій команді або потрібно надати доступ тільки певним користувачам, зніміть прапорець."
   standard: "Стандартний: доступ мають усі в команді"
 chat_menu:
   move_failed: "Не вдалося змінити розділ."
@@ -3331,6 +3506,20 @@ forward:
   title: "Перешліть це повідомлення"
   to_group_chat: "Повідомлення буде переслано до групового чату"
   to: "Кому: %{title}"
+chat_tabs:
+  add: "Додати вкладку"
+  add_website: "Додавання веб-сайту"
+  invalid_link: "Ця URL-адреса недійсна."
+  link: "Додавання посилання на веб-сайт"
+  name: "Назва вкладки"
+  name_taken: "Ви вже маєте вкладку з такою назвою. Спробуйте іншу."
+  opens_in_browser: "Цей сайт буде додано як вкладку й відкрито у вікні браузера."
+  remove: "Вилучити"
+  remove_body: "Вкладку \"%{name}\" буде вилучено остаточно."
+  remove_question: "Вилучити цю вкладку?"
+  remove_yes: "Так, вилучити вкладку"
+  rename: "Перейменувати"
+  title: "Додайте назву веб-сайту (необов’язково)"
 group_name:
   button_tooltip: "Назвати груповий чат"
   field_label: "Назва групи"
@@ -3454,6 +3643,7 @@ new_chat:
   no_messages: "Повідомлень ще немає. Привітайтеся."
   no_people: "Нікого не знайдено за запитом «%{query}»"
   people: "Люди"
+  picked: "Додано: %{name}"
   search_failed: "Не вдалося виконати пошук"
   searching: "Пошук ..."
   starting_hint: "Введіть нижче своє перше повідомлення."
@@ -3461,12 +3651,65 @@ new_chat:
   suggested: "Пропоновані"
   to_placeholder: "Введіть ім’я або адресу електронної пошти"
   to_label: "Кому:"
+  unpicked: "Вилучено: %{name}"
 notice_toast:
   update_failed: "Не вдалося оновити: %{message}"
 post_card:
   announcement: "Оголошення"
   post: "Допис"
   post_in_channel: "Опублікувати в каналі"
+contacts:
+  title: "Люди"
+  all: "Усі контакти"
+  add_contact: "Додати контакт"
+  add_to_contacts: "Додати до контактів"
+  view: "Переглянути контакти"
+  find: "Знайти контакт"
+  loading: "Триває завантаження контактів"
+  name: "Ім’я"
+  contact_info: "Контактні дані"
+  company: "Компанія"
+  office: "Розташування офісу"
+  sort_by: "Сортувати за"
+  recently_added: "Нещодавно додані"
+  sort_order: "Порядок сортування"
+  a_to_z: "Від А до Я"
+  z_to_a: "Від Я до А"
+  old_to_new: "Від старих до нових"
+  new_to_old: "Від нових до старих"
+  empty: "Ви ще не додали жодного контакту"
+  no_match: "За вашим пошуковим запитом користувачів не знайдено"
+  try_again: "Спробуйте інше ключове слово"
+  load_failed: "Сталася помилка, тому нам не вдалося відобразити сторінку"
+  refresh: "Оновити"
+  new_contact: "Новий контакт"
+  edit_contact: "Редагувати контакт"
+  edit: "Редагувати"
+  delete_title: "Видалити контакт"
+  delete_text: "Видалити контакт \"%{name}\"?"
+  first_name: "Ім’я"
+  last_name: "Прізвище"
+  email: "Електронна пошта"
+  other_email: "Інша адреса електронної пошти"
+  mobile_phone: "Мобільний"
+  business_phone: "Робочий"
+  home_phone: "Домашній"
+  job_title: "Посада"
+  department: "Відділ"
+  notes: "Нотатки"
+  invalid_email: "Введіть припустиму адресу електронної пошти"
+  saved: "Контакт збережено."
+  save_failed: "Не вдалося зберегти контакт."
+  deleted: "Контакт видалено."
+  delete_failed: "Не вдалося видалити контакт."
+org_view:
+  home: "Головна"
+  people_reporting_to: "Люди, які підпорядковуються %{name}"
+  search_placeholder: "Пошук людини"
+  show_less: "Показати менше"
+  show_more_managers: "Показати ще %{count}"
+  show_more_reports: "Показати більше підлеглих"
+  view_profile: "Переглянути профіль"
 profile_card:
   audio_call_with: "Розпочати голосовий виклик із користувачем %{name}"
   contact: "Контакт"
@@ -3475,11 +3718,14 @@ profile_card:
   email: "Ел. пошта"
   load_failed: "Не вдалося завантажити дані профілю."
   manager: "Керівник"
+  mobile_phone: "Мобільний телефон"
+  office: "Офіс"
   one_direct_report: "1 прямий підлеглий"
   organization: "Організація"
   schedule_meeting: "Запланувати нараду"
   unknown_person: "Невідома особа"
   video_call_with: "Розпочати відеовиклик з користувачем %{name}"
+  work_phone: "Робочий телефон"
 quick_view:
   complete: "Завершити"
   reminder_due: "Час настав"
@@ -3487,6 +3733,10 @@ quick_view:
   reminder_completed: "Завершено"
   unknown_author: "Невідомо"
   unsave: "Прибрати зі збережених"
+  saved_chats: "Повідомлення в чаті"
+  saved_channels: "Дописи в каналі"
+  saved_chats_empty: "У вас немає збережених повідомлень чату."
+  saved_channels_empty: "У вас немає збережених повідомлень каналу."
   saved_detail_empty: "Коли ви виберете збережене повідомлення чату, воно з'явиться тут."
 reactions:
   choose_emoji: "Виберіть емодзі"
@@ -3663,6 +3913,9 @@ shared_tab:
   sort_type: "Тип"
   filter_folder: "Фільтрувати цю папку"
   filter_loaded: "Фільтрувати завантажені спільні елементи"
+  search_shared: "Пошук у спільних елементах"
+  load_older_messages: "Завантажити старіші повідомлення"
+  search_older_messages: "Шукати в старіших повідомленнях"
   refresh: "Оновити папку"
   sort_ascending: "За зростанням"
   sort_descending: "За спаданням"
@@ -3851,6 +4104,7 @@ team_page:
   change_connectors: "Створювати, оновлювати та вилучати з’єднувачі"
   delete_messages: "Видалити власні повідомлення"
   edit_messages: "Редагувати власні повідомлення"
+  manage_tags: "Створювати, редагувати та видаляти теги"
   guest_permissions: "Гостьові дозволи"
   guests_about: "Дозволити створювати канали"
   guests_create_channels: "Дозволити гостям створювати та оновлювати канали"
@@ -3861,6 +4115,7 @@ team_page:
   mentions_about: "Виберіть, хто може використовувати згадки про @команди та @канали"
   mention_team: "Показувати учасникам згадки для @команди або @[назви команди] (усім у команді надсилатимуться сповіщення)"
   mention_channel: "Дайте можливість учасникам згадувати @канал або @[ім’я каналу]. Буде сповіщено всіх, хто приєднався до каналу."
+  automatic_tags: "Автоматично застосовувати мітки з інших програм"
   team_code: "Код команди"
   team_code_about: "Надішліть цей код усім, хто має приєднатися до команди. Вам не доведеться приймати запити на приєднання"
   team_code_guests: "Примітка. Гості не зможуть приєднатися за допомогою коду команди"

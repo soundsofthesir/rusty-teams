@@ -297,6 +297,26 @@ const MIGRATIONS: &[Migration] = &[
         script: include_str!("migrations/0071_workflow_right.sql"),
         after: None,
     },
+    Migration {
+        script: include_str!("migrations/0072_shared_channel_right.sql"),
+        after: None,
+    },
+    Migration {
+        script: include_str!("migrations/0073_meeting_answer.sql"),
+        after: None,
+    },
+    Migration {
+        script: include_str!("migrations/0074_channel_tabs_right.sql"),
+        after: None,
+    },
+    Migration {
+        script: include_str!("migrations/0075_restorable_deletes.sql"),
+        after: None,
+    },
+    Migration {
+        script: include_str!("migrations/0076_deleted_text.sql"),
+        after: None,
+    },
 ];
 
 pub fn latest_version() -> i64 {

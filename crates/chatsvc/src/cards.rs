@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 use session::{ApiResponse, Method, Request, SPACES, Scope, Session};
 
 use crate::error::{Error, Result};
+use crate::members::remove_picture_request;
 use crate::messages::{encode, messages_scope};
 use crate::pins::DEFAULT_REGION;
 
@@ -120,6 +121,16 @@ pub struct ChatApp {
     pub accent_color: Option<String>,
     pub web_application_resource: Option<String>,
     pub valid_domains: Vec<String>,
+    /// The pages of the app itself, outside a chat's or channel's own tabs.
+    pub tabs: Vec<AppTab>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppTab {
+    pub entity_id: String,
+    /// The address, with placeholders such as `{theme}`.
+    pub content_url: String,
+    pub scopes: Vec<String>,
 }
 
 impl ChatApp {
@@ -165,6 +176,7 @@ pub struct CardActions<T: CardTransport = SessionCardTransport> {
     chatsvc_base: String,
     fallback_chatsvc_base: String,
     mt_base: String,
+    mt_region: String,
 }
 
 impl CardActions<SessionCardTransport> {
@@ -184,6 +196,7 @@ impl<T: CardTransport> CardActions<T> {
             chatsvc_base: chatsvc_base(region),
             fallback_chatsvc_base: chatsvc_base(FALLBACK_INVOKE_REGION),
             mt_base: format!("https://teams.cloud.microsoft/api/mt/{mt_region}/beta"),
+            mt_region: mt_region.to_owned(),
         }
     }
 
@@ -257,6 +270,26 @@ impl<T: CardTransport> CardActions<T> {
             return Err(Error::Session(session::Error::api(
                 answer.status,
                 "entitlements",
+                answer.body,
+            )));
+        }
+        Ok(())
+    }
+
+    /// Removes a group chat's picture, the way Teams web does with "Restore default avatar":
+    /// a capture shows `DELETE .../beta/threads/{id}/properties/picture` with no body.
+    pub async fn remove_chat_picture(&self, chat_id: &str) -> Result<()> {
+        let answer = self
+            .transport
+            .send(
+                remove_picture_request(&self.mt_region, chat_id),
+                spaces_scope(),
+            )
+            .await?;
+        if !answer.is_success() {
+            return Err(Error::Session(session::Error::api(
+                answer.status,
+                "picture",
                 answer.body,
             )));
         }
@@ -614,11 +647,51 @@ fn parse_app(definition: &Value) -> Option<ChatApp> {
             .flatten()
             .filter_map(|domain| domain.as_str().map(str::to_owned))
             .collect(),
+        tabs: definition
+            .get("staticTabs")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(parse_tab)
+            .collect(),
+    })
+}
+
+fn parse_tab(tab: &Value) -> Option<AppTab> {
+    Some(AppTab {
+        entity_id: tab.get("entityId")?.as_str()?.to_owned(),
+        content_url: tab.get("contentUrl")?.as_str()?.to_owned(),
+        scopes: tab
+            .get("scopes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|scope| scope.as_str().map(str::to_owned))
+            .collect(),
     })
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_app_names_its_own_pages() {
+        let definition = serde_json::json!({
+            "id": "app-1",
+            "name": "Reports",
+            "staticTabs": [
+                {"entityId": "home", "contentUrl": "https://app.example/?t={theme}", "scopes": ["Personal"]},
+                {"entityId": "about", "scopes": ["Personal"]},
+            ],
+        });
+        let app = super::parse_app(&definition).expect("an app");
+        let home = super::AppTab {
+            entity_id: "home".into(),
+            content_url: "https://app.example/?t={theme}".into(),
+            scopes: vec!["Personal".into()],
+        };
+        assert_eq!(app.tabs, [home], "a page without an address is left out");
+    }
+
     use super::ChatApp;
 
     #[test]
@@ -632,6 +705,7 @@ mod tests {
             accent_color: None,
             web_application_resource: Some(resource.into()),
             valid_domains: vec!["*.bot.example".into()],
+            tabs: Vec::new(),
         };
         let page = "https://tasks.bot.example/dialog";
         for own in [
@@ -830,6 +904,7 @@ mod tests {
             accent_color: None,
             web_application_resource: None,
             valid_domains: domains.iter().map(|domain| (*domain).to_owned()).collect(),
+            tabs: Vec::new(),
         }
     }
 

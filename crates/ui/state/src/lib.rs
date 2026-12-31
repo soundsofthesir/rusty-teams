@@ -1,6 +1,7 @@
 pub mod absence_notice;
 pub mod account_context;
 pub mod activity;
+pub mod app_page;
 pub mod app_state;
 pub mod backend;
 pub mod banner_image;
@@ -23,7 +24,9 @@ pub mod chat_actions;
 pub mod chat_list_width;
 pub mod chat_members;
 pub mod chat_settings_actions;
+pub mod chat_tabs;
 pub mod connection_banner;
+pub mod contacts;
 mod copilot_licence;
 pub mod create_team;
 pub mod data;
@@ -35,6 +38,7 @@ pub mod demo_profiles;
 pub mod directory_stills;
 pub mod documents;
 pub mod download_actions;
+pub mod download_news;
 pub mod draft_sync;
 pub mod emoji;
 pub mod external_browser;
@@ -59,6 +63,7 @@ pub mod notice;
 pub mod notify;
 pub mod org_actions;
 pub mod org_watch;
+pub mod organization;
 pub mod out_of_office;
 pub mod outbox;
 pub mod outgoing;
@@ -97,6 +102,7 @@ pub mod spellcheck;
 mod spellcheck_actions;
 pub mod stickers;
 pub mod stored_outgoing;
+pub mod storyline;
 pub mod support_actions;
 pub mod support_bundle;
 pub mod task_dialog;
@@ -105,18 +111,18 @@ pub mod translation;
 pub mod translation_actions;
 pub mod typing;
 pub mod urgent_ack;
+pub mod video_clips;
 pub mod voice_messages;
 mod warm_chats;
 mod warm_thread_states;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub mod webview_sign_in;
 pub mod work_sign_out;
 pub mod workflows;
+pub mod workplace_link;
 
 use app_base::{
     avatar_image, diagnostics, downloads, format, regional, runtime, schedule_time, support, wake,
 };
 use app_demo::{demo_cards, demo_chart_cards, demo_clip, demo_gifs, demo_input_cards, demo_recap};
-#[cfg(windows)]
-use app_ui_kit::theme;
-use app_ui_kit::{emoticons, render};
+use app_ui_kit::{emoticons, render, theme};

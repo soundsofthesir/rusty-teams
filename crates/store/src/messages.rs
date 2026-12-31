@@ -6,8 +6,8 @@ use rusqlite::{OptionalExtension, Row, TransactionBehavior, params, params_from_
 use crate::chat_history::cleared_until;
 use crate::error::Result;
 use crate::models::{
-    MessageImportance, MessageRecord, RecentScope, SavedRecording, SyncState, UNKNOWN_USER_NAME,
-    resolved_name,
+    MessageImportance, MessageRecord, MessageVersion, RecentScope, SavedRecording, SyncState,
+    UNKNOWN_USER_NAME, resolved_name,
 };
 use crate::retention::{has_reply_after, retention_until, without_content};
 use crate::search::index_message;
@@ -583,6 +583,29 @@ impl Store {
         Ok(messages)
     }
 
+    /// Deleted messages that have replies, which keep the way into their thread.
+    pub fn answered_deletes(
+        &self,
+        conversation_id: &str,
+        messages: &[MessageRecord],
+    ) -> Result<HashSet<String>> {
+        let connection = self.read()?;
+        let mut statement = connection.prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM messages
+             WHERE conversation_id = ?1 AND reply_to_id = ?2 AND reply_to_id IS NOT NULL
+               AND message_id != ?2 AND deleted = 0)",
+        )?;
+        let mut answered = HashSet::new();
+        for message in messages.iter().filter(|message| message.deleted) {
+            if statement.query_row(params![conversation_id, message.message_id], |row| {
+                row.get(0)
+            })? {
+                answered.insert(message.message_id.clone());
+            }
+        }
+        Ok(answered)
+    }
+
     pub fn recent_messages(
         &self,
         scopes: &[RecentScope],
@@ -729,6 +752,31 @@ impl Store {
         let rows = statement
             .query_map(params![conversation_id, sender_id, limit as i64], |row| {
                 Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Newest first: when each message was written and edited, and whether it is deleted.
+    pub fn message_versions(
+        &self,
+        conversation_id: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, MessageVersion)>> {
+        let connection = self.read()?;
+        let mut statement = connection.prepare_cached(
+            "SELECT message_id, created_at, edited_at, deleted FROM messages
+             WHERE conversation_id = ?1
+             ORDER BY created_at DESC, message_id DESC LIMIT ?2",
+        )?;
+        let rows = statement
+            .query_map(params![conversation_id, limit as i64], |row| {
+                let version = MessageVersion {
+                    created_at: from_millis(row.get(1)?),
+                    edited_at: optional_from_millis(row.get(2)?),
+                    deleted: row.get(3)?,
+                };
+                Ok((row.get(0)?, version))
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
@@ -1122,6 +1170,30 @@ mod tests {
             importance: MessageImportance::Normal,
             shared_in_main: false,
         }
+    }
+
+    #[test]
+    fn a_deleted_message_is_answered_while_a_reply_is_left() {
+        let store = Store::open_in_memory().unwrap();
+        let gone = |id: &str| MessageRecord {
+            deleted: true,
+            ..sample_message(id, 1, "")
+        };
+        let reply = |id: &str, root: &str, deleted| MessageRecord {
+            reply_to_id: Some(root.to_owned()),
+            deleted,
+            ..sample_message(id, 2, "hello")
+        };
+        let deletes = [gone("alone"), gone("answered"), gone("only-gone-replies")];
+        store.upsert_messages(&deletes).unwrap();
+        store
+            .upsert_messages(&[
+                reply("r1", "answered", false),
+                reply("r2", "only-gone-replies", true),
+            ])
+            .unwrap();
+        let answered = store.answered_deletes("c", &deletes).unwrap();
+        assert_eq!(answered, HashSet::from(["answered".to_owned()]));
     }
 
     #[test]

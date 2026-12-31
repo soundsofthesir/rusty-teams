@@ -2,6 +2,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use app_ui_kit::spoken::read_news;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::Dialog;
@@ -22,6 +23,9 @@ pub const GROUP_PICTURE_DIALOG: &str = "shell/islands/main/group-picture-dialog"
 pub const GROUP_PICTURE_PREVIEW: &str = "shell/islands/main/group-picture-preview";
 pub const GROUP_PICTURE_UPLOAD: &str = "shell/islands/main/group-picture-upload";
 pub const GROUP_PICTURE_SAVE: &str = "shell/islands/main/group-picture-save";
+pub const GROUP_PICTURE_REMOVE: &str = "shell/islands/main/group-picture-remove";
+/// Locale key of the remove button.
+pub const REMOVE_PICTURE: &str = "group_picture.remove_picture";
 /// Locale key of the header button's tooltip.
 pub const BUTTON_TOOLTIP: &str = "group_picture.change_picture";
 const PICTURE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
@@ -179,6 +183,35 @@ impl GroupPictureForm {
         window.close_dialog(cx);
     }
 
+    /// Teams offers "Remove picture" only for a group chat that has one.
+    fn can_remove(&self, cx: &App) -> bool {
+        let PictureOf::Chat(chat_id) = &self.of else {
+            return false;
+        };
+        self.chosen.is_none()
+            && !self.reading
+            && self
+                .app
+                .read(cx)
+                .sidebar
+                .chats
+                .iter()
+                .any(|chat| chat.id == *chat_id && chat.picture_url.is_some())
+    }
+
+    fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reading {
+            return;
+        }
+        let PictureOf::Chat(chat_id) = &self.of else {
+            return;
+        };
+        let chat_id = chat_id.clone();
+        self.app
+            .update(cx, |state, cx| state.remove_chat_picture(&chat_id, cx));
+        window.close_dialog(cx);
+    }
+
     fn current_picture(&self, cx: &App) -> AnyElement {
         let app = self.app.read(cx);
         let directory = &app.directory;
@@ -224,10 +257,9 @@ impl Render for GroupPictureForm {
                     )
                     .when_some(self.problem, |column, problem| {
                         column.child(
-                            div()
+                            read_news("group-picture-problem", tr(problem))
                                 .text_size(px(MESSAGE_SIZE))
-                                .text_color(theme::red_soft())
-                                .child(tr(problem)),
+                                .text_color(theme::red_soft()),
                         )
                     }),
             )
@@ -243,6 +275,17 @@ impl Render for GroupPictureForm {
                             .debug_selector(|| GROUP_PICTURE_UPLOAD.into())
                             .on_click(cx.listener(|form, _, window, cx| form.choose(window, cx))),
                     )
+                    .when(self.can_remove(cx), |row| {
+                        row.child(
+                            Button::new("group-picture-remove")
+                                .icon(IconName::Trash)
+                                .label(tr(REMOVE_PICTURE))
+                                .debug_selector(|| GROUP_PICTURE_REMOVE.into())
+                                .on_click(
+                                    cx.listener(|form, _, window, cx| form.remove(window, cx)),
+                                ),
+                        )
+                    })
                     .child(
                         Button::new("group-picture-save")
                             .primary()
@@ -264,7 +307,10 @@ pub fn open_group_picture_dialog(
 ) {
     let form = cx.new(|cx| GroupPictureForm::new(app, of, cx));
     window.open_dialog(cx, move |dialog: Dialog, _, _| {
-        dialog.w(px(DIALOG_WIDTH)).child(form.clone())
+        dialog
+            .accessibility_label(tr(BUTTON_TOOLTIP))
+            .w(px(DIALOG_WIDTH))
+            .child(form.clone())
     });
 }
 
@@ -272,7 +318,7 @@ pub fn open_group_picture_dialog(
 mod tests {
     use std::path::Path;
 
-    use super::{BUTTON_TOOLTIP, TOO_LARGE, UNREADABLE, WRONG_TYPE, refusal};
+    use super::{BUTTON_TOOLTIP, REMOVE_PICTURE, TOO_LARGE, UNREADABLE, WRONG_TYPE, refusal};
     use app_base::ui_locale::{apply_locale, tr};
 
     #[test]
@@ -280,6 +326,7 @@ mod tests {
         let _guard = crate::i18n::locale_test_lock();
         let keys = [
             BUTTON_TOOLTIP,
+            REMOVE_PICTURE,
             WRONG_TYPE,
             TOO_LARGE,
             UNREADABLE,

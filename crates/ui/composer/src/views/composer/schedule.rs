@@ -1,4 +1,4 @@
-use app_ui_kit::spoken::{SpokenControl as _, joined};
+use app_ui_kit::spoken::{SpokenControl as _, joined, read_news};
 use chrono::{DateTime, Local, Utc};
 use gpui_kit::component::time_field::{TimeField, TimeFieldState};
 use gpui_kit::component::{h_flex, tooltip::Tooltip, v_flex};
@@ -240,6 +240,8 @@ impl Composer {
             return;
         }
         self.importance = store::MessageImportance::Normal;
+        // As in Teams, a time takes back "thread and channel".
+        self.share_in_main = false;
         let outgoing = self.compose(cx);
         self.scheduling = Some(scheduled_content(&outgoing));
         self.scheduled_files = self.tray.hand_over_files();
@@ -505,10 +507,9 @@ impl Composer {
                     ),
             )
             .children(choice.err().map(|message| {
-                div()
+                read_news("schedule-problem", message)
                     .text_size(theme::text_small())
                     .text_color(theme::red_soft())
-                    .child(message)
             }))
     }
 }

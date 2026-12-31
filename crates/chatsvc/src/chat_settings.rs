@@ -9,8 +9,11 @@ use crate::settings::UserSettings;
 const READ_RECEIPTS_KEY: &str = "readReceiptsEnabled";
 const MEETING_REPORT_KEY: &str = "showInMeetingReport";
 const CALL_ACCESSIBILITY_KEY: &str = "callAccessibilitySettings";
+const PLACES_KEY: &str = "placesSettings";
+const UPDATE_LOCATION_FIELD: &str = "autoUpdateLocationPreference";
 const SIGN_LANGUAGE_FIELD: &str = "accessibilityModeEnabledV2";
 const SIGN_INTERPRETERS_FIELD: &str = "selectedDHHInterpreters";
+const PROFANITY_FILTER_FIELD: &str = "profanityFilterEnabled";
 const MESSAGE_DENSITY_KEY: &str = "messageDensity";
 const COMPOSE_SETTINGS_KEY: &str = "composeUserSettings";
 const PERSONAL_SETTINGS_KEY: &str = "userPersonalSettings";
@@ -20,13 +23,15 @@ const UP_ARROW_FIELD: &str = "upArrowKeyBehavior";
 const TOAST_SETTINGS: &str = "toastSettings";
 const ACTIVITY_SETTINGS: &str = "activityGenerationSettings";
 const EMAIL_SETTINGS: &str = "emailSettings";
+const EMAIL_DELAY_FIELD: &str = "EmailNotificationDelay";
 const CHAT_SETTINGS: &str = "chatSettings";
 const SELECTED_PRESET_FIELD: &str = "selectedPreset";
 /// The last choice in the menu of a 1:1 chat's call button.
 const HEADER_CALL_FIELD: &str = "mruChatHeaderCallOption";
 const VIDEO_CALL: &str = "VIDEO_CALL";
 const VOICE_CALL: &str = "VOICE_CALL";
-const MEETING_CHAT_FIELD: &str = "meetingChatNotification";
+const ACCEPTED_MEETINGS_FIELD: &str = "meetingChatNotificationForAcceptedMeetings";
+const OPEN_MEETINGS_FIELD: &str = "meetingChatNotificationForTentativeMeetings";
 const SHOW_PREVIEW_FIELD: &str = "ShowPreviewInToasts";
 const CHAT_MESSAGES_FIELD: &str = "Chat";
 const PERSONAL_MENTIONS_FIELD: &str = "MentionInChat_Person_v2";
@@ -60,7 +65,8 @@ const EVENT_FORWARD_FIELDS: [&str; 4] = [
     "privateMeetingForwardedNotificationWithTwoAttendee",
     "privateMeetingForwardedNotificationWithAttendeeAndTotal",
 ];
-const ACCOUNT_KEYS: [&str; 7] = [
+const ACCOUNT_KEYS: [&str; 8] = [
+    PLACES_KEY,
     CALL_ACCESSIBILITY_KEY,
     READ_RECEIPTS_KEY,
     MEETING_REPORT_KEY,
@@ -209,11 +215,10 @@ impl ActivityAlert {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MeetingChatNotifications {
     Mute,
     Unmute,
-    #[default]
     MuteUntilJoin,
 }
 
@@ -239,6 +244,54 @@ impl MeetingChatNotifications {
     }
 }
 
+/// How often Teams mails the user about activity they have not seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissedActivityEmails {
+    Immediately,
+    Every10Minutes,
+    Hourly,
+    Every8Hours,
+    Daily,
+    Never,
+}
+
+impl MissedActivityEmails {
+    pub const ALL: [MissedActivityEmails; 6] = [
+        MissedActivityEmails::Immediately,
+        MissedActivityEmails::Every10Minutes,
+        MissedActivityEmails::Hourly,
+        MissedActivityEmails::Every8Hours,
+        MissedActivityEmails::Daily,
+        MissedActivityEmails::Never,
+    ];
+
+    /// What Teams does until the user chooses.
+    pub fn default_for(personal_account: bool) -> Self {
+        if personal_account {
+            MissedActivityEmails::Daily
+        } else {
+            MissedActivityEmails::Hourly
+        }
+    }
+
+    pub fn property_value(self) -> &'static str {
+        match self {
+            MissedActivityEmails::Immediately => "Immediately",
+            MissedActivityEmails::Every10Minutes => "Every10Mins",
+            MissedActivityEmails::Hourly => "Hourly",
+            MissedActivityEmails::Every8Hours => "EveryEightHours",
+            MissedActivityEmails::Daily => "Daily",
+            MissedActivityEmails::Never => "Never",
+        }
+    }
+
+    fn from_property(value: &str) -> Option<Self> {
+        MissedActivityEmails::ALL
+            .into_iter()
+            .find(|choice| choice.property_value() == value)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotificationAccountSettings {
     pub preset: NotificationPreset,
@@ -251,7 +304,11 @@ pub struct NotificationAccountSettings {
     pub event_invites: ActivityAlert,
     pub event_forwards: ActivityAlert,
     pub show_preview: bool,
-    pub meeting_chats: MeetingChatNotifications,
+    pub accepted_meetings: MeetingChatNotifications,
+    /// Meetings answered with "tentative" or not at all.
+    pub open_meetings: MeetingChatNotifications,
+    /// `None` until the user chooses, then the default depends on the kind of account.
+    pub missed_activity_emails: Option<MissedActivityEmails>,
 }
 
 impl Default for NotificationAccountSettings {
@@ -267,7 +324,9 @@ impl Default for NotificationAccountSettings {
             event_invites: ActivityAlert::BannerAndFeed,
             event_forwards: ActivityAlert::BannerAndFeed,
             show_preview: true,
-            meeting_chats: MeetingChatNotifications::default(),
+            accepted_meetings: MeetingChatNotifications::Unmute,
+            open_meetings: MeetingChatNotifications::MuteUntilJoin,
+            missed_activity_emails: None,
         }
     }
 }
@@ -277,6 +336,8 @@ pub struct ChatAccountSettings {
     pub read_receipts: bool,
     /// "Identify me in attendance reports"; `None` until the user chooses, then the policy decides.
     pub in_attendance_reports: Option<bool>,
+    /// Set the work location from the organization's networks; `None` until the user chooses.
+    pub update_location: Option<bool>,
     pub message_density: MessageDensity,
     pub enter_key: EnterKeyBehavior,
     pub up_arrow: UpArrowBehavior,
@@ -289,6 +350,7 @@ impl Default for ChatAccountSettings {
         ChatAccountSettings {
             read_receipts: true,
             in_attendance_reports: None,
+            update_location: None,
             message_density: MessageDensity::default(),
             enter_key: EnterKeyBehavior::default(),
             up_arrow: UpArrowBehavior::default(),
@@ -308,6 +370,7 @@ pub struct SignLanguageSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatSettingChange {
+    ProfanityFilter(bool),
     SignLanguageMode(bool),
     SignInterpreter {
         mri: String,
@@ -315,6 +378,7 @@ pub enum ChatSettingChange {
     },
     ReadReceipts(bool),
     InAttendanceReports(bool),
+    UpdateLocation(bool),
     MessageDensity(MessageDensity),
     EnterKey(EnterKeyBehavior),
     UpArrow(UpArrowBehavior),
@@ -333,7 +397,9 @@ pub enum ChatSettingChange {
     /// "Turn off all channel and team mentions" of an Activity entry.
     NoTeamAndChannelMentions,
     ShowPreview(bool),
-    MeetingChats(MeetingChatNotifications),
+    AcceptedMeetings(MeetingChatNotifications),
+    OpenMeetings(MeetingChatNotifications),
+    MissedActivityEmails(MissedActivityEmails),
 }
 
 /// The account properties Teams keeps these settings in, as last read from `users/ME/properties`.
@@ -397,6 +463,14 @@ impl ChatSettingsDocument {
                 .and_then(flag)
                 .unwrap_or(defaults.read_receipts),
             in_attendance_reports: self.properties.get(MEETING_REPORT_KEY).and_then(flag),
+            update_location: match text_at(
+                &self.json_property(PLACES_KEY),
+                &[UPDATE_LOCATION_FIELD],
+            ) {
+                Some("Enabled") => Some(true),
+                Some("Disabled") => Some(false),
+                _ => None,
+            },
             message_density: self
                 .properties
                 .get(MESSAGE_DENSITY_KEY)
@@ -440,6 +514,15 @@ impl ChatSettingsDocument {
         }
     }
 
+    /// Whether live captions hide profane words. Teams reads the default from its configuration,
+    /// so without a choice the words stay hidden.
+    pub fn filters_profanity(&self) -> bool {
+        self.json_property(CALL_ACCESSIBILITY_KEY)
+            .get(PROFANITY_FILTER_FIELD)
+            .and_then(flag)
+            .unwrap_or(true)
+    }
+
     fn with_accessibility(&self, field: &str, value: Value) -> (&'static str, Value) {
         let mut accessibility = self.json_property(CALL_ACCESSIBILITY_KEY);
         accessibility.insert(field.to_owned(), value);
@@ -452,6 +535,9 @@ impl ChatSettingsDocument {
     /// Applies the change and returns the property write Teams makes for it: name and value.
     pub fn apply(&mut self, change: ChatSettingChange) -> (&'static str, Value) {
         let (name, value) = match change {
+            ChatSettingChange::ProfanityFilter(enabled) => {
+                self.with_accessibility(PROFANITY_FILTER_FIELD, json!(enabled))
+            }
             ChatSettingChange::SignLanguageMode(enabled) => {
                 self.with_accessibility(SIGN_LANGUAGE_FIELD, json!(enabled))
             }
@@ -468,6 +554,12 @@ impl ChatSettingsDocument {
             }
             ChatSettingChange::InAttendanceReports(identified) => {
                 (MEETING_REPORT_KEY, Value::String(identified.to_string()))
+            }
+            ChatSettingChange::UpdateLocation(enabled) => {
+                let mut places = self.json_property(PLACES_KEY);
+                let choice = if enabled { "Enabled" } else { "Disabled" };
+                places.insert(UPDATE_LOCATION_FIELD.to_owned(), json!(choice));
+                (PLACES_KEY, Value::String(Value::Object(places).to_string()))
             }
             ChatSettingChange::MessageDensity(density) => (
                 MESSAGE_DENSITY_KEY,
@@ -578,6 +670,11 @@ fn chat_messages_alert(personal: &Map<String, Value>) -> ActivityAlert {
 
 fn notification_settings(personal: &Map<String, Value>) -> NotificationAccountSettings {
     let defaults = NotificationAccountSettings::default();
+    let meeting_chats = |field: &str, default: MeetingChatNotifications| {
+        text_at(personal, &[CHAT_SETTINGS, field])
+            .and_then(MeetingChatNotifications::from_property)
+            .unwrap_or(default)
+    };
     NotificationAccountSettings {
         preset: personal
             .get(SELECTED_PRESET_FIELD)
@@ -603,9 +700,10 @@ fn notification_settings(personal: &Map<String, Value>) -> NotificationAccountSe
         likes: activity_alert(personal, LIKES_FIELD, defaults.likes),
         show_preview: text_at(personal, &[TOAST_SETTINGS, SHOW_PREVIEW_FIELD])
             .map_or(defaults.show_preview, |value| value != "Off"),
-        meeting_chats: text_at(personal, &[CHAT_SETTINGS, MEETING_CHAT_FIELD])
-            .and_then(MeetingChatNotifications::from_property)
-            .unwrap_or(defaults.meeting_chats),
+        accepted_meetings: meeting_chats(ACCEPTED_MEETINGS_FIELD, defaults.accepted_meetings),
+        open_meetings: meeting_chats(OPEN_MEETINGS_FIELD, defaults.open_meetings),
+        missed_activity_emails: text_at(personal, &[EMAIL_SETTINGS, EMAIL_DELAY_FIELD])
+            .and_then(MissedActivityEmails::from_property),
         ..defaults
     }
 }
@@ -688,16 +786,30 @@ fn apply_personal(personal: &mut Map<String, Value>, change: ChatSettingChange) 
             SHOW_PREVIEW_FIELD,
             json!(if shown { "On" } else { "Off" }),
         ),
-        ChatSettingChange::MeetingChats(choice) => set_field(
+        ChatSettingChange::AcceptedMeetings(choice) => set_field(
             personal,
             CHAT_SETTINGS,
-            MEETING_CHAT_FIELD,
+            ACCEPTED_MEETINGS_FIELD,
             json!(choice.property_value()),
         ),
-        ChatSettingChange::SignLanguageMode(_)
+        ChatSettingChange::OpenMeetings(choice) => set_field(
+            personal,
+            CHAT_SETTINGS,
+            OPEN_MEETINGS_FIELD,
+            json!(choice.property_value()),
+        ),
+        ChatSettingChange::MissedActivityEmails(choice) => set_field(
+            personal,
+            EMAIL_SETTINGS,
+            EMAIL_DELAY_FIELD,
+            json!(choice.property_value()),
+        ),
+        ChatSettingChange::ProfanityFilter(_)
+        | ChatSettingChange::SignLanguageMode(_)
         | ChatSettingChange::SignInterpreter { .. }
         | ChatSettingChange::ReadReceipts(_)
         | ChatSettingChange::InAttendanceReports(_)
+        | ChatSettingChange::UpdateLocation(_)
         | ChatSettingChange::MessageDensity(_)
         | ChatSettingChange::EnterKey(_)
         | ChatSettingChange::EventInvites(_)
@@ -786,7 +898,11 @@ mod tests {
             NotificationPreset::Customised
         );
         assert_eq!(
-            settings.notifications.meeting_chats,
+            settings.notifications.accepted_meetings,
+            MeetingChatNotifications::Unmute
+        );
+        assert_eq!(
+            settings.notifications.open_meetings,
             MeetingChatNotifications::MuteUntilJoin
         );
     }
@@ -798,7 +914,10 @@ mod tests {
             "selectedPreset": 2,
             "toastSettings": {"Chat": false, "MentionInChat_Person_v2": false, "LikeInChat_v2": true, "ShowPreviewInToasts": "Off", "Mention_Team": false, "Mention_Channel": true},
             "activityGenerationSettings": {"MentionInChat_Person_v2": true, "LikeInChat_v2": false, "MentionInChat_Everyone": false, "Mention_Team": true, "Mention_Channel": true},
-            "chatSettings": {"meetingChatNotification": "MeetingsUserIsInvitedTo"},
+            "chatSettings": {
+                "meetingChatNotificationForAcceptedMeetings": "MeetingsManuallyUnmuted",
+                "meetingChatNotificationForTentativeMeetings": "MeetingsUserIsInvitedTo",
+            },
         });
         let document = ChatSettingsDocument::from_properties(&json!({
             "readReceiptsEnabled": "false",
@@ -822,7 +941,11 @@ mod tests {
         assert_eq!(notifications.channel_mentions, ActivityAlert::BannerAndFeed);
         assert!(!notifications.show_preview);
         assert_eq!(
-            notifications.meeting_chats,
+            notifications.accepted_meetings,
+            MeetingChatNotifications::Mute
+        );
+        assert_eq!(
+            notifications.open_meetings,
             MeetingChatNotifications::Unmute
         );
         assert!(!document.to_text().contains("unrelated"));
@@ -837,6 +960,23 @@ mod tests {
             ("showInMeetingReport", json!("false"))
         );
         assert_eq!(document.settings().in_attendance_reports, Some(false));
+    }
+
+    #[test]
+    fn the_automatic_work_location_is_saved_beside_the_other_places() {
+        let mut document = ChatSettingsDocument::from_properties(&json!({
+            "placesSettings": "{\"autoUpdateLocationPreference\":\"Unknown\",\"nearbyBadgeCompleted\":true}"
+        }));
+        assert_eq!(document.settings().update_location, None);
+        let (name, value) = document.apply(ChatSettingChange::UpdateLocation(true));
+        assert_eq!(name, "placesSettings");
+        assert_eq!(
+            parsed(value.as_str().unwrap()),
+            json!({"autoUpdateLocationPreference": "Enabled", "nearbyBadgeCompleted": true})
+        );
+        assert_eq!(document.settings().update_location, Some(true));
+        document.apply(ChatSettingChange::UpdateLocation(false));
+        assert_eq!(document.settings().update_location, Some(false));
     }
 
     #[test]
@@ -871,6 +1011,17 @@ mod tests {
                 interpreters: vec!["8:orgid:b".into()],
             }
         );
+    }
+
+    #[test]
+    fn profane_words_are_hidden_until_the_account_says_otherwise() {
+        let filters = |settings: &str| {
+            ChatSettingsDocument::from_properties(&json!({"callAccessibilitySettings": settings}))
+                .filters_profanity()
+        };
+        assert!(filters("{}"));
+        assert!(filters("{\"profanityFilterEnabled\":true}"));
+        assert!(!filters("{\"profanityFilterEnabled\":false}"));
     }
 
     #[test]
@@ -1031,16 +1182,50 @@ mod tests {
     }
 
     #[test]
+    fn missed_activity_emails_are_kept_beside_the_other_email_settings() {
+        let mut document = ChatSettingsDocument::from_properties(&json!({
+            "userPersonalSettings": "{\"emailSettings\":{\"EmailNotificationDelay\":\"Weekly\",\"EmailDigestDelay\":\"Daily\",\"Like\":true}}"
+        }));
+        let chosen = |document: &ChatSettingsDocument| {
+            document.settings().notifications.missed_activity_emails
+        };
+        assert_eq!(chosen(&document), None);
+        for choice in MissedActivityEmails::ALL {
+            let (name, value) = document.apply(ChatSettingChange::MissedActivityEmails(choice));
+            assert_eq!(name, "userPersonalSettings");
+            assert_eq!(
+                parsed(value.as_str().unwrap()),
+                json!({"emailSettings": {
+                    "EmailNotificationDelay": choice.property_value(),
+                    "EmailDigestDelay": "Daily",
+                    "Like": true,
+                }})
+            );
+            assert_eq!(chosen(&document), Some(choice));
+        }
+    }
+
+    #[test]
     fn preview_and_meeting_chats_round_trip() {
         let mut document = ChatSettingsDocument::default();
         document.apply(ChatSettingChange::ShowPreview(false));
-        document.apply(ChatSettingChange::MeetingChats(
+        document.apply(ChatSettingChange::AcceptedMeetings(
             MeetingChatNotifications::Mute,
+        ));
+        document.apply(ChatSettingChange::OpenMeetings(
+            MeetingChatNotifications::Unmute,
         ));
         let restored = ChatSettingsDocument::from_text(&document.to_text());
         let notifications = restored.settings().notifications;
         assert!(!notifications.show_preview);
-        assert_eq!(notifications.meeting_chats, MeetingChatNotifications::Mute);
+        assert_eq!(
+            notifications.accepted_meetings,
+            MeetingChatNotifications::Mute
+        );
+        assert_eq!(
+            notifications.open_meetings,
+            MeetingChatNotifications::Unmute
+        );
         assert_eq!(restored, document);
     }
 

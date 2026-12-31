@@ -43,21 +43,21 @@ pub fn user_profile(user_id: &str) -> String {
 
 pub fn user_mail(user_id: &str) -> String {
     format!(
-        "{GRAPH}/v1.0/users/{}?$select=mail,userPrincipalName",
+        "{GRAPH}/v1.0/users/{}?$select=displayName,mail,userPrincipalName",
         segment(user_id)
     )
 }
 
 pub fn user_manager(user_id: &str) -> String {
     format!(
-        "{GRAPH}/v1.0/users/{}/manager?$select=id,displayName,jobTitle",
+        "{GRAPH}/v1.0/users/{}/manager?$select=id,displayName,jobTitle,department,officeLocation",
         segment(user_id)
     )
 }
 
 pub fn user_direct_reports(user_id: &str) -> String {
     format!(
-        "{GRAPH}/v1.0/users/{}/directReports?$select=id,displayName,jobTitle",
+        "{GRAPH}/v1.0/users/{}/directReports?$select=id,displayName,jobTitle,department,officeLocation",
         segment(user_id)
     )
 }
@@ -263,13 +263,20 @@ pub fn channel_member_list(team_id: &str, channel_id: &str) -> String {
     )
 }
 
-pub fn channel_tab(team_id: &str, channel_id: &str, tab_id: &str) -> String {
+pub fn channel_tabs(team_id: &str, channel_id: &str) -> String {
     format!(
-        "{GRAPH}/v1.0/teams/{}/channels/{}/tabs/{}",
+        "{GRAPH}/v1.0/teams/{}/channels/{}/tabs",
         segment(team_id),
-        segment(channel_id),
-        segment(tab_id)
+        segment(channel_id)
     )
+}
+
+pub fn channel_tab(team_id: &str, channel_id: &str, tab_id: &str) -> String {
+    format!("{}/{}", channel_tabs(team_id, channel_id), segment(tab_id))
+}
+
+pub fn catalog_app(app_id: &str) -> String {
+    format!("{GRAPH}/v1.0/appCatalogs/teamsApps/{}", segment(app_id))
 }
 
 pub const CHILDREN_PAGE_SIZE: usize = 200;
@@ -336,6 +343,10 @@ pub fn recent_drive_items(top: usize) -> String {
 
 pub fn my_drive() -> String {
     format!("{GRAPH}/v1.0/me/drive?$select=id")
+}
+
+pub fn my_drive_address() -> String {
+    format!("{GRAPH}/v1.0/me/drive?$select=webUrl")
 }
 
 pub fn site_drive(site_id: &str) -> String {

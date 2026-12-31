@@ -13,7 +13,7 @@ use tokio::sync::{Notify, mpsc, watch};
 
 use crate::backend::BackendEvent;
 use crate::browser_sign_in::BrowserSignInState;
-use crate::linux_park::{self, ParkClock};
+use crate::linux_park;
 
 const STARTUP_WAIT: Duration = Duration::from_secs(20);
 const RELAUNCH_WAIT: Duration = Duration::from_secs(5);
@@ -428,7 +428,7 @@ impl BrowserHost {
         browser: browser::Browser,
         headless_notify: Arc<Notify>,
         expected_personal_account: Option<String>,
-        park: Arc<ParkClock>,
+        park: Arc<session::ParkClock>,
     ) {
         let mut tracker = HideAfterLogin::default();
         let mut follow = PersonalFollow::default();
@@ -559,7 +559,7 @@ impl BrowserHost {
     }
 
     /// The work or personal Teams Free browser, with account- and context-scoped profile names.
-    /// Personal opens `teams.live.com`, whose idle page gets light (`linux_park_personal`, ADR 0067).
+    /// Personal opens `teams.live.com`, whose idle page gets light (`park_personal`, ADR 0067).
     pub fn start(
         &self,
         store: Arc<store::Store>,
@@ -622,7 +622,7 @@ impl BrowserHost {
         let _ = meta;
         let (init_done_tx, init_done_rx) = watch::channel(false);
         let headless_notify = Arc::new(Notify::new());
-        let park = ParkClock::new();
+        let park = session::ParkClock::new();
         let hide_park = park.clone();
         let supervisor_browser = browser.clone();
         let supervisor_notify = headless_notify.clone();
@@ -745,12 +745,8 @@ impl BrowserHost {
         });
         // Parking navigates over a raw CDP transport, so Chromium browsers only.
         if browser.bidi().is_none() && personal {
-            crate::linux_park_personal::spawn(
-                park.clone(),
-                browser.clone(),
-                endpoint,
-                self.0.log.clone(),
-            );
+            let tab = Arc::new(linux_park::PersonalTab::new(browser.clone(), endpoint));
+            crate::park_personal::spawn(park.clone(), tab, self.0.log.clone());
         } else if browser.bidi().is_none() {
             let host = self.clone();
             let on_guest_tenant = move || host.guest_session_tenant().is_some();
@@ -792,6 +788,10 @@ impl crate::browser_control::BrowserControl for BrowserHost {
 
     fn open_login_window(&self, force: bool) {
         self.request_login_window(force);
+    }
+
+    fn request_guest_sign_in(&self, tenant_id: &str) -> bool {
+        BrowserHost::request_guest_sign_in(self, tenant_id)
     }
 
     fn personal_handoff_failed(&self) {
@@ -1150,6 +1150,26 @@ fn login_hint<E>(
         Ok(None) => typed_email.get(),
         Ok(Some(_)) | Err(_) => None,
     }
+}
+
+/// Whose sign-in a start without a browser names, by the same rules.
+#[cfg(target_os = "macos")]
+pub fn start_hint(
+    account: &Account,
+    context: TeamsContext,
+    store: Arc<store::Store>,
+    in_guest_org: bool,
+) -> Arc<dyn Fn() -> Option<String> + Send + Sync> {
+    let path = AccountContext::path(account);
+    if context == TeamsContext::Personal {
+        let context = path.map(|path| AccountContext::load(&path));
+        return Arc::new(move || {
+            let context = context.as_ref()?;
+            state::personal_sync::login_hint(&store, context)
+        });
+    }
+    let typed_email = TypedEmail::new(path, context, in_guest_org);
+    Arc::new(move || login_hint(&|key: &str| store.meta(key), &typed_email))
 }
 
 /// How [`LinuxTransport::check`] treats a personal-account look after the browser answered.
@@ -1536,7 +1556,7 @@ struct LinuxTransport {
     browser: browser::Browser,
     init_done: watch::Receiver<bool>,
     headless_notify: Arc<Notify>,
-    park: Arc<ParkClock>,
+    park: Arc<session::ParkClock>,
     expected_personal_account: Option<String>,
     expected_user: Option<session::ExpectedUser>,
 }
@@ -1548,7 +1568,7 @@ impl LinuxTransport {
         browser: browser::Browser,
         init_done: watch::Receiver<bool>,
         headless_notify: Arc<Notify>,
-        park: Arc<ParkClock>,
+        park: Arc<session::ParkClock>,
         expected_personal_account: Option<String>,
         expected_user: Option<session::ExpectedUser>,
     ) -> Self {

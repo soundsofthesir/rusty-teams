@@ -171,6 +171,21 @@ impl AppState {
         })
     }
 
+    /// "Manage my work location"; `None` where the organization or the system leaves no choice.
+    pub fn updates_work_location(&self) -> Option<bool> {
+        let policy = match self.mode.demo {
+            true => chatsvc::workplace::WorkplacePolicy {
+                allowed: true,
+                on_by_default: false,
+            },
+            false => self.workplace.policy,
+        };
+        policy.allowed.then(|| {
+            let chosen = self.account_chat_settings().update_location;
+            crate::workplace_link::wanted(policy, chosen)
+        })
+    }
+
     /// The list on the account; the caller shows the change once this answers `true`.
     pub fn set_priority_contact(
         &mut self,
@@ -220,15 +235,16 @@ impl AppState {
         let Some(engine) = self.engine.clone() else {
             return;
         };
-        let read = runtime::spawn(async move { engine.allow_priority_messages().await.ok() });
+        let read = runtime::spawn(async move { engine.messaging_policy().await.ok() });
         cx.spawn(async move |this, cx| {
-            let allowed = read.await.ok().flatten();
+            let policy = read.await.ok().flatten();
             this.update(cx, |state, cx| {
-                let Some(allowed) = allowed else {
+                let Some(policy) = policy else {
                     state.account_settings_failed = true;
                     return;
                 };
-                state.allow_priority_messages = allowed;
+                state.allow_priority_messages = policy.allow_priority_messages;
+                state.allow_video_messages = policy.allow_video_messages;
                 state.changed(cx);
             })
             .ok();

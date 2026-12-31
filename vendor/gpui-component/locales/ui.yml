@@ -709,6 +709,27 @@ Dialog:
     zh-HK: 取消
     zh-TW: 取消
     it: Annulla
+  close:
+    en: "Close"
+    ar: "إغلاق"
+    de: "Schliessen"
+    el: "Κλείσιμο"
+    es: "Cerrar"
+    fr: "Fermer"
+    ja: "閉じる"
+    ko: "닫기"
+    nl: "Sluiten"
+    pl: "Zamknij"
+    pt-BR: "Fechar"
+    ru: "Закрыть"
+    sk: "Zavrieť"
+    tr: "Kapat"
+    uk: "Закрити"
+    vi: "Đóng"
+    zh-CN: "关闭"
+    zh-HK: "關閉"
+    zh-TW: "關閉"
+    it: "Chiudi"
 Command:
   placeholder:
     en: Type a command or search...
@@ -771,6 +792,26 @@ Input:
     zh-HK: "清除"
     zh-TW: "清除"
     it: "Cancella"
+  ShowPassword:
+    en: "Show password"
+    ar: "إظهار كلمة المرور"
+    de: "Passwort anzeigen"
+    el: "Εμφάνιση κωδικού πρόσβασης"
+    es: "Mostrar contraseña"
+    fr: "Afficher le mot de passe"
+    ja: "パスワードを表示"
+    ko: "비밀번호 표시"
+    nl: "Wachtwoord weergeven"
+    pl: "Pokaż hasło"
+    pt-BR: "Mostrar senha"
+    sk: "Zobraziť heslo"
+    tr: "Parolayı göster"
+    uk: "Показати пароль"
+    vi: "Hiện mật khẩu"
+    zh-CN: "显示密码"
+    zh-HK: "顯示密碼"
+    zh-TW: "顯示密碼"
+    it: "Mostra password"
   Decrement:
     en: Decrement
     ar: "إنقاص"

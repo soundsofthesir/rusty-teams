@@ -46,6 +46,7 @@ impl ConversationView {
         cx: &mut Context<Self>,
     ) {
         let started = Instant::now();
+        self.new_messages.forget_all();
         if self
             .find_panel
             .as_ref()
@@ -127,6 +128,7 @@ impl ConversationView {
         self.opened_offline = state.engine.is_none() && !state.mode.demo;
         self.refresh_agent_runs(cx);
         self.refresh_reaction_pills(cx);
+        self.say_what_agents_ask_after_opening(cx);
         self.sync_generation += 1;
         self.reset_channel_tabs(cx);
         self.reset_recap(cx);
@@ -185,7 +187,7 @@ impl ConversationView {
     /// A chat opened in a window of its own, in Saved or beside a call is read as usual, also when
     /// it was marked as unread before. The main window does this when it selects the chat.
     fn end_unread_mark(&self, cx: &mut Context<Self>) {
-        if !self.pinned || self.pinned_thread.is_some() {
+        if !self.pinned || self.pinned_thread.is_some() || self.recap_only {
             return;
         }
         if let Some(chat_id) = self.conversation_id() {
@@ -312,6 +314,8 @@ impl ConversationView {
             self.leave_composer_place("", None, window, cx);
             self.close_new_post(cx);
             self.restore_subject(None, window, cx);
+            self.pane = ChannelPane::Posts;
+            self.close_storyline();
             self.draft_active = true;
             self.current = None;
             self.clear_pending();
@@ -756,6 +760,7 @@ impl ConversationView {
             }
             if reply_id.is_some()
                 && refresh_replies
+                && !self.is_deleted(target_id, cx)
                 && let Some(current) = self.current.as_mut()
             {
                 current.pending_reply_jump = reply_id;
@@ -876,7 +881,17 @@ impl ConversationView {
             self.scroller
                 .update(cx, |scroller, cx| scroller.scroll_to_item(index, cx));
             self.highlight(message_key, cx);
+        } else if self.is_deleted(&message_key, cx) {
+            self.notice = Some(crate::i18n::tr("conversation.notice.message_not_found"));
+            cx.notify();
         }
+    }
+    pub(super) fn is_deleted(&self, message_id: &str, cx: &App) -> bool {
+        self.conversation_id().is_some_and(|conversation_id| {
+            (self.app.read(cx).store)
+                .messages_by_id(&conversation_id, &[message_id.to_owned()])
+                .is_ok_and(|found| found.get(message_id).is_some_and(|record| record.deleted))
+        })
     }
     pub(super) fn highlight(&mut self, key: String, cx: &mut Context<Self>) {
         self.highlight = Some(JumpHighlight::new(
@@ -991,6 +1006,12 @@ impl ConversationView {
                 let conversation_id = current.selection.conversation_id();
                 app.store.retention_until(conversation_id).ok().flatten()
             }),
+            restorable: (self.current.as_ref())
+                .map(|current| {
+                    let conversation_id = current.selection.conversation_id();
+                    app.restorable_deletes.in_conversation(conversation_id)
+                })
+                .unwrap_or_default(),
         }
     }
     pub(super) fn start_info(&self, cx: &App) -> Option<StartInfo> {
@@ -1314,7 +1335,10 @@ impl ConversationView {
                 .collect();
             let hidden_at = records
                 .iter()
-                .find(|record| &record.message_id == unread_id && record.reply_to_id.is_some())
+                .find(|record| {
+                    &record.message_id == unread_id
+                        && (record.reply_to_id.is_some() || record.deleted)
+                })
                 .filter(|_| rows.iter().all(|row| row.key() != unread_id))
                 .map(|record| record.created_at);
             let shown = shown.iter().map(|(key, at, own)| (key.as_str(), *at, *own));
@@ -1903,7 +1927,7 @@ impl ConversationView {
     }
     pub(super) fn mark_read(&mut self, trigger: ReadTrigger, cx: &mut Context<Self>) {
         // Viewing one meeting must not mark the whole channel read.
-        if self.draft_active || self.pinned_thread.is_some() {
+        if self.draft_active || self.pinned_thread.is_some() || self.recap_only {
             return;
         }
         // Somebody new learns nothing before the account accepts the chat.

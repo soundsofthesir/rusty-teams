@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use app_ui_kit::spoken::read_news;
 use calling::{LabelChoice, LabelPick, OptionPicks};
 use chatsvc::ical::{TimeZoneChoice, computer_zone_label, time_zone_choices};
 use chatsvc::{CalendarEvent, EventOptions, EventReminder, Repeat, ShowAs};
@@ -205,6 +206,9 @@ impl MeetingForm {
             cx.observe(&room, |_, _, cx| cx.notify()),
             // The categories and the mailbox time zone may load after the form opened.
             cx.observe(&state, |form: &mut Self, _, cx| {
+                if !form.state.read(cx).copilot_available() {
+                    form.meeting_options.facilitator = None;
+                }
                 form.check_rooms(cx);
                 cx.notify();
             }),
@@ -567,10 +571,15 @@ impl MeetingForm {
                 cx.notify();
             })
         });
+        let show_facilitator = self.state.read(cx).copilot_available();
         v_flex()
             .track_focus(&self.meeting_options_focus)
             .gap(px(FIELD_GAP))
-            .child(option_picks_view(&edit_picks, &self.meeting_options))
+            .child(option_picks_view(
+                &edit_picks,
+                &self.meeting_options,
+                show_facilitator,
+            ))
             .child(
                 h_flex().child(
                     Button::new("meeting-options-back")
@@ -606,12 +615,11 @@ impl MeetingForm {
             .children(self.error_line())
     }
 
-    fn error_line(&self) -> Option<Div> {
+    fn error_line(&self) -> Option<Stateful<Div>> {
         self.error.clone().map(|error| {
-            div()
+            read_news("meeting-problem", error)
                 .text_size(px(LABEL_SIZE))
                 .text_color(theme::red_soft())
-                .child(error)
         })
     }
 
@@ -756,9 +764,13 @@ impl MeetingForm {
             cx.notify();
             return;
         }
+        let mut meeting_options = self.meeting_options.clone();
+        if !self.state.read(cx).copilot_available() {
+            meeting_options.facilitator = None;
+        }
         draft.meeting_options = OptionPicks {
             sensitivity_label: self.label_pick(cx),
-            ..self.meeting_options.clone()
+            ..meeting_options
         };
         self.sending = true;
         let edit = self.edit.clone();
@@ -948,6 +960,7 @@ impl Render for MeetingForm {
                         let row_name = name.clone();
                         menu.item(
                             PopupMenuItem::element(move |_, _| category_row(&row_name, preset))
+                                .aria_label(name.clone())
                                 .checked(picked.contains(&name))
                                 .on_click(move |_, _, cx| {
                                     form.update(cx, |form, cx| form.toggle_category(&name, cx))
@@ -1607,6 +1620,8 @@ mod tests {
     #[gpui_kit::test]
     fn a_filled_in_form_is_not_lost(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
+        // The dialogs slide in by the real clock, and a click would miss a moving button.
+        cx.update(|cx| cx.set_reduce_motion(true));
         let store = Arc::new(Store::open_in_memory().unwrap());
         let (handle, _) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
@@ -2061,6 +2076,49 @@ mod tests {
         assert!(
             visual.debug_bounds(MEETING_OPTIONS_TAG).is_none(),
             "without a Teams link there are none"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn facilitator_pick_is_shown_only_when_copilot_is_available(cx: &mut TestAppContext) {
+        use super::MEETING_OPTIONS_TAG;
+        let (mut visual, form) = open(cx);
+        visual.simulate_resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(1000.)));
+        click(&mut visual, MEETING_OPTIONS_TAG);
+        assert!(
+            visual.debug_bounds("pick-facilitator").is_some(),
+            "shown in demo mode where Copilot is available"
+        );
+
+        let state = form.read_with(&visual, |form, _| form.state.clone());
+        form.update(&mut visual, |form, _| {
+            form.meeting_options.facilitator = Some(true);
+        });
+        state.update(&mut visual, |state, cx| {
+            state.mode.demo = false;
+            state.copilot_licence = Some(false);
+            cx.notify();
+        });
+        visual.run_until_parked();
+        assert!(
+            visual.debug_bounds("pick-facilitator").is_none(),
+            "hidden when the account has no Copilot licence"
+        );
+        form.read_with(&visual, |form, _| {
+            assert_eq!(
+                form.meeting_options.facilitator, None,
+                "stale facilitator pick is cleared when Copilot becomes unavailable"
+            );
+        });
+
+        state.update(&mut visual, |state, cx| {
+            state.copilot_licence = Some(true);
+            cx.notify();
+        });
+        visual.run_until_parked();
+        assert!(
+            visual.debug_bounds("pick-facilitator").is_some(),
+            "shown when the account has a Copilot licence"
         );
     }
 
