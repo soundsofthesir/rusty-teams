@@ -332,22 +332,20 @@ fn tabs(cx: &mut TestAppContext) -> Vec<(Entity<AppState>, SidebarTab)> {
     })
 }
 
-fn click_the_notification_of_a_new_mail(state: &Entity<AppState>, cx: &mut TestAppContext) {
+pub(crate) fn click_the_notification_of_a_new_mail(
+    state: &Entity<AppState>,
+    cx: &mut TestAppContext,
+) {
     let mail = NewMail {
         message_id: "demo-mail-1".into(),
         sender: "Ana Silva".into(),
         subject: "Budget".into(),
     };
-    state.update(cx, |_, cx| cx.emit(AppEvent::NewMail(vec![mail])));
-    cx.run_until_parked();
     cx.update(|cx| {
         let center = notification_center(cx).expect("the shell has one");
         center.update(cx, |center, cx| {
-            // The newest one: a clicked toast takes a moment to fade.
-            let toast = (0..100)
-                .rev()
-                .find(|id| center.model(*id).is_some_and(|toast| toast.mail));
-            center.activate(toast.expect("a toast for the mail"), cx);
+            let toast = center.push_mail_toast(state, &mail);
+            center.activate(toast, cx);
         });
     });
     cx.run_until_parked();

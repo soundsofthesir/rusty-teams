@@ -1777,6 +1777,12 @@ impl NotificationCenter {
         self.show_alert(id, cx);
     }
 
+    /// The toast of a new mail without the quiet rules, which depend on the computer a test runs on.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn push_mail_toast(&mut self, home: &Entity<AppState>, mail: &NewMail) -> u64 {
+        self.stack.push_mail(mail, Some(home), Instant::now()).id
+    }
+
     /// Brings `home`, which has the mailbox, to the window, also from another org or account, and
     /// opens the mail in its Outlook tab.
     fn open_mail(&mut self, home: &Entity<AppState>, message_id: &str, cx: &mut Context<Self>) {
@@ -5349,7 +5355,12 @@ mod tests {
             subject: "Budget".into(),
         };
         for (home, id) in [(&first, "mail-1"), (&second, "mail-2")] {
-            home.update(window, |_, cx| cx.emit(AppEvent::NewMail(vec![mail(id)])));
+            if platform::system_quiet() {
+                // A quiet system shows no toast for the event.
+                center.update(window, |center, _| center.push_mail_toast(home, &mail(id)));
+            } else {
+                home.update(window, |_, cx| cx.emit(AppEvent::NewMail(vec![mail(id)])));
+            }
         }
         window.run_until_parked();
         let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

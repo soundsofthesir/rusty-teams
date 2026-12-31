@@ -507,4 +507,4 @@ impl Render for MainRoot {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

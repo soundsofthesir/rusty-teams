@@ -20,6 +20,7 @@ use crate::call::CallRow;
 use crate::call::remote_command::{LINK_WAIT, RemoteCommand};
 use crate::demo;
 use crate::loaded_accounts::MainRoot;
+use crate::loaded_accounts::tests::click_the_notification_of_a_new_mail;
 use crate::main_window;
 use crate::org_actions::{OpenTarget, OrgRequest};
 use crate::user_activity::UserInput;
@@ -1203,22 +1204,7 @@ fn a_mail_clicked_in_a_guest_org_opens_in_the_outlook_tab_of_the_home_org(cx: &m
         running.orgs.read_with(cx, |orgs, _| orgs.shown().clone()),
         running.guest
     );
-    running.home.update(cx, |_, cx| {
-        cx.emit(AppEvent::NewMail(vec![state::outlook_mail::NewMail {
-            message_id: "demo-mail-1".into(),
-            sender: "Ana Silva".into(),
-            subject: "Budget".into(),
-        }]))
-    });
-    cx.run_until_parked();
-    cx.update(|cx| {
-        let center = notification_center(cx).expect("the shell has one");
-        center.update(cx, |center, cx| {
-            let toast = (0..100).find(|id| center.model(*id).is_some_and(|toast| toast.mail));
-            center.activate(toast.expect("a toast for the mail"), cx);
-        });
-    });
-    cx.run_until_parked();
+    click_the_notification_of_a_new_mail(&running.home, cx);
     assert_eq!(
         running.orgs.read_with(cx, |orgs, _| orgs.shown().clone()),
         running.home
