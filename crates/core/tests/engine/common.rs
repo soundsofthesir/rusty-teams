@@ -308,7 +308,14 @@ impl Fake {
         let items: Vec<Chat> = chats.iter().skip(offset).take(top).cloned().collect();
         let next_link =
             (offset + top < chats.len()).then(|| format!("chats:{}:{top}", offset + top));
-        ChatsPage { items, next_link }
+        let sorted_from = items.first().and_then(|chat| chat.last_change_date_time);
+        let sorted_down_to = items.last().and_then(|chat| chat.last_change_date_time);
+        ChatsPage {
+            items,
+            next_link,
+            sorted_from,
+            sorted_down_to,
+        }
     }
 }
 impl chatsvc::messages::MessageTransport for &Handle {
@@ -937,6 +944,19 @@ impl Remote for Handle {
         })
     }
 
+    async fn upload_ams_clip(
+        &self,
+        conversation_id: &str,
+        clip: &chatsvc::ams::ClipUpload,
+    ) -> Result<chatsvc::ams::AmsImage> {
+        self.record(format!("ams clip {conversation_id} {}", clip.video.len()));
+        Ok(chatsvc::ams::AmsImage {
+            object_id: "0-ams".to_owned(),
+            url: "https://de-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams/views/video"
+                .to_owned(),
+        })
+    }
+
     async fn set_message_cards(
         &self,
         conversation: &chatsvc::ConversationRef,
@@ -963,6 +983,11 @@ impl Remote for Handle {
             "https://de-prod.asyncgw.teams.microsoft.com/v1/objects/0-picture/views/avatar_fullsize"
                 .to_owned(),
         )
+    }
+
+    async fn remove_chat_picture(&self, chat_id: &str) -> Result<()> {
+        self.record(format!("remove chat picture {chat_id}"));
+        Ok(())
     }
 
     async fn remove_chat_member(&self, chat_id: &str, user_id: &str) -> Result<()> {
@@ -996,10 +1021,7 @@ impl Remote for Handle {
                 muted,
                 hidden: None,
                 read: chatsvc::ReadHorizon::default(),
-                notification_settings: None,
-                history_cleared_ms: None,
-                hidden_at_ms: None,
-                retained_from_ms: None,
+                ..chatsvc::ConversationState::default()
             })
             .collect();
         states.extend(
@@ -1010,10 +1032,7 @@ impl Remote for Handle {
                     muted: false,
                     hidden: Some(hidden),
                     read: chatsvc::ReadHorizon::default(),
-                    notification_settings: None,
-                    history_cleared_ms: None,
-                    hidden_at_ms: None,
-                    retained_from_ms: None,
+                    ..chatsvc::ConversationState::default()
                 }),
         );
         let cleared = self.cleared_histories.lock().unwrap().clone();
@@ -1054,10 +1073,7 @@ impl Remote for Handle {
                     muted: false,
                     hidden: None,
                     read,
-                    notification_settings: None,
-                    history_cleared_ms: None,
-                    hidden_at_ms: None,
-                    retained_from_ms: None,
+                    ..chatsvc::ConversationState::default()
                 }),
         );
         if !*self.notes_placeholder.lock().unwrap()
@@ -1484,6 +1500,27 @@ impl Remote for Handle {
         Ok(None)
     }
 
+    async fn add_channel_tab(
+        &self,
+        team_id: &str,
+        channel_id: &str,
+        tab: &teams_core::NewTab,
+    ) -> Result<Option<String>> {
+        self.record(format!("add tab {team_id} {channel_id} {}", tab.name));
+        Ok(Some("tab-new".to_owned()))
+    }
+
+    async fn rename_channel_tab(
+        &self,
+        team_id: &str,
+        channel_id: &str,
+        tab_id: &str,
+        name: &str,
+    ) -> Result<()> {
+        self.record(format!("rename tab {team_id} {channel_id} {tab_id} {name}"));
+        Ok(())
+    }
+
     async fn pin_message(&self, chat_id: &str, message_id: &str) -> Result<()> {
         self.record(format!("pin {chat_id} {message_id}"));
         Ok(())
@@ -1547,6 +1584,11 @@ impl Remote for Handle {
 
     async fn remove_activity(&self, message_id: &str) -> Result<()> {
         self.record(format!("activity removed {message_id}"));
+        Ok(())
+    }
+
+    async fn delete_call_log(&self, message_ids: &[String]) -> Result<()> {
+        self.record(format!("call deleted {}", message_ids.join(" ")));
         Ok(())
     }
 

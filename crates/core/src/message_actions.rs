@@ -1,5 +1,5 @@
 use chatsvc::{
-    CallLogEntry, EventKind, ForwardResult, MessageEvent, MessageReminder, PinnedMessage,
+    CallLogEntry, EventKind, ForwardResult, MessageEvent, MessageReminder, NewTab, PinnedMessage,
     PostFollowState, ReminderChange, SavedMessage, calllog::CALL_LOG_CONVERSATION,
 };
 use graph::MessageExtras;
@@ -197,6 +197,11 @@ impl<R: Remote> SyncEngine<R> {
         Ok((calls, ends_early))
     }
 
+    /// Takes a call out of the history, on every device of the account.
+    pub async fn delete_call_log(&self, message_ids: &[String]) -> Result<()> {
+        self.remote.delete_call_log(message_ids).await
+    }
+
     pub async fn pinbar(&self, conversation_id: &str) -> Result<Pinbar> {
         match self.resolve_stored(conversation_id)? {
             Conversation::Chat => {
@@ -218,6 +223,60 @@ impl<R: Remote> SyncEngine<R> {
                 })
             }
         }
+    }
+
+    pub async fn add_tab(&self, conversation_id: &str, tab: &NewTab) -> Result<()> {
+        match self.resolve(conversation_id).await? {
+            Conversation::Chat => self.remote.add_chat_tab(conversation_id, tab).await?,
+            Conversation::Channel { team_id } => {
+                let tab_id = (self.remote)
+                    .add_channel_tab(&team_id, conversation_id, tab)
+                    .await?;
+                if let Some(tab_id) = tab_id {
+                    let content = tab.target.content();
+                    let mut tabs = self.store.channel_tabs(conversation_id)?;
+                    tabs.push(store::ChannelTabRecord {
+                        tab_id,
+                        name: tab.name.clone(),
+                        open_url: Some(content.url.to_owned()),
+                        definition_id: content.app_id,
+                    });
+                    self.store.set_channel_tabs(conversation_id, &tabs)?;
+                }
+            }
+        }
+        self.announce_pins(conversation_id);
+        Ok(())
+    }
+
+    pub async fn rename_tab(&self, conversation_id: &str, tab_id: &str, name: &str) -> Result<()> {
+        match self.resolve(conversation_id).await? {
+            Conversation::Chat => {
+                self.remote
+                    .rename_chat_tab(conversation_id, tab_id, name)
+                    .await?
+            }
+            Conversation::Channel { team_id } => {
+                self.remote
+                    .rename_channel_tab(&team_id, conversation_id, tab_id, name)
+                    .await?
+            }
+        }
+        self.announce_pins(conversation_id);
+        Ok(())
+    }
+
+    pub async fn remove_tab(&self, conversation_id: &str, tab_id: &str) -> Result<()> {
+        match self.resolve(conversation_id).await? {
+            Conversation::Chat => self.remote.remove_chat_tab(conversation_id, tab_id).await?,
+            Conversation::Channel { team_id } => {
+                self.remote
+                    .remove_channel_tab(&team_id, conversation_id, tab_id)
+                    .await?
+            }
+        }
+        self.announce_pins(conversation_id);
+        Ok(())
     }
 
     pub async fn pin_message(&self, conversation_id: &str, message_id: &str) -> Result<()> {

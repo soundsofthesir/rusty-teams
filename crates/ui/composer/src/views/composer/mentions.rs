@@ -12,7 +12,7 @@ use super::POPUP_ROW_HEIGHT;
 use super::POPUP_WIDTH;
 use super::slash::{HEADER_HEIGHT, label};
 
-use super::super::add_people_dialog::{open_add_people, open_add_person};
+use super::super::add_people_dialog::open_add_people;
 use super::super::avatar::{bot_avatar, person_avatar, square_avatar};
 use super::super::new_chat::Pick;
 use super::super::share_contact_dialog::open_share_contact;
@@ -23,6 +23,8 @@ use crate::i18n::tr;
 use crate::runtime;
 use crate::theme::{self, ElevatedSurface as _};
 use crate::views::title_bar::TITLE_BAR_HEIGHT;
+use app_ui_kit::spoken::{SpokenControl as _, joined};
+use app_ui_kit::suggestions::{SuggestionList, Suggestions as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, input::InlineToken, v_flex};
 use std::ops::Range;
@@ -67,21 +69,12 @@ fn candidate_subtitle(candidate: &MentionCandidate) -> String {
     match candidate {
         MentionCandidate::Person(person) => {
             // Teams shows the address; it tells people with the same name apart.
-            let detail = [&person.mail, &person.job_title]
+            [&person.mail, &person.job_title]
                 .into_iter()
                 .flatten()
                 .find(|text| !text.trim().is_empty())
                 .cloned()
-                .unwrap_or_default();
-            if !candidate.is_not_in_chat() {
-                return detail;
-            }
-            let mark = tr("composer.mention.not_in_chat");
-            if detail.is_empty() {
-                mark
-            } else {
-                format!("{mark} · {detail}")
-            }
+                .unwrap_or_default()
         }
         MentionCandidate::Channel { .. } => tr("composer.mention.channel"),
         MentionCandidate::Team { .. } => tr("composer.mention.team"),
@@ -192,6 +185,20 @@ fn candidate_key(candidate: &MentionCandidate) -> &str {
         MentionCandidate::Tag { tag_id, .. } => tag_id,
         MentionCandidate::Bot { bot_id, .. } => bot_id,
     }
+}
+
+/// A late answer moves the rows, and an id by position would then belong to someone else. Two apps
+/// can share a bot, so a key that stands twice is counted.
+fn row_ids(candidates: &[MentionCandidate], actions: &[MentionAction]) -> Vec<ElementId> {
+    let people = candidates.iter().map(|one| candidate_key(one).to_owned());
+    let actions = actions.iter().map(|action| format!("{action:?}"));
+    let mut seen = HashMap::new();
+    let ids = people.chain(actions).map(|key| {
+        let earlier = seen.entry(key.clone()).or_insert(0);
+        *earlier += 1;
+        ElementId::Name(format!("mention-row-{key}-{earlier}").into())
+    });
+    ids.collect()
 }
 
 /// What this app puts beside the plain text on the clipboard.
@@ -772,28 +779,6 @@ impl Composer {
             cx.notify();
             return;
         };
-        if let MentionCandidate::Person(person) = candidate
-            && candidate.is_not_in_chat()
-        {
-            // As in Teams, a group offers to add them; the typed text stays.
-            if popup.add_someone
-                && let Some(chat_id) = self.conversation_id.clone()
-            {
-                self.input
-                    .update(cx, |state, cx| state.unmark_text(window, cx));
-                open_add_person(&self.app, &chat_id, person.clone(), window, cx);
-            } else {
-                let name = format!("{} ", person.display_name);
-                self.input.update(cx, |state, cx| {
-                    state.unmark_text(window, cx);
-                    state.set_selected_range(popup.range, cx);
-                    state.replace(name, window, cx);
-                });
-                self.close_popup();
-            }
-            cx.notify();
-            return;
-        }
         self.mention_counter += 1;
         let token_id = format!(
             "mention-{}-{}",
@@ -855,6 +840,7 @@ impl Composer {
                 candidate_subtitle(candidate),
             )
         });
+        let ids = row_ids(&popup.candidates, &actions);
         let action_rows = actions.iter().map(|action| {
             let (icon, text) = match action {
                 MentionAction::AddSomeone => ("person_add", "composer.mention.add_someone"),
@@ -862,12 +848,23 @@ impl Composer {
             };
             (symbol_avatar(icon, 28., 14.), tr(text), String::new())
         });
-        let mut rows: Vec<_> = people
-            .chain(action_rows)
+        let rows: Vec<_> = people.chain(action_rows).collect();
+        let labels: Vec<_> = rows
+            .iter()
+            .map(|(_, name, subtitle)| joined([name.clone(), subtitle.clone()]))
+            .collect();
+        let suggestions = tr("composer.mention.suggestions");
+        let spoken = popup
+            .highlighted
+            .and_then(|index| labels.get(index))
+            .unwrap_or(&suggestions)
+            .clone();
+        let mut rows: Vec<_> = rows
+            .into_iter()
             .enumerate()
             .map(|(index, (avatar, name, subtitle))| {
                 h_flex()
-                    .id(ElementId::Name(format!("mention-row-{index}").into()))
+                    .id(ids[index].clone())
                     .mx(px(6.))
                     .px(px(6.))
                     .h(px(POPUP_ROW_HEIGHT))
@@ -880,6 +877,11 @@ impl Composer {
                         row.bg(theme::popup_hover())
                     })
                     .hover(|row| row.bg(theme::popup_hover()))
+                    .suggestion_row(
+                        labels[index].clone(),
+                        index,
+                        Some(index) == popup.highlighted,
+                    )
                     .child(avatar)
                     .child(
                         v_flex()
@@ -902,7 +904,7 @@ impl Composer {
                                 )
                             }),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .on_press(cx.listener(move |this, _, window, cx| {
                         if let Some(popup) = this.popup.as_mut() {
                             popup.highlighted = Some(index);
                         }
@@ -919,11 +921,13 @@ impl Composer {
             .rounded(px(10.))
             .flyout_surface()
             .occlude()
-            .child(
-                div()
-                    .px(px(4.))
-                    .child(label(tr("composer.mention.suggestions"))),
-            )
+            .suggestion_list(SuggestionList {
+                name: suggestions.clone(),
+                count: labels.len(),
+                highlighted: popup.highlighted,
+                spoken,
+            })
+            .child(div().px(px(4.)).child(label(suggestions)))
             .when(!rows.is_empty(), |panel| {
                 panel.child(
                     // `overflow_y_scrollbar` wraps the rows in one child, which
@@ -1009,7 +1013,7 @@ mod tests {
 
     #[test]
     fn a_highlighted_everyone_stays_only_while_nobody_new_is_listed() {
-        let ryan = || person("Ryan", PersonSource::NotInChat);
+        let ryan = || person("Ryan", PersonSource::Directory);
         let ada = || person("Ada", PersonSource::Member);
         for (before, after, kept) in [
             (vec![everyone()], vec![everyone()], Some(0)),
@@ -1045,7 +1049,7 @@ mod tests {
     #[test]
     fn enter_picks_everyone_only_when_its_name_is_typed_and_nobody_else_is_listed() {
         let member = || person("Eva", PersonSource::Member);
-        let outsider = || person("Evan", PersonSource::NotInChat);
+        let outsider = || person("Evan", PersonSource::Directory);
         for (rows, query, picked) in [
             (vec![], "ev", None),
             (vec![everyone()], "", None),
@@ -1055,7 +1059,7 @@ mod tests {
             (vec![everyone()], "ry", None),
             (vec![everyone()], "one", None),
             (
-                vec![person("Ryan", PersonSource::NotInChat), everyone()],
+                vec![person("Ryan", PersonSource::Directory), everyone()],
                 "ry",
                 Some(0),
             ),

@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use app_ui_kit::spoken::{joined, read_news, read_text};
 use calling::meeting_options::{LabelChoice, LabelOption};
 use calling::{CoOrganizers, MeetingOptions};
 use gpui_kit::assets::IconName;
@@ -17,13 +18,14 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::interpreter_options::interpreter_fields;
 use crate::call::OptionsDialog;
 use crate::i18n::tr;
 use crate::theme;
 
-const FIELD_HEIGHT: f32 = 36.;
-const DROPDOWN_WIDTH: f32 = 210.;
-const LABEL_MENU_HEIGHT: f32 = 320.;
+pub(super) const FIELD_HEIGHT: f32 = 36.;
+pub(super) const DROPDOWN_WIDTH: f32 = 210.;
+pub(super) const LABEL_MENU_HEIGHT: f32 = 320.;
 const CO_ORGANIZERS_WIDTH: f32 = 240.;
 pub const CO_ORGANIZERS_TAG: &str = "options-co-organizers";
 
@@ -51,17 +53,20 @@ fn choice_label(choices: &[(&str, &str)], value: &str) -> String {
         })
 }
 
-fn choice_dropdown(
+fn choice_row(
+    label: String,
     id: &'static str,
     edit_options: &EditOptions,
     choices: &'static [(&'static str, &'static str)],
     current: &str,
     edit: fn(&mut MeetingOptions, &str),
-) -> AnyElement {
+) -> Div {
     let edit_options = edit_options.clone();
     let current = current.to_owned();
-    Button::new(id)
-        .label(choice_label(choices, &current))
+    let chosen = choice_label(choices, &current);
+    let dropdown = Button::new(id)
+        .accessibility_label(joined([label.clone(), chosen.clone()]))
+        .label(chosen)
         .icon(IconName::ChevronDown)
         .ghost()
         .h(px(FIELD_HEIGHT))
@@ -80,8 +85,8 @@ fn choice_dropdown(
                 );
             }
             popup
-        })
-        .into_any_element()
+        });
+    option_row(label, dropdown.into_any_element())
 }
 
 /// The menu of sensitivity labels, with "None" for no label.
@@ -122,7 +127,9 @@ fn label_title(label: &LabelChoice) -> String {
 
 fn label_dropdown(edit_options: &EditOptions, label: &LabelOption) -> AnyElement {
     let edit_options = edit_options.clone();
+    let name = joined([tr("calendar.peek.sensitivity"), label_title(&label.current)]);
     let button = Button::new("options-sensitivity")
+        .accessibility_label(name)
         .debug_selector(|| "options-sensitivity".into())
         .ghost()
         .h(px(FIELD_HEIGHT));
@@ -145,16 +152,28 @@ fn label_dropdown(edit_options: &EditOptions, label: &LabelOption) -> AnyElement
 }
 
 /// The menu stays open, so several people can be picked in a row.
-fn co_organizers_dropdown(edit_options: &EditOptions, current: &CoOrganizers) -> AnyElement {
+pub(super) fn people_dropdown(
+    id: String,
+    name: String,
+    nobody: String,
+    current: CoOrganizers,
+    anchor: Anchor,
+    on_pick: impl Fn(CoOrganizers, &mut App) + 'static,
+) -> AnyElement {
     let names: Vec<&str> = current.chosen.iter().map(|person| person.title()).collect();
     let label = match names.as_slice() {
-        [] => tr("calls.options.no_label"),
+        [] => nobody,
         names => names.join(", "),
     };
-    let edit_options = edit_options.clone();
-    let current = current.clone();
-    Button::new("options-co-organizers")
-        .debug_selector(|| CO_ORGANIZERS_TAG.into())
+    let spoken = match current.chosen.is_empty() && label == name {
+        true => name,
+        false => joined([name, label.clone()]),
+    };
+    let on_pick = Rc::new(on_pick);
+    let tag: SharedString = id.into();
+    let selector = tag.to_string();
+    Button::new(tag.clone())
+        .debug_selector(move || selector)
         .ghost()
         .h(px(FIELD_HEIGHT))
         .max_w(px(CO_ORGANIZERS_WIDTH))
@@ -166,8 +185,8 @@ fn co_organizers_dropdown(edit_options: &EditOptions, current: &CoOrganizers) ->
                 .child(Icon::new(IconName::ChevronDown).flex_none())
                 .child(div().min_w_0().truncate().child(label.clone())),
         )
-        .accessibility_label(format!("{}, {label}", tr("calls.options.co_organizers")))
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |popup, _, _| {
+        .accessibility_label(spoken)
+        .dropdown_menu_with_anchor(anchor, move |popup, _, _| {
             let shown = Rc::new(RefCell::new(current.clone()));
             let popup = popup
                 .min_w(px(DROPDOWN_WIDTH))
@@ -176,7 +195,7 @@ fn co_organizers_dropdown(edit_options: &EditOptions, current: &CoOrganizers) ->
             (current.people.iter()).fold(popup, |popup, person| {
                 let (mri, name) = (person.mri.clone(), person.title().to_owned());
                 let (drawn, toggled, full) = (shown.clone(), shown.clone(), shown.clone());
-                let (picked, edit_options) = (shown.clone(), edit_options.clone());
+                let (picked, on_pick, tag) = (shown.clone(), on_pick.clone(), tag.clone());
                 let (drawn_mri, toggled_mri, full_mri) = (mri.clone(), mri.clone(), mri.clone());
                 let row_name = name.clone();
                 popup.item(
@@ -184,8 +203,8 @@ fn co_organizers_dropdown(edit_options: &EditOptions, current: &CoOrganizers) ->
                         let chosen = drawn.borrow().is_chosen(&drawn_mri);
                         h_flex()
                             .debug_selector({
-                                let mri = drawn_mri.clone();
-                                move || format!("{CO_ORGANIZERS_TAG}/{mri}")
+                                let selector = format!("{tag}/{drawn_mri}");
+                                move || selector
                             })
                             .w_full()
                             .gap(px(8.))
@@ -209,7 +228,7 @@ fn co_organizers_dropdown(edit_options: &EditOptions, current: &CoOrganizers) ->
                     .on_click(move |_, _, cx| {
                         picked.borrow_mut().toggle(&mri);
                         let people = picked.borrow().clone();
-                        edit_options(&|options| options.co_organizers = Some(people.clone()), cx);
+                        on_pick(people, cx);
                     }),
                 )
             })
@@ -217,20 +236,43 @@ fn co_organizers_dropdown(edit_options: &EditOptions, current: &CoOrganizers) ->
         .into_any_element()
 }
 
-fn switch_field(
+fn co_organizers_dropdown(
+    edit_options: &EditOptions,
+    options: &MeetingOptions,
+) -> Option<AnyElement> {
+    let mut current = options.co_organizers.clone()?;
+    if let Some(interpreters) = &options.interpreters {
+        let chosen = current.clone();
+        (current.people)
+            .retain(|person| chosen.is_chosen(&person.mri) || !interpreters.is_chosen(&person.mri));
+    }
+    let edit_options = edit_options.clone();
+    Some(people_dropdown(
+        CO_ORGANIZERS_TAG.into(),
+        tr("calls.options.co_organizers"),
+        tr("calls.options.no_label"),
+        current,
+        Anchor::TopRight,
+        move |people, cx| edit_options(&|options| options.choose_co_organizers(people.clone()), cx),
+    ))
+}
+
+pub(super) fn switch_row(
+    label: String,
     id: &'static str,
     edit_options: &EditOptions,
     on: bool,
     edit: fn(&mut MeetingOptions, bool),
-) -> AnyElement {
+) -> Div {
     let edit_options = edit_options.clone();
-    Switch::new(id)
+    let switch = Switch::new(id)
         .checked(on)
+        .accessibility_label(label.clone())
         .on_click(move |checked, _, cx| {
             let checked = *checked;
             edit_options(&|options| edit(options, checked), cx)
-        })
-        .into_any_element()
+        });
+    option_row(label, switch.into_any_element())
 }
 
 pub fn option_row(label: String, control: AnyElement) -> Div {
@@ -263,137 +305,128 @@ fn options_fields(edit_options: &EditOptions, options: &MeetingOptions) -> Div {
                 label_dropdown(edit_options, label),
             )
         }))
-        .children(options.co_organizers.as_ref().map(|people| {
-            option_row(
-                tr("calls.options.co_organizers"),
-                co_organizers_dropdown(edit_options, people),
-            )
-        }))
-        .child(option_row(
+        .children(
+            co_organizers_dropdown(edit_options, options)
+                .map(|dropdown| option_row(tr("calls.options.co_organizers"), dropdown)),
+        )
+        .child(choice_row(
             tr("calls.options.bypass_lobby"),
-            choice_dropdown(
-                "options-bypass",
-                edit_options,
-                &BYPASS_CHOICES,
-                &options.bypass_lobby,
-                |options, value| options.bypass_lobby = value.to_owned(),
-            ),
+            "options-bypass",
+            edit_options,
+            &BYPASS_CHOICES,
+            &options.bypass_lobby,
+            |options, value| options.bypass_lobby = value.to_owned(),
         ))
         .children(options.phone_bypasses_lobby.map(|on| {
-            option_row(
+            switch_row(
                 tr("calls.options.phone_bypasses_lobby"),
-                switch_field("options-phone-bypass", edit_options, on, |options, on| {
-                    options.phone_bypasses_lobby = Some(on)
-                }),
+                "options-phone-bypass",
+                edit_options,
+                on,
+                |options, on| options.phone_bypasses_lobby = Some(on),
             )
         }))
         .children(options.admit_from_lobby.as_ref().map(|current| {
-            option_row(
+            choice_row(
                 tr("calls.options.admit_from_lobby"),
-                choice_dropdown(
-                    "options-admit",
-                    edit_options,
-                    &ADMIT_CHOICES,
-                    current,
-                    |options, value| options.admit_from_lobby = Some(value.to_owned()),
-                ),
+                "options-admit",
+                edit_options,
+                &ADMIT_CHOICES,
+                current,
+                |options, value| options.admit_from_lobby = Some(value.to_owned()),
             )
         }))
         .children(options.announce_phone.map(|on| {
-            option_row(
+            switch_row(
                 tr("calls.options.announce_phone"),
-                switch_field("options-announce-phone", edit_options, on, |options, on| {
-                    options.announce_phone = Some(on)
-                }),
+                "options-announce-phone",
+                edit_options,
+                on,
+                |options, on| options.announce_phone = Some(on),
             )
         }))
-        .child(option_row(
+        .child(choice_row(
             tr("calls.options.presenters"),
-            choice_dropdown(
-                "options-present",
-                edit_options,
-                &PRESENTER_CHOICES,
-                &options.presenters,
-                |options, value| options.presenters = value.to_owned(),
-            ),
+            "options-present",
+            edit_options,
+            &PRESENTER_CHOICES,
+            &options.presenters,
+            |options, value| options.presenters = value.to_owned(),
         ))
-        .child(option_row(
+        .child(switch_row(
             tr("calls.options.attendee_mic"),
-            switch_field(
-                "options-mic",
-                edit_options,
-                options.attendee_mic,
-                |options, on| options.attendee_mic = on,
-            ),
+            "options-mic",
+            edit_options,
+            options.attendee_mic,
+            |options, on| options.attendee_mic = on,
         ))
-        .child(option_row(
+        .child(switch_row(
             tr("calls.options.attendee_camera"),
-            switch_field(
-                "options-camera",
-                edit_options,
-                options.attendee_camera,
-                |options, on| options.attendee_camera = on,
-            ),
+            "options-camera",
+            edit_options,
+            options.attendee_camera,
+            |options, on| options.attendee_camera = on,
         ))
-        .child(option_row(
+        .child(choice_row(
             tr("calls.options.chat"),
-            choice_dropdown(
-                "options-chat",
-                edit_options,
-                &CHAT_CHOICES,
-                &options.meeting_chat,
-                |options, value| options.meeting_chat = value.to_owned(),
-            ),
+            "options-chat",
+            edit_options,
+            &CHAT_CHOICES,
+            &options.meeting_chat,
+            |options, value| options.meeting_chat = value.to_owned(),
         ))
-        .child(option_row(
+        .child(switch_row(
             tr("calls.options.reactions"),
-            switch_field(
-                "options-reactions",
-                edit_options,
-                options.reactions,
-                |options, on| options.reactions = on,
-            ),
+            "options-reactions",
+            edit_options,
+            options.reactions,
+            |options, on| options.reactions = on,
         ))
-        .child(option_row(
+        .child(switch_row(
             tr("calls.options.record"),
-            switch_field(
-                "options-record",
-                edit_options,
-                options.record_automatically,
-                |options, on| options.record_automatically = on,
-            ),
+            "options-record",
+            edit_options,
+            options.record_automatically,
+            |options, on| options.record_automatically = on,
         ))
         .children(options.recording_access.as_ref().map(|current| {
-            option_row(
+            choice_row(
                 tr("calls.options.recording_access"),
-                choice_dropdown(
-                    "options-recording-access",
-                    edit_options,
-                    &RECORDING_ACCESS_CHOICES,
-                    current,
-                    |options, value| options.recording_access = Some(value.to_owned()),
-                ),
+                "options-recording-access",
+                edit_options,
+                &RECORDING_ACCESS_CHOICES,
+                current,
+                |options, value| options.recording_access = Some(value.to_owned()),
             )
         }))
         .children(options.questions.map(|on| {
-            option_row(
+            switch_row(
                 tr("calls.options.questions"),
-                switch_field("options-questions", edit_options, on, |options, on| {
-                    options.questions = Some(on)
-                }),
+                "options-questions",
+                edit_options,
+                on,
+                |options, on| options.questions = Some(on),
             )
         }))
         .children(options.attendance_report.map(|on| {
-            option_row(
+            switch_row(
                 tr("calls.options.attendance_report"),
-                switch_field(
-                    "options-attendance-report",
-                    edit_options,
-                    on,
-                    |options, on| options.attendance_report = Some(on),
-                ),
+                "options-attendance-report",
+                edit_options,
+                on,
+                |options, on| options.attendance_report = Some(on),
             )
         }))
+        .children(options.facilitator.map(|on| {
+            switch_row(
+                tr("calls.options.facilitator"),
+                "options-facilitator",
+                edit_options,
+                on,
+                |options, on| options.facilitator = Some(on),
+            )
+        }))
+        .children(interpreter_fields(edit_options, options))
 }
 
 pub fn meeting_options_body(edit_options: &EditOptions, dialog: &OptionsDialog) -> Div {
@@ -401,19 +434,16 @@ pub fn meeting_options_body(edit_options: &EditOptions, dialog: &OptionsDialog) 
     let body = match &dialog.draft {
         Some(draft) => body.child(options_fields(edit_options, draft)),
         None if dialog.is_loading() => body.child(
-            div()
+            read_text("options-loading", tr("calls.options.loading"))
                 .text_size(theme::text_label())
-                .text_color(theme::text_muted())
-                .child(tr("calls.options.loading")),
+                .text_color(theme::text_muted()),
         ),
         None => body,
     };
     body.children(dialog.error.as_ref().map(|error| {
-        div()
-            .id("options-error")
+        read_news("options-error", error.clone())
             .w_full()
             .text_size(theme::text_label())
             .text_color(theme::red())
-            .child(error.clone())
     }))
 }

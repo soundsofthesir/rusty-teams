@@ -145,21 +145,22 @@ impl<R: Remote> SyncEngine<R> {
                 });
             }
             (Conversation::Chat, Some(root_id)) => {
-                let sent = self
-                    .send_via_chatsvc(
-                        &ConversationRef::channel_reply(conversation_id, root_id),
-                        Some(root_id),
-                        &html,
-                        &mentions,
-                        extras,
-                        &[],
-                    )
-                    .await?;
-                let record = self.cache_sent(conversation_id, &sent.message, &sent.html, extras)?;
-                return Ok(SentMessage {
-                    record,
-                    kept_target_draft: false,
-                });
+                return self
+                    .send_reply_via_chatsvc(conversation_id, root_id, &html, &mentions, extras)
+                    .await;
+            }
+            // Graph has no way to send a reply to the channel as well; Teams' own service does.
+            (Conversation::Channel { .. }, Some(root_id)) if extras.share_in_main => {
+                // Teams web was not seen sending these to a channel; the quote path refuses
+                // them for a channel too.
+                if !extras.images.is_empty() || !extras.files.is_empty() {
+                    return Err(Error::Unsupported(
+                        "a picture or file in a channel reply for thread and channel",
+                    ));
+                }
+                return self
+                    .send_reply_via_chatsvc(conversation_id, root_id, &html, &mentions, extras)
+                    .await;
             }
             (Conversation::Channel { team_id }, Some(root_id)) => {
                 self.remote
@@ -180,6 +181,32 @@ impl<R: Remote> SyncEngine<R> {
             }
         };
         let record = self.cache_sent(conversation_id, &sent, &html, extras)?;
+        Ok(SentMessage {
+            record,
+            kept_target_draft: false,
+        })
+    }
+
+    /// A reply in a thread of a chat, or of a channel when it goes to the channel as well.
+    async fn send_reply_via_chatsvc(
+        &self,
+        conversation_id: &str,
+        root_id: &str,
+        html: &str,
+        mentions: &[OutgoingMention],
+        extras: &MessageExtras,
+    ) -> Result<SentMessage> {
+        let sent = self
+            .send_via_chatsvc(
+                &ConversationRef::channel_reply(conversation_id, root_id),
+                Some(root_id),
+                html,
+                mentions,
+                extras,
+                &[],
+            )
+            .await?;
+        let record = self.cache_sent(conversation_id, &sent.message, &sent.html, extras)?;
         Ok(SentMessage {
             record,
             kept_target_draft: false,
@@ -376,6 +403,13 @@ impl<R: Remote> SyncEngine<R> {
             .await?
         {
             return self.cache_sent(conversation_id, &sent, &html, extras);
+        }
+        // Graph has no flag for the channel: a reply for both is refused, never sent for the
+        // thread alone.
+        if extras.share_in_main && matches!(conversation, Conversation::Channel { .. }) {
+            return Err(Error::Unsupported(
+                "a quoted reply for thread and channel with a picture, a file or a team or tag mention",
+            ));
         }
         let sent = match (&conversation, &root_id) {
             (Conversation::Channel { team_id }, Some(root_id)) => {
@@ -992,8 +1026,9 @@ impl<R: Remote> SyncEngine<R> {
         // A listing that is under way or cannot read the states takes them from here.
         if let Some(state) = self.chat_states.lock().unwrap().get_mut(chat_id) {
             state.muted = muted;
+            state.alerts_chosen = true;
         }
-        self.store.set_chat_muted(chat_id, muted)?;
+        self.store.confirm_chat_muted(chat_id, muted)?;
         let _ = self.events.send(crate::events::CoreEvent::SidebarChanged);
         Ok(())
     }
@@ -1113,6 +1148,27 @@ impl<R: Remote> SyncEngine<R> {
         self.cache_picture(chat_picture_key(&picture_url), picture.jpeg)?;
         if let Some(mut chat) = self.store.chat(chat_id)? {
             chat.picture_url = Some(picture_url);
+            chat.picture_known = true;
+            self.store.upsert_chats(std::slice::from_ref(&chat))?;
+        }
+        let _ = self.events.send(crate::events::CoreEvent::SidebarChanged);
+        Ok(())
+    }
+
+    /// Teams' "Remove picture" for a group chat: the picture is deleted and the chat shows
+    /// the default avatar again.
+    pub async fn remove_chat_picture(&self, chat_id: &str) -> Result<()> {
+        self.remote.remove_chat_picture(chat_id).await?;
+        if let Ok(mut set) = self.set_pictures.lock() {
+            // An empty url marks a removal, so a listing from before it cannot bring the
+            // picture back within the grace period.
+            set.insert(
+                chat_id.to_owned(),
+                (String::new(), std::time::Instant::now()),
+            );
+        }
+        if let Some(mut chat) = self.store.chat(chat_id)? {
+            chat.picture_url = None;
             chat.picture_known = true;
             self.store.upsert_chats(std::slice::from_ref(&chat))?;
         }
@@ -1350,7 +1406,8 @@ impl<R: Remote> SyncEngine<R> {
             .await
     }
 
-    /// `added`: pictures and files that join those of the message, and a new importance.
+    /// `added`: pictures and files that join those of the message, the pictures `html` places
+    /// itself, and a new importance.
     pub async fn edit_post_with(
         &self,
         conversation_id: &str,
@@ -1421,12 +1478,14 @@ impl<R: Remote> SyncEngine<R> {
             .remove(message_id)
         {
             let mut preserved = crate::stored::edit_preserved(&record);
+            preserved.remove_pictures(&added.placed_pictures);
             // A channel post with a team or tag mention is edited through Graph, which knows its
             // own links. Teams' chat service does not, so a picture read through Graph goes back
             // as the Teams image behind its link.
             let via_graph = matches!(target, MessageTarget::Channel { .. })
                 && mention_entries(&mentions).is_none();
             if !via_graph {
+                html = crate::chat_send::graph_pictures_as_ams(&html);
                 for media in &mut preserved.media {
                     media.html = crate::chat_send::graph_picture_as_ams(&media.html);
                 }
@@ -1584,6 +1643,7 @@ impl<R: Remote> SyncEngine<R> {
         let uploaded: Vec<_> = crate::stored::images(record)
             .into_iter()
             .filter(|image| external_image_url(&image.url).is_none())
+            .filter(|image| crate::ams_video::thumbnail_video_url(&image.url).is_none())
             .collect();
         let order = hosted_image_order(html, extras);
         if uploaded.len() != order.len() {

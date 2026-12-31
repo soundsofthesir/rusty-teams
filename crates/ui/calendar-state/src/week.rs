@@ -472,6 +472,11 @@ impl CalendarState {
         })
     }
 
+    /// Whether its own arrows chose the month, and not the visible range.
+    pub fn calendar_mini_month_chosen(&self) -> bool {
+        self.calendar_mini_month.is_some()
+    }
+
     pub fn move_calendar_mini_month(&mut self, steps: i32, cx: &mut Context<Self>) {
         let month = self.calendar_mini_month_shown();
         self.calendar_mini_month = Some(shift_months(month, steps));
@@ -854,8 +859,7 @@ impl CalendarState {
                 }
                 state.calendar_week.loading = false;
                 let (mut fresh, failures, failed_google, home) = loaded;
-                let mut previous_sources = std::mem::take(&mut state.calendar_week.source_events);
-                previous_sources.append(&mut state.calendar_week.restored_events);
+                let previous_sources = state.take_previous_events();
                 retain_peek_details(&previous_sources, &mut fresh);
                 let restored =
                     failed_source_events(&previous_sources, &fresh, &failures, &failed_google);
@@ -944,6 +948,16 @@ pub(crate) fn cached_events(
 }
 
 impl CalendarState {
+    /// The events of the last load, without those of a calendar that was turned off since. Own
+    /// calendars that are only hidden keep theirs.
+    fn take_previous_events(&mut self) -> Vec<CalendarEvent> {
+        let mut events = std::mem::take(&mut self.calendar_week.source_events);
+        events.append(&mut self.calendar_week.restored_events);
+        let accounts = store::load_calendar_accounts(&self.store);
+        events.retain(|event| !is_unticked(&accounts, event));
+        events
+    }
+
     pub(crate) fn save_calendar_cache(&self) {
         let Some((from, to)) = self.calendar_week.range else {
             return;
@@ -1062,6 +1076,29 @@ fn cache_key(event: &CalendarEvent) -> String {
         event.object_id,
         event.start.timestamp()
     )
+}
+
+/// Whether the box of the account's calendar that holds the event is off now.
+fn is_unticked(accounts: &store::CalendarAccounts, event: &CalendarEvent) -> bool {
+    let (Some(account), Some(calendar)) = (&event.account_id, &event.calendar_id) else {
+        return false;
+    };
+    let ticked = match event.source {
+        CalendarSource::Google => accounts.google_account(account).and_then(|account| {
+            let mut calendars = account.calendars.iter();
+            calendars
+                .find(|it| it.id == *calendar)
+                .map(|it| it.selected)
+        }),
+        CalendarSource::CalDav => accounts.caldav_account(account).and_then(|account| {
+            let mut calendars = account.calendars.iter();
+            calendars
+                .find(|it| it.id == *calendar)
+                .map(|it| it.selected)
+        }),
+        _ => None,
+    };
+    ticked == Some(false)
 }
 
 /// A source that failed keeps its previous events on screen instead of blanking the week.
@@ -1304,14 +1341,16 @@ fn demo_other_calendars(
 
 fn demo_show_as(subject: &str, response: ResponseType) -> ShowAs {
     match response {
-        _ if subject.starts_with("Following: ") => ShowAs::Free,
+        _ if subject.starts_with("Following: ") || subject.starts_with("Canceled: ") => {
+            ShowAs::Free
+        }
         ResponseType::Tentative | ResponseType::NotResponded => ShowAs::Tentative,
         _ => ShowAs::Busy,
     }
 }
 
 fn demo_week(monday: NaiveDate) -> Vec<CalendarEvent> {
-    let slots: [(&str, &str, i64, i64, i64, ResponseType); 8] = [
+    let slots: [(&str, &str, i64, i64, i64, ResponseType); 9] = [
         (
             "Team standup",
             "Mara Lindqvist",
@@ -1376,6 +1415,14 @@ fn demo_week(monday: NaiveDate) -> Vec<CalendarEvent> {
             60,
             ResponseType::Accepted,
         ),
+        (
+            "Canceled: Vendor check-in",
+            "Priya Nair",
+            2,
+            11 * 60,
+            30,
+            ResponseType::NotResponded,
+        ),
     ];
     slots
         .iter()
@@ -1389,7 +1436,7 @@ fn demo_week(monday: NaiveDate) -> Vec<CalendarEvent> {
                 start,
                 end: start + Duration::minutes(*length),
                 all_day: false,
-                cancelled: false,
+                cancelled: subject.starts_with("Canceled: "),
                 online: true,
                 join_url: Some(format!(
                     "https://teams.microsoft.com/l/meetup-join/19%3ameeting_demoweek{index}%40thread.v2/0?context=%7b%22Tid%22%3a%22demo-tenant%22%2c%22Oid%22%3a%22demo-me%22%7d"
@@ -1410,6 +1457,14 @@ fn demo_week(monday: NaiveDate) -> Vec<CalendarEvent> {
         .map(|mut event| {
             if event.subject == "Q4 all-hands" {
                 with_demo_details(&mut event);
+            }
+            if event.cancelled {
+                event.location = Some("Microsoft Teams meeting".to_owned());
+                event.thread_id = Some("19:meeting_demovendor@thread.v2".to_owned());
+                event.response_counts = Some(chatsvc::AttendeeResponseCounts {
+                    not_responded: 4,
+                    ..Default::default()
+                });
             }
             event
         })
@@ -2172,6 +2227,77 @@ mod tests {
             .map(|event| event.object_id)
             .collect();
         assert_eq!(ids, ["caldav-new"]);
+    }
+
+    #[test]
+    fn only_the_meetings_of_a_calendar_that_is_off_are_dropped() {
+        let calendar = |id: &str, selected| store::CalDavCalendarInfo {
+            id: id.into(),
+            summary: id.into(),
+            selected,
+            writable: true,
+            color: None,
+        };
+        let accounts = store::CalendarAccounts {
+            caldav_accounts: vec![store::CalDavAccount {
+                id: "account".into(),
+                url: "https://example.com".into(),
+                username: "dana".into(),
+                display_name: String::new(),
+                calendars: vec![calendar("on", true), calendar("off", false)],
+                user_addresses: Vec::new(),
+                schedule_outbox: None,
+            }],
+            ..store::CalendarAccounts::default()
+        };
+        let unticked = |account: &str, calendar: &str, source| {
+            let event = CalendarEvent {
+                account_id: Some(account.into()),
+                calendar_id: Some(calendar.into()),
+                ..event("id", source, 9)
+            };
+            super::is_unticked(&accounts, &event)
+        };
+        assert!(unticked("account", "off", CalendarSource::CalDav));
+        assert!(!unticked("account", "on", CalendarSource::CalDav));
+        assert!(!unticked("account", "new", CalendarSource::CalDav));
+        assert!(!unticked("other", "off", CalendarSource::CalDav));
+        assert!(!unticked("account", "off", CalendarSource::Outlook));
+    }
+
+    #[gpui_kit::test]
+    fn hidden_own_calendars_keep_their_events_for_a_failed_load(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let calendar = |id: &str, selected| store::GoogleCalendarInfo {
+            id: id.into(),
+            summary: id.into(),
+            selected,
+            primary: false,
+        };
+        let mut accounts = store::load_calendar_accounts(&store);
+        accounts.google_accounts = vec![store::GoogleAccount {
+            id: "account".into(),
+            email: String::new(),
+            calendars: vec![calendar("on", true), calendar("off", false)],
+            tokens: Default::default(),
+        }];
+        store::save_calendar_accounts(&store, &accounts).unwrap();
+        let (_app, state) = calendar_with(store, Mode::default(), cx);
+        let in_calendar = |calendar: &str| CalendarEvent {
+            account_id: Some("account".into()),
+            calendar_id: Some(calendar.into()),
+            ..event(calendar, CalendarSource::Google, 9)
+        };
+        let kept = state.update(cx, |state, cx| {
+            state.calendar_week.source_events = vec![in_calendar("on")];
+            state.calendar_week.restored_events = vec![in_calendar("off")];
+            state.hide_own_calendars(cx);
+            assert!(!state.own_calendars_shown());
+            state.take_previous_events()
+        });
+        let kept: Vec<_> = kept.iter().map(|event| event.object_id.as_str()).collect();
+        assert_eq!(kept, ["on"]);
     }
 
     #[test]

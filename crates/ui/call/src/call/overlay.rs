@@ -28,6 +28,7 @@ const TICK: Duration = Duration::from_millis(100);
 const IDLE_TICK: Duration = Duration::from_millis(250);
 const SLOW_TICK_EVERY: u32 = 5;
 const BORDER_SIDES: usize = 4;
+const BAR_FOCUS_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Role {
@@ -112,6 +113,17 @@ impl Placed {
     }
 }
 
+/// Whether the keyboard is in the share bar.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum BarFocus {
+    #[default]
+    Elsewhere,
+    /// Asked for, and the window is not active yet. On Linux it may never be.
+    Wanted(Instant),
+    /// The bar stays open.
+    Held,
+}
+
 struct ShareSession {
     started: Instant,
     source: Option<ShareSource>,
@@ -154,6 +166,9 @@ pub struct CallWindows {
     pinned: bool,
     bar_idle_since: Instant,
     bar_collapsed: bool,
+    bar_focus: BarFocus,
+    /// Escape in the bar leads back there.
+    bar_came_from: Option<AnyWindowHandle>,
     shown_second: u64,
     mini_saved: Option<(i32, i32)>,
     mini_seen: Option<(i32, i32)>,
@@ -224,7 +239,7 @@ fn overlay_options(role: Role, rect: ScreenRect, scale: f32) -> WindowOptions {
 impl CallWindows {
     /// Points at a main window reopened from the tray.
     pub fn attach_main_window(&mut self, window: &Window) {
-        self.main_native = platform::native_handle(window);
+        self.main_native = platform::call_window_handle(window);
     }
 
     pub fn new(app: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -240,7 +255,7 @@ impl CallWindows {
         let gallery_saved = saved_position(GALLERY_POSITION_KEY, cx);
         let windows = CallWindows {
             app,
-            main_native: platform::native_handle(window),
+            main_native: platform::call_window_handle(window),
             stage: None,
             preview: None,
             stage_native: None,
@@ -258,6 +273,8 @@ impl CallWindows {
             pinned: false,
             bar_idle_since: Instant::now(),
             bar_collapsed: false,
+            bar_focus: BarFocus::default(),
+            bar_came_from: None,
             shown_second: 0,
             mini_saved,
             mini_seen: None,
@@ -349,6 +366,7 @@ impl CallWindows {
         };
         let what = match session.source.as_ref().map(|source| source.kind) {
             Some(ShareKind::Window) => "window",
+            Some(ShareKind::Camera) => "camera",
             _ => "screen",
         };
         format!(
@@ -371,8 +389,76 @@ impl CallWindows {
         }
     }
 
+    fn sync_bar_focus(&mut self, cx: &mut Context<Self>) {
+        let wanted = self
+            .app
+            .update(cx, |state, _| std::mem::take(&mut state.focus_share_bar));
+        if matches!(self.bar_focus, BarFocus::Wanted(since) if since.elapsed() > BAR_FOCUS_WAIT) {
+            self.bar_left(cx);
+        }
+        let Some(bar) = self.windows.get(&Role::Bar).filter(|_| wanted) else {
+            return;
+        };
+        let (handle, native) = (bar.handle, bar.native);
+        if self.bar_focus != BarFocus::Held {
+            self.bar_came_from = cx.active_window().filter(|window| *window != handle);
+            self.bar_focus = BarFocus::Wanted(Instant::now());
+        }
+        self.wake_bar(cx);
+        if let Some(native) = native {
+            platform::set_activatable(native, true);
+        }
+        handle
+            .update(cx, |_, window, _| window.activate_window())
+            .ok();
+        cx.notify();
+    }
+
+    /// Whether the bar should take the keyboard now that its window is active.
+    pub fn take_bar_focus(&mut self) -> bool {
+        let wanted = matches!(self.bar_focus, BarFocus::Wanted(_));
+        if wanted {
+            self.bar_focus = BarFocus::Held;
+        }
+        wanted
+    }
+
+    pub fn bar_focused(&self) -> bool {
+        self.bar_focus == BarFocus::Held
+    }
+
+    /// The window of the bar is no longer active, or never became it.
+    pub fn bar_left(&mut self, cx: &mut Context<Self>) {
+        self.bar_focus = BarFocus::Elsewhere;
+        self.bar_came_from = None;
+        self.bar_idle_since = Instant::now();
+        if let Some(native) = self.windows.get(&Role::Bar).and_then(|bar| bar.native) {
+            platform::set_activatable(native, false);
+        }
+        cx.notify();
+    }
+
+    /// Back to the window the keyboard came from, or to the call when that is gone.
+    pub fn leave_bar(&mut self, cx: &mut Context<Self>) {
+        if !self.bar_focused() {
+            return;
+        }
+        let returned = self.bar_came_from.is_some_and(|window| {
+            window
+                .update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+        });
+        if !returned {
+            self.raise_stage(cx);
+        }
+    }
+
     pub fn return_to_call(&mut self, cx: &mut Context<Self>) {
         self.mini_hidden_call = None;
+        if self.stage.is_none() && self.call_goes_on(cx) {
+            self.stage_closed_by_user = false;
+            self.sync_stage(cx);
+        }
         self.raise_stage(cx);
         self.app.update(cx, |state, cx| state.show_call(true, cx));
     }
@@ -427,12 +513,26 @@ impl CallWindows {
             (true, Some(stage)) => {
                 if stage.update(cx, |_, _, _| ()).is_err() {
                     self.forget_stage();
+                    // Closing the window leaves the call. A window that went away by itself comes
+                    // back: the call goes on without a way to hang up.
+                    if self.call_goes_on(cx) {
+                        self.app
+                            .read(cx)
+                            .diagnostics
+                            .record("calls: the call window was gone, opening it again");
+                        self.open_stage(cx);
+                        return;
+                    }
                     self.stage_closed_by_user = true;
                     self.stage_closed_call = current_call;
                 }
             }
             (false, None) => {}
         }
+    }
+
+    fn call_goes_on(&self, cx: &App) -> bool {
+        (self.app.read(cx).call.as_ref()).is_some_and(|call| !call.pending_leave)
     }
 
     fn forget_stage(&mut self) {
@@ -530,7 +630,7 @@ impl CallWindows {
             let stage = opened.ok().map(|(handle, _)| handle);
             let native = stage.and_then(|stage| {
                 stage
-                    .update(cx, |_, window, _| platform::native_handle(window))
+                    .update(cx, |_, window, _| platform::call_window_handle(window))
                     .ok()
                     .flatten()
             });
@@ -600,6 +700,7 @@ impl CallWindows {
         self.refresh_stage_window();
         self.sync_viewing(cx);
         self.sync_share(slow, cx);
+        self.sync_bar_focus(cx);
         self.sync_pop_out(cx);
         self.sync_monitor(cx);
         if slow {
@@ -689,7 +790,9 @@ impl CallWindows {
             .windows
             .get(&Role::Bar)
             .is_some_and(|placed| placed.native.is_some());
-        let collapsed = can_collapse && bar_collapsed(self.pinned, self.bar_idle_since.elapsed());
+        let collapsed = can_collapse
+            && self.bar_focus != BarFocus::Held
+            && bar_collapsed(self.pinned, self.bar_idle_since.elapsed());
         if collapsed != self.bar_collapsed || elapsed_seconds != self.shown_second {
             self.bar_collapsed = collapsed;
             self.shown_second = elapsed_seconds;
@@ -762,6 +865,7 @@ impl CallWindows {
             self.raise_stage(cx);
         }
         self.bar_collapsed = false;
+        self.bar_focus = BarFocus::default();
         self.close(Role::Bar, cx);
         self.close_borders(cx);
     }
@@ -1006,7 +1110,9 @@ impl CallWindows {
             let view_controller = controller.clone();
             let opened = cx.open_window(options, move |window, cx| {
                 let view: AnyView = match role {
-                    Role::Bar => cx.new(|cx| ShareBarView::new(view_controller, cx)).into(),
+                    Role::Bar => cx
+                        .new(|cx| ShareBarView::new(view_controller, window, cx))
+                        .into(),
                     Role::Mini => cx.new(|cx| MiniWindowView::new(view_controller, cx)).into(),
                     Role::Gallery => cx
                         .new(|cx| ShareGalleryView::new(view_controller, cx))
@@ -1022,7 +1128,7 @@ impl CallWindows {
             let placed = opened.ok().map(|handle| {
                 let handle = AnyWindowHandle::from(handle);
                 let native = handle
-                    .update(cx, |_, window, _| platform::native_handle(window))
+                    .update(cx, |_, window, _| platform::call_window_handle(window))
                     .ok()
                     .flatten();
                 if let Some(native) = native {
@@ -1060,7 +1166,7 @@ impl CallWindows {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, CallWindows, PreviewOwner, top_left};
+    use super::{AppState, CallWindows, PreviewOwner, Role, top_left};
     use crate::call::{Tile, TileState};
     use crate::views::call_mini_window::{MINI_HIDE_TAG, MiniWindowView};
     use crate::views::hand_badge::{HAND_BADGE, HAND_OUTLINE};
@@ -1096,6 +1202,101 @@ mod tests {
                 assert!(windows.stage_opening);
             });
         });
+    }
+
+    #[gpui_kit::test]
+    fn a_call_window_that_went_away_by_itself_comes_back(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        // The test call answers from its own network thread.
+        cx.executor().allow_parking();
+        let visual = cx.add_empty_window();
+        let (app, windows) = visual.update(|window, cx| {
+            let store = std::sync::Arc::new(store::Store::open_in_memory().unwrap());
+            let mode = crate::app_state::Mode {
+                demo: true,
+                ..Default::default()
+            };
+            let app = cx.new(|_| AppState::new(store, mode));
+            app.update(cx, |state, cx| state.start_test_call(cx));
+            let windows = cx.new(|cx| CallWindows::new(app.clone(), window, cx));
+            (app, windows)
+        });
+        let sync = |cx: &mut gpui_kit::VisualTestContext| {
+            windows.update(cx, |windows, cx| windows.sync_stage(cx));
+            windows.read_with(cx, |windows, _| windows.stage)
+        };
+        sync(visual);
+        let first = sync(visual).expect("the call window");
+        let close = |stage: gpui_kit::AnyWindowHandle, cx: &mut gpui_kit::VisualTestContext| {
+            stage
+                .update(cx, |_, window, _| window.remove_window())
+                .unwrap();
+        };
+        close(first, visual);
+        sync(visual);
+        let second = sync(visual).expect("it opens again");
+        assert_ne!(first, second);
+        app.update(visual, |state, _| {
+            state.call.as_mut().unwrap().pending_leave = true
+        });
+        close(second, visual);
+        sync(visual);
+        assert_eq!(sync(visual), None, "the user hung up with the X");
+    }
+
+    #[gpui_kit::test]
+    fn the_keyboard_goes_to_the_share_bar_and_back(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        // The test call answers from its own network thread.
+        cx.executor().allow_parking();
+        let visual = cx.add_empty_window();
+        let (app, windows) = visual.update(|window, cx| {
+            window.activate_window();
+            let store = std::sync::Arc::new(store::Store::open_in_memory().unwrap());
+            let mode = crate::app_state::Mode {
+                demo: true,
+                ..Default::default()
+            };
+            let app = cx.new(|_| AppState::new(store, mode));
+            app.update(cx, |state, cx| {
+                state.start_test_call(cx);
+                state.go_to_share_bar(cx);
+                assert!(!state.focus_share_bar, "nothing is shared");
+                let call = state.call.as_mut().unwrap();
+                call.model.local_share_source = Some(calling::ShareSource {
+                    id: 1,
+                    kind: calling::ShareKind::Screen,
+                    title: String::new(),
+                    camera: None,
+                });
+            });
+            let windows = cx.new(|cx| CallWindows::new(app.clone(), window, cx));
+            (app, windows)
+        });
+        let main = visual.update(|window, _| window.window_handle());
+        windows.update(visual, |windows, cx| windows.sync_share(true, cx));
+        visual.run_until_parked();
+        let bar = windows.read_with(visual, |windows, _| windows.windows[&Role::Bar].handle);
+        let active = |cx: &mut gpui_kit::VisualTestContext| cx.update(|_, cx| cx.active_window());
+        assert_eq!(active(visual), Some(main));
+
+        app.update(visual, |state, cx| state.go_to_share_bar(cx));
+        windows.update(visual, |windows, cx| windows.sync_bar_focus(cx));
+        visual.run_until_parked();
+        assert_eq!(active(visual), Some(bar));
+        assert!(windows.read_with(visual, |windows, _| windows.bar_focused()));
+        let focused = |cx: &mut gpui_kit::VisualTestContext| {
+            bar.update(cx, |_, window, cx| window.focused(cx).is_some())
+                .unwrap()
+        };
+        assert!(focused(visual));
+
+        let mut in_bar = gpui_kit::VisualTestContext::from_window(bar, visual);
+        in_bar.simulate_keystrokes("escape");
+        visual.run_until_parked();
+        assert_eq!(active(visual), Some(main));
+        assert!(!windows.read_with(visual, |windows, _| windows.bar_focused()));
+        assert!(!focused(visual));
     }
 
     #[gpui_kit::test]

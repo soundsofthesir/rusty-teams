@@ -1,6 +1,7 @@
 //! The full view's actions for an invited person, in the order of Outlook's meeting toolbar.
 
 use app_base::print_page::PrintRow;
+use app_ui_kit::spoken::{joined, read_text};
 use chatsvc::{
     CalendarEvent, CalendarSource, EventAttendee, EventChange, EventReminder, Reply, ResponseType,
     ShowAs,
@@ -103,10 +104,11 @@ pub(crate) fn confirm_delete(
         alert
             .title(title.clone())
             .when_some(note.clone(), |alert, note| {
-                alert.child(
+                let body = tr("calendar.actions.cancel_meeting_body");
+                alert.accessibility_description(body.clone()).child(
                     v_flex()
                         .gap_3()
-                        .child(tr("calendar.actions.cancel_meeting_body"))
+                        .child(read_text("cancel-meeting-text", body))
                         .child(Textarea::new(&note)),
                 )
             })
@@ -336,6 +338,29 @@ impl EventPeek {
             .into_any_element()
     }
 
+    /// Teams' only button on the card of a cancelled event. It removes the event without asking.
+    pub(super) fn remove_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.state.read(cx).mode.read_only || self.event.source.is_read_only() {
+            return None;
+        }
+        Some(
+            Button::new("calendar-peek-remove")
+                .outline()
+                .label(tr("calendar.peek.remove_event"))
+                .on_click(cx.listener(|this, _, _, cx| this.remove(cx)))
+                .into_any_element(),
+        )
+    }
+
+    /// Only this event, not the rest of its series.
+    fn remove(&mut self, cx: &mut Context<Self>) {
+        let key = self.event.object_id.clone();
+        self.calendar.update(cx, |calendar, cx| {
+            calendar.delete_calendar_event(&key, false, None, cx)
+        });
+        self.close(cx);
+    }
+
     fn duplicate_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let event = &self.event;
         if self.state.read(cx).mode.read_only || event.source.is_read_only() {
@@ -518,14 +543,9 @@ impl EventPeek {
             .into_any_element()
     }
 
-    fn change_item(
-        peek: &Entity<Self>,
-        item: PopupMenuItem,
-        chosen: bool,
-        change: EventChange,
-    ) -> PopupMenuItem {
+    fn change_item(peek: &Entity<Self>, item: PopupMenuItem, change: EventChange) -> PopupMenuItem {
         let peek = peek.clone();
-        item.checked(chosen).on_click(move |_, _, cx| {
+        item.on_click(move |_, _, cx| {
             peek.update(cx, |peek, cx| peek.change(change.clone(), cx));
         })
     }
@@ -537,13 +557,16 @@ impl EventPeek {
             .disabled(busy)
             .label(show_as_label(current))
             .tooltip(tr("calls.meeting.show_as"))
+            .accessibility_label(joined([
+                tr("calls.meeting.show_as"),
+                show_as_label(current),
+            ]))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 ShowAs::ALL.into_iter().fold(menu, |menu, show_as| {
                     menu.item(Self::change_item(
                         &peek,
-                        PopupMenuItem::new(show_as_label(show_as)),
-                        show_as == current,
+                        PopupMenuItem::new(show_as_label(show_as)).checked(show_as == current),
                         EventChange::ShowAs(show_as),
                     ))
                 })
@@ -554,24 +577,19 @@ impl EventPeek {
     fn reminder_button(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
         let (peek, current) = (cx.entity(), self.event.reminder);
         let choices = reminder_choices(current);
+        let chosen = current.map(choice_label).unwrap_or_default();
         Button::new("calendar-peek-reminder")
             .ghost()
             .disabled(busy)
             .icon(IconName::AlarmClock)
             .tooltip(tr("calendar.actions.reminder"))
+            .accessibility_label(joined([tr("calendar.actions.reminder"), chosen]))
             .dropdown_menu(move |menu, _, _| {
                 choices.iter().fold(menu, |menu, reminder| {
-                    let label = match reminder {
-                        EventReminder::Off => tr("calendar.actions.reminder_off"),
-                        EventReminder::MinutesBefore(WEEK_MINUTES) => {
-                            tr("calendar.actions.week_before")
-                        }
-                        EventReminder::MinutesBefore(minutes) => reminder_label(*minutes),
-                    };
+                    let label = choice_label(*reminder);
                     menu.item(Self::change_item(
                         &peek,
-                        PopupMenuItem::new(label),
-                        Some(*reminder) == current,
+                        PopupMenuItem::new(label).checked(Some(*reminder) == current),
                         EventChange::Reminder(*reminder),
                     ))
                 })
@@ -588,8 +606,10 @@ impl EventPeek {
             return None;
         }
         let peek = cx.entity();
+        let spoken = [vec![tr("calendar.actions.categorize")], current.clone()].concat();
         Some(
             Button::new("calendar-peek-categories")
+                .accessibility_label(joined(spoken))
                 .ghost()
                 .disabled(busy)
                 .icon(IconName::Tag)
@@ -609,11 +629,12 @@ impl EventPeek {
                                         .bg(color.unwrap_or_else(theme::text_muted)),
                                 )
                                 .child(label.clone())
-                        });
+                        })
+                        .aria_label(name.clone())
+                        .checked(current.contains(name));
                         menu.item(Self::change_item(
                             &peek,
                             item,
-                            current.contains(name),
                             EventChange::Categories(toggled_category(&current, name)),
                         ))
                     });
@@ -623,12 +644,19 @@ impl EventPeek {
                     menu.separator().item(Self::change_item(
                         &peek,
                         PopupMenuItem::new(tr("calendar.actions.clear_categories")),
-                        false,
                         EventChange::Categories(Vec::new()),
                     ))
                 })
                 .into_any_element(),
         )
+    }
+}
+
+fn choice_label(reminder: EventReminder) -> String {
+    match reminder {
+        EventReminder::Off => tr("calendar.actions.reminder_off"),
+        EventReminder::MinutesBefore(WEEK_MINUTES) => tr("calendar.actions.week_before"),
+        EventReminder::MinutesBefore(minutes) => reminder_label(minutes),
     }
 }
 

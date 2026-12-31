@@ -1,14 +1,16 @@
 use super::*;
 
-use super::super::composer::{EditPreview, MAX_REPLIES, Outgoing, ReplyPreview};
+use super::super::composer::{EditPreview, KeptAttachments, MAX_REPLIES, Outgoing, ReplyPreview};
 use crate::app_state::Selection;
 use crate::notice::short_error;
 use crate::outbox::{
     Delivered, client_message_id, deliver, deliver_again, deliver_personal, new_outbox_id,
     outbox_record, outgoing_of, refresh_personal_conversation,
 };
+use crate::outgoing::OutgoingImage;
 use crate::pending_rows::pending_row;
-use crate::rows::{Delivery, Row, message_draft_with_mentions, reply_excerpt};
+use crate::remote_image::RemoteImage;
+use crate::rows::{Delivery, Row, reply_excerpt};
 use crate::runtime;
 use crate::sidebar_model::ChannelKind;
 use chrono::{DateTime, Utc};
@@ -165,6 +167,9 @@ impl ConversationView {
         }
     }
     pub(super) fn read_kept_unread(&self, cx: &mut Context<Self>) {
+        if self.recap_only {
+            return;
+        }
         if let Some(chat_id) = self.conversation_id() {
             self.app
                 .update(cx, |state, cx| state.read_kept_unread(&chat_id, cx));
@@ -422,6 +427,17 @@ impl ConversationView {
         let Some(current) = self.current.as_ref() else {
             return;
         };
+        if outgoing.exceeds_message_size_limit() {
+            self.discard_outbox_row(&id, cx);
+            self.restore_unsent(
+                &crate::i18n::tr("conversation.notice.message_too_large"),
+                &outgoing,
+                reply_root.as_deref(),
+                window,
+                cx,
+            );
+            return;
+        }
         if mode.read_only || mode.demo {
             self.restore_unsent(
                 &crate::i18n::tr("conversation.notice.read_only_nothing_sent"),
@@ -686,6 +702,16 @@ impl ConversationView {
                 .update(cx, |draft, cx| draft.focus_query(window, cx));
             return;
         }
+        if outgoing.exceeds_message_size_limit() {
+            self.restore_unsent(
+                &crate::i18n::tr("conversation.notice.message_too_large"),
+                &outgoing,
+                None,
+                window,
+                cx,
+            );
+            return;
+        }
         if self
             .pending
             .iter()
@@ -922,11 +948,7 @@ impl ConversationView {
                 error,
             } => {
                 log::warn!("chat: first message not sent: {error}");
-                self.clear_pending();
-                self.app.update(cx, |state, cx| {
-                    state.reload_sidebar(cx);
-                    state.select(Selection::Chat(chat_id), cx);
-                });
+                self.show_failed_first_message(chat_id, cx);
             }
             NewChatResult::Failed {
                 created: None,
@@ -941,6 +963,17 @@ impl ConversationView {
             }
         }
     }
+
+    /// The chat exists, and shows the message that didn't go out.
+    pub(super) fn show_failed_first_message(&mut self, chat_id: String, cx: &mut Context<Self>) {
+        self.clear_pending();
+        self.app.update(cx, |state, cx| {
+            state.reload_sidebar(cx);
+            state.select(Selection::Chat(chat_id), cx);
+        });
+        self.say_after_opening(crate::i18n::tr("message_row.send_failed"), cx);
+    }
+
     pub(super) fn send_demo_new_chat(
         &mut self,
         outgoing: &Outgoing,
@@ -1006,25 +1039,32 @@ impl ConversationView {
             Some(Selection::Chat(_))
         );
         let post = !in_chat && self.in_feed() && record.reply_to_id.is_none();
+        let preserved = teams_core::edit_preserved(&record);
+        let pictures = preserved.pictures();
+        let urls: Vec<String> = (pictures.iter())
+            .map(|(picture, _)| picture.url.clone())
+            .collect();
+        let spans: Vec<_> = teams_core::message_spans(&record)
+            .into_iter()
+            .filter(|span| !matches!(span, teams_core::Span::Quote { .. }))
+            .collect();
+        let (draft, mut mentions, placed) =
+            teams_core::Draft::from_sent_spans(&spans, &teams_core::mentions(&record), &urls);
+        let images = (placed.iter())
+            .filter_map(|url| pictures.iter().find(|(picture, _)| picture.url == *url))
+            .map(|(picture, html)| {
+                OutgoingImage::Remote(RemoteImage::sent(picture.clone(), html.clone()))
+            })
+            .collect();
         let edit = EditPreview {
             message_id: record.message_id.clone(),
             excerpt: reply_excerpt(&record),
             scheduled: None,
             post,
-        };
-        let (draft, mut mentions) = if in_chat {
-            message_draft_with_mentions(&record)
-        } else if record.reply_to_id.is_some() {
-            teams_core::Draft::from_spans_with_mentions(
-                &teams_core::message_spans(&record),
-                &teams_core::mentions(&record),
-            )
-        } else {
-            let spans: Vec<_> = teams_core::message_spans(&record)
-                .into_iter()
-                .filter(|span| !matches!(span, teams_core::Span::Quote { .. }))
-                .collect();
-            teams_core::Draft::from_spans_with_mentions(&spans, &teams_core::mentions(&record))
+            kept: KeptAttachments {
+                placed,
+                files: !preserved.files.is_empty(),
+            },
         };
         if in_chat {
             // A chat edit keeps its people, contacts and bots; an Everyone mention stays text as before.
@@ -1047,7 +1087,7 @@ impl ConversationView {
             mentions,
             replies: Vec::new(),
             edit: Some(edit),
-            images: Vec::new(),
+            images,
             files: Vec::new(),
             link_preview: None,
             importance: record.importance,
@@ -1085,6 +1125,7 @@ impl ConversationView {
                 excerpt: reply_excerpt(&record),
                 scheduled: None,
                 post,
+                kept: KeptAttachments::default(),
             }),
             images: Vec::new(),
             files: Vec::new(),
@@ -1151,11 +1192,22 @@ impl ConversationView {
         if self.saving_edits.contains(&edit.message_id) && proposal_id.is_some() {
             return;
         }
+        if outgoing.exceeds_message_size_limit() {
+            self.notice = Some(crate::i18n::tr("conversation.notice.message_too_large"));
+            if proposal_id.is_none() {
+                self.show_main_composer(cx);
+                self.composer
+                    .update(cx, |composer, cx| composer.restore(&outgoing, window, cx));
+            }
+            cx.notify();
+            return;
+        }
         let original = self.own_record(&edit.message_id, cx);
-        let preserved = original
+        let mut preserved = original
             .as_ref()
             .map(teams_core::edit_preserved)
             .unwrap_or_default();
+        preserved.remove_pictures(&edit.kept.placed);
         let mut added = outgoing.extras();
         added.importance = (original.as_ref())
             .filter(|record| proposal_id.is_none() && record.importance != outgoing.importance)
@@ -1248,7 +1300,11 @@ impl ConversationView {
         });
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let failed = !matches!(receiver.await, Ok(Ok(())));
+            let saved = receiver.await;
+            if let Ok(Err(error)) = &saved {
+                log::warn!("chat: edit not saved: {error}");
+            }
+            let failed = !matches!(saved, Ok(Ok(())));
             if failed
                 && !agent_edit
                 && let Some(record) = &original

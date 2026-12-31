@@ -27,6 +27,32 @@ const DEMO_WEBVIEW_FOLDER: &str = "rusty-teams-demo-WebView2";
 const STORE_OPEN_ATTEMPTS: u32 = 20;
 const STORE_OPEN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// What every loaded account leaves behind when the app quits.
+#[derive(Clone, Default)]
+pub struct OnExit {
+    presence: presence_link::Unregister,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    browsers: Arc<std::sync::Mutex<Vec<crate::linux_browser::BrowserHost>>>,
+}
+
+impl OnExit {
+    /// Unregisters every account's presence endpoints.
+    pub fn end_presence(&self, timeout: std::time::Duration) {
+        self.presence.on_exit(timeout);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn stop_browsers(&self) {
+        let browsers = match self.browsers.lock() {
+            Ok(mut browsers) => std::mem::take(&mut *browsers),
+            Err(_) => return,
+        };
+        for browser in browsers {
+            browser.stop();
+        }
+    }
+}
+
 pub struct AccountSession {
     pub account: Account,
     pub mode: Mode,
@@ -42,11 +68,12 @@ pub struct AccountSession {
     os_sso: bool,
     #[cfg(windows)]
     account_context: AccountContext,
-    presence: presence_link::Unregister,
+    on_exit: OnExit,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     browser: Option<crate::linux_browser::BrowserHost>,
-    #[cfg(windows)]
-    task_dialog_host: Option<Arc<webview::WebViewTransport>>,
+    /// The page inside the app. On macOS only without a browser, see `browser`.
+    #[cfg(any(windows, target_os = "macos"))]
+    webview: Option<Arc<webview::WebViewTransport>>,
     web_pages: Option<WebViewProfile>,
     diagnostics: SessionDiagnostics,
     events: Option<mpsc::UnboundedReceiver<BackendEvent>>,
@@ -57,8 +84,8 @@ pub struct SessionEvents {
     receiver: mpsc::UnboundedReceiver<BackendEvent>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     browser: Option<crate::linux_browser::BrowserHost>,
-    #[cfg(windows)]
-    browser: Option<Arc<dyn crate::browser_control::BrowserControl>>,
+    #[cfg(any(windows, target_os = "macos"))]
+    webview: Option<Arc<dyn crate::browser_control::BrowserControl>>,
     /// A guest org's events: the sign-in browser follows the home org, and only opens the
     /// guest org's own sign-in when Microsoft refuses it.
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -66,8 +93,18 @@ pub struct SessionEvents {
 }
 
 impl AccountSession {
+    /// The theme, the devices and the rest of the app's settings live with the first account.
+    /// Before the state exists, which reads them.
+    pub fn share_app_settings(&self, first: &Arc<Store>) {
+        self.store.take_app_settings_from(first.clone());
+    }
+
     /// Reads the account's context and orgs and opens its cache. Nothing connects yet.
-    pub fn open(account: Account, arguments: &Arguments) -> AccountSession {
+    pub fn open(
+        account: Account,
+        arguments: &Arguments,
+        on_exit: OnExit,
+    ) -> store::Result<AccountSession> {
         // Cold start (ADR 0031): if there is neither a persisted account context nor an existing
         // Work browser profile (WebView2 folder on Windows, managed Chromium on Linux/macOS), ask
         // for an email before opening any browser/backend.
@@ -176,9 +213,9 @@ impl AccountSession {
                 };
                 data_path(&account, &file)
             });
-            open_store(&path, &account)
+            open_store_after_restart(&path, &account)?
         };
-        AccountSession {
+        Ok(AccountSession {
             account,
             mode,
             store: Arc::new(store),
@@ -191,33 +228,27 @@ impl AccountSession {
             os_sso,
             #[cfg(windows)]
             account_context,
-            presence: presence_link::Unregister::default(),
+            on_exit,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser: None,
-            #[cfg(windows)]
-            task_dialog_host: None,
+            #[cfg(any(windows, target_os = "macos"))]
+            webview: None,
             web_pages,
             diagnostics,
             events: None,
-        }
+        })
     }
 
     /// Starts the sign-in browser and the backend. Not while the demo runs or the cold-start
     /// email prompt is up: nothing is known yet about which path (work/personal) to even try
     /// (ADR 0031).
-    pub fn start(
-        &mut self,
-        arguments: &Arguments,
-        user_input: &Arc<user_activity::UserInput>,
-        #[cfg(windows)] sign_in_title: String,
-    ) {
-        user_input.set_away_after(user_activity::load_away_after(&self.store));
+    pub fn start(&mut self, arguments: &Arguments, user_input: &Arc<user_activity::UserInput>) {
         if self.mode.demo || self.mode.needs_email_prompt {
             return;
         }
         let (ui_events, receiver) = mpsc::unbounded_channel();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if !arguments.external_browser() {
+        if !arguments.external_browser() && !browser::signs_in_inside_the_app() {
             let stale_guest_logins = match &self.start_org {
                 Some(_) => Vec::new(),
                 None => self
@@ -236,10 +267,10 @@ impl AccountSession {
                 stale_guest_logins,
                 self.orgs.active_guest().is_some(),
             ));
+            if let Ok(mut browsers) = self.on_exit.browsers.lock() {
+                browsers.extend(self.browser.clone());
+            }
         }
-        #[cfg(windows)]
-        let transport = self.transport(arguments, sign_in_title);
-        #[cfg(not(windows))]
         let transport = self.transport(arguments);
         let mut backend_events = backend::start_with_context(
             self.account.clone(),
@@ -253,7 +284,7 @@ impl AccountSession {
             },
             self.context,
             self.personal_account.clone(),
-            self.presence.clone(),
+            self.on_exit.presence.clone(),
             self.diagnostics.clone(),
         );
         app_base::runtime::handle().spawn(async move {
@@ -274,11 +305,7 @@ impl AccountSession {
     }
 
     #[cfg(windows)]
-    fn transport(
-        &mut self,
-        arguments: &Arguments,
-        sign_in_title: String,
-    ) -> Arc<dyn session::Transport> {
+    fn transport(&mut self, arguments: &Arguments) -> Arc<dyn session::Transport> {
         if arguments.chrome_approval {
             return approval_transport(arguments, self.cached_user());
         }
@@ -295,12 +322,13 @@ impl AccountSession {
                 user_data_folder: user_data_folder.clone(),
                 os_sso: self.os_sso,
             });
+            let park_clock = self.park_clock();
             let transport = webview::start(webview::HostConfig {
                 user_data_folder,
                 os_sso: self.os_sso,
                 login_hint: self.login_hint(),
                 expected_user: (self.context == TeamsContext::Work).then(|| self.cached_user()),
-                window_title: sign_in_title,
+                window_title: sign_in_title(),
                 log: {
                     let log = self.diagnostics.clone();
                     Arc::new(move |line| log.record(line))
@@ -309,16 +337,20 @@ impl AccountSession {
                     TeamsContext::Work => &session::App::ALL,
                     TeamsContext::Personal => &session::App::PERSONAL,
                 },
+                park_clock: park_clock.clone(),
                 runtime: app_base::runtime::handle(),
             });
-            self.task_dialog_host = Some(transport.clone());
+            if let Some(clock) = park_clock {
+                crate::park_personal::spawn(clock, transport.clone(), self.diagnostics.clone());
+            }
+            self.webview = Some(transport.clone());
             return transport;
         };
         Arc::new(session::CdpTransport::new(endpoint).for_user(self.cached_user()))
     }
 
     #[cfg(not(windows))]
-    fn transport(&self, arguments: &Arguments) -> Arc<dyn session::Transport> {
+    fn transport(&mut self, arguments: &Arguments) -> Arc<dyn session::Transport> {
         if arguments.chrome_approval {
             return approval_transport(arguments, self.cached_user());
         }
@@ -326,9 +358,66 @@ impl AccountSession {
         if let Some(browser) = &self.browser {
             return browser.start(self.store.clone(), self.cached_user());
         }
+        #[cfg(target_os = "macos")]
+        if !arguments.external_browser() {
+            let config = self.webview_config(arguments);
+            let park_clock = config.park_clock.clone();
+            let transport = webview::start(config);
+            if let Some(clock) = park_clock {
+                crate::park_personal::spawn(clock, transport.clone(), self.diagnostics.clone());
+            }
+            self.webview = Some(transport.clone());
+            return transport;
+        }
         let endpoint = arguments.endpoint.as_deref();
         let transport = session::CdpTransport::new(endpoint.unwrap_or(session::DEFAULT_ENDPOINT));
         Arc::new(transport.for_user(self.cached_user()))
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    fn park_clock(&self) -> Option<Arc<session::ParkClock>> {
+        (self.context == TeamsContext::Personal).then(session::ParkClock::new)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn webview_config(&self, arguments: &Arguments) -> webview::HostConfig {
+        let (login_hint, log) = (self.login_hint(), self.diagnostics.clone());
+        let folder = arguments.database.as_deref().and_then(Path::parent);
+        if folder.is_none()
+            && let Err(error) = std::fs::write(web_store_mark(&self.account, self.context), "")
+        {
+            self.diagnostics
+                .record(format!("webview: store not noted: {error}"));
+        }
+        webview::HostConfig {
+            store: match folder {
+                Some(folder) => format!("{} {}", folder.display(), web_store(self.context)),
+                None => (self.account.scoped(web_store(self.context))).into_owned(),
+            },
+            user_agent: browser::load_user_agent(),
+            login_hint,
+            expected_user: (self.context == TeamsContext::Work).then(|| self.cached_user()),
+            window_title: sign_in_title(),
+            log: Arc::new(move |line| log.record(line)),
+            apps: match self.context {
+                TeamsContext::Work => &session::App::ALL,
+                TeamsContext::Personal => &session::App::PERSONAL,
+            },
+            park_clock: self.park_clock(),
+            runtime: app_base::runtime::handle(),
+        }
+    }
+
+    /// Names the account to the first page, as for a browser.
+    #[cfg(target_os = "macos")]
+    fn login_hint(&self) -> Arc<dyn Fn() -> Option<String> + Send + Sync> {
+        let in_guest_org = self.orgs.active_guest().is_some();
+        crate::linux_browser::start_hint(
+            &self.account,
+            self.context,
+            self.store.clone(),
+            in_guest_org,
+        )
     }
 
     /// Whose chats the cache holds. The browser can be signed in as somebody else, whose chats must
@@ -336,16 +425,6 @@ impl AccountSession {
     fn cached_user(&self) -> session::ExpectedUser {
         let store = self.store.clone();
         Arc::new(move || teams_core::cached_user_id(&store))
-    }
-
-    /// Unregisters the session's presence endpoint when the app quits.
-    pub fn presence(&self) -> presence_link::Unregister {
-        self.presence.clone()
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn browser(&self) -> Option<crate::linux_browser::BrowserHost> {
-        self.browser.clone()
     }
 
     /// What the window needs to open the account's guest orgs beside the home org.
@@ -357,8 +436,8 @@ impl AccountSession {
             start_org: self.start_org.clone(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser: self.browser.clone(),
-            #[cfg(windows)]
-            task_dialog_host: self.task_dialog_host.clone(),
+            #[cfg(any(windows, target_os = "macos"))]
+            webview: self.webview.clone(),
             web_pages: self.web_pages.clone(),
             diagnostics: self.diagnostics.clone(),
         }
@@ -376,13 +455,15 @@ impl AccountSession {
                 Arc::new(browser) as Arc<dyn crate::browser_control::BrowserControl>
             });
         }
+        #[cfg(any(windows, target_os = "macos"))]
+        let webview = (self.webview.clone()).map(crate::webview_sign_in::WebViewSignIn::control);
+        #[cfg(any(windows, target_os = "macos"))]
+        if webview.is_some() {
+            state.browser = webview.clone();
+        }
         #[cfg(windows)]
         {
-            state.browser = self
-                .task_dialog_host
-                .clone()
-                .map(crate::webview_sign_in::WebViewSignIn::control);
-            state.task_dialog_host = self.task_dialog_host;
+            state.task_dialog_host = self.webview;
         }
         state.web_pages = self.web_pages;
         state.use_diagnostics(self.diagnostics);
@@ -390,8 +471,8 @@ impl AccountSession {
             receiver: self.events?,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser: self.browser,
-            #[cfg(windows)]
-            browser: state.browser.clone(),
+            #[cfg(any(windows, target_os = "macos"))]
+            webview,
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             guest: false,
         })
@@ -404,14 +485,16 @@ impl SessionEvents {
         #[cfg(any(target_os = "linux", target_os = "macos"))] browser: Option<
             crate::linux_browser::BrowserHost,
         >,
-        #[cfg(windows)] browser: Option<Arc<dyn crate::browser_control::BrowserControl>>,
+        #[cfg(any(windows, target_os = "macos"))] webview: Option<
+            Arc<dyn crate::browser_control::BrowserControl>,
+        >,
     ) -> Option<SessionEvents> {
         Some(SessionEvents {
             receiver: receiver?,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser,
-            #[cfg(windows)]
-            browser,
+            #[cfg(any(windows, target_os = "macos"))]
+            webview,
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             guest: true,
         })
@@ -421,11 +504,23 @@ impl SessionEvents {
         let no_window = state.read(cx).mode.no_window;
         let SessionEvents {
             mut receiver,
-            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser,
+            #[cfg(any(windows, target_os = "macos"))]
+            webview,
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             guest,
         } = self;
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        let sign_in: Option<Arc<dyn crate::browser_control::BrowserControl>> = {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            let sign_in = browser.clone().map(|browser| Arc::new(browser) as _);
+            #[cfg(target_os = "macos")]
+            let sign_in = sign_in.or_else(|| webview.clone());
+            #[cfg(windows)]
+            let sign_in = webview.clone();
+            sign_in
+        };
         cx.spawn(async move |cx| {
             while let Some(event) = receiver.recv().await {
                 let kind = event.kind();
@@ -451,14 +546,14 @@ impl SessionEvents {
                 {
                     browser.note_backend_event(&event);
                 }
-                #[cfg(windows)]
-                if let Some(browser) = &browser
+                #[cfg(any(windows, target_os = "macos"))]
+                if let Some(browser) = &webview
                     && let BackendEvent::LiveRetry(retry) = &event
                 {
                     browser.reconnect_after_sign_in(retry.clone());
                 }
-                #[cfg(windows)]
-                if let Some(browser) = &browser
+                #[cfg(any(windows, target_os = "macos"))]
+                if let Some(browser) = &webview
                     && matches!(
                         event,
                         BackendEvent::Connection(crate::backend::ConnectionState::Online)
@@ -474,8 +569,8 @@ impl SessionEvents {
                         browser.login_settled_for(None);
                     }
                 }
-                #[cfg(windows)]
-                if let Some(browser) = &browser
+                #[cfg(any(windows, target_os = "macos"))]
+                if let Some(browser) = &webview
                     && !guest
                     && !waits_for_call
                     && !no_window
@@ -495,13 +590,13 @@ impl SessionEvents {
                 }
                 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
                 if let BackendEvent::GuestOrgRefused(tenant_id) = &event
-                    && let Some(browser) = &browser
+                    && let Some(sign_in) = &sign_in
                     && !no_window
                     && !state.read_with(cx, |state, _| state.in_call())
                 {
                     // Another org's call needs the browser. The refusal comes again after it.
                     if cx.update(|cx| crate::loaded_accounts::any_in_call(cx))
-                        || browser.request_guest_sign_in(tenant_id)
+                        || sign_in.request_guest_sign_in(tenant_id)
                     {
                         continue;
                     }
@@ -517,15 +612,32 @@ impl SessionEvents {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+fn sign_in_title() -> String {
+    let title = app_base::ui_locale::tr("auth.sign_in");
+    format!("{} - {title}", app_base::app_name())
+}
+
+/// The name of WebKit's cookies and storage, one per context as for a browser's profile.
+#[cfg(target_os = "macos")]
+pub(crate) fn web_store(context: TeamsContext) -> &'static str {
+    match context {
+        TeamsContext::Work => "work",
+        TeamsContext::Personal => "personal-teams",
+    }
+}
+
+/// Tells the sign-out that the account has a WebKit store to remove.
+#[cfg(target_os = "macos")]
+pub(crate) fn web_store_mark(account: &Account, context: TeamsContext) -> PathBuf {
+    data_path(account, &format!("web-store-{}", web_store(context)))
+}
+
 pub(crate) fn data_path(account: &Account, name: &str) -> PathBuf {
     account
         .data_local_dir()
         .map(|folder| folder.join(name))
         .unwrap_or_else(|| PathBuf::from(name))
-}
-
-fn open_store(path: &Path, account: &Account) -> Store {
-    open_store_after_restart(path, account).expect("cache database")
 }
 
 /// The process before a restart may still hold the cache a moment longer, hence the retries. They
@@ -570,7 +682,9 @@ fn approval_transport(
 
 #[cfg(test)]
 mod tests {
-    use super::{Account, AccountSession, AppState, Arguments, TeamsContext, user_activity};
+    use super::{
+        Account, AccountSession, AppState, Arguments, OnExit, TeamsContext, user_activity,
+    };
 
     #[test]
     fn a_demo_session_stays_out_of_the_account_folder_and_starts_no_backend() {
@@ -579,10 +693,8 @@ mod tests {
             ..Arguments::default()
         };
         let account = Account::named("session-test-demo").unwrap();
-        let mut session = AccountSession::open(account.clone(), &arguments);
-        #[cfg(windows)]
-        session.start(&arguments, &user_activity::UserInput::new(), String::new());
-        #[cfg(not(windows))]
+        let mut session =
+            AccountSession::open(account.clone(), &arguments, OnExit::default()).unwrap();
         session.start(&arguments, &user_activity::UserInput::new());
         assert_eq!(session.account, account);
         assert!(session.mode.demo && !session.mode.needs_email_prompt);
@@ -604,7 +716,7 @@ mod tests {
             ..Arguments::default()
         };
         let account = Account::named("session-test-database").unwrap();
-        let session = AccountSession::open(account.clone(), &arguments);
+        let session = AccountSession::open(account.clone(), &arguments, OnExit::default()).unwrap();
         assert_eq!(session.mode.context, TeamsContext::Work);
         assert!(!session.mode.needs_email_prompt);
         assert!(database.is_file());

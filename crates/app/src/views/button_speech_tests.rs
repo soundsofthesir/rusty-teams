@@ -1,11 +1,15 @@
 //! What the accessibility tree of the whole shell says about its buttons.
 
-use gpui_kit::{AccessibleAction, TestAppContext, VisualTestContext};
+use std::sync::Arc;
+
+use gpui_kit::{AccessibleAction, TestAppContext, VisualTestContext, point, px};
 use serde_json::Value;
 
-use super::chat_list_speech_tests::{node, nodes, offers, press, tree};
+use super::chat_list_speech_tests::{change, node, nodes, offers, press, spoken_texts, tree};
 use super::message_speech_tests::opened;
 use crate::app_state::Selection;
+use crate::demo;
+use crate::demo_profiles;
 use crate::i18n::locale_test_lock;
 
 const CHAT: &str = "demo-chat-release";
@@ -15,19 +19,21 @@ fn chat() -> Selection {
 }
 
 /// The buttons and menu entries that say nothing, or can neither be pressed nor say that they are off.
-fn mute_controls(visual: &mut VisualTestContext) -> Vec<Value> {
-    let is_control = |aria: &Value| {
-        let role = aria["role"].as_str().unwrap_or_default();
-        role == "Button" || role.starts_with("MenuItem")
+pub(super) fn mute_controls(visual: &mut VisualTestContext) -> Vec<Value> {
+    let is_pressed = |role: &str| {
+        role.starts_with("MenuItem")
+            || ["Button", "Switch", "CheckBox", "RadioButton"].contains(&role)
     };
-    let is_mute = |aria: &Value| {
+    let is_mute = |aria: &&Value| {
+        let role = aria["role"].as_str().unwrap_or_default();
         let named = aria["label"].as_str().is_some_and(|name| !name.is_empty());
-        !named || (!offers(aria, "Click") && aria["disabled"] != true)
+        let is_chosen = role == "RadioButton" && aria["toggled"] == "True";
+        let usable = offers(aria, "Click") || aria["disabled"] == true || is_chosen;
+        (is_pressed(role) && !(named && usable)) || (role.ends_with("Input") && !named)
     };
     let nodes = tree(visual);
     let controls = nodes.values().map(|node| &node["aria"]);
-    let controls = controls.filter(|aria| is_control(aria) && is_mute(aria));
-    controls.cloned().collect()
+    controls.filter(is_mute).cloned().collect()
 }
 
 fn click(visual: &mut VisualTestContext, name: &str) {
@@ -136,4 +142,157 @@ fn the_emoji_and_the_reactions_can_be_chosen(cx: &mut TestAppContext) {
         window.request_a11y_action_for_test("🎉", AccessibleAction::Click, cx)
     });
     assert_eq!(mine(&mut visual), before + 1);
+}
+
+#[gpui_kit::test]
+fn the_menus_of_the_title_bar_have_no_row_without_a_name(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened(cx, chat(), 1280.);
+    let me = app.read_with(&visual, |state, _| state.directory.me.clone().unwrap());
+    let button = node(&mut visual, "Button", &format!("{}, ", me.display_name));
+    click(&mut visual, &text(&button));
+    node(&mut visual, "MenuItem", &format!("{}, ", me.display_name));
+    assert_eq!(mute_controls(&mut visual), Vec::<Value>::new());
+    click(&mut visual, "View account");
+    assert!(
+        nodes(&mut visual, "MenuItem", "").is_empty(),
+        "the menu is closed"
+    );
+
+    click(&mut visual, "Settings and more");
+    node(&mut visual, "MenuItem", "Zoom");
+    assert_eq!(mute_controls(&mut visual), Vec::<Value>::new());
+    assert_eq!(node(&mut visual, "Button", "Reset zoom")["disabled"], true);
+    click(&mut visual, "Zoom in");
+    assert!(node(&mut visual, "Button", "Reset zoom")["disabled"].is_null());
+}
+
+#[gpui_kit::test]
+fn the_banner_of_pinned_messages_is_read_and_its_buttons_can_be_pressed(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened(cx, chat(), 1280.);
+    let one = node(&mut visual, "Group", "Pinned, ");
+    let pinned = one["label"].as_str().unwrap().to_owned();
+    assert!(offers(&one, "Click"), "{one}");
+    assert!(nodes(&mut visual, "Button", "Next pinned message").is_empty());
+
+    let second = app.read_with(&visual, |state, _| {
+        let messages = state.store.messages(CHAT, None, 5).unwrap();
+        let pins = state.pinned_messages(CHAT);
+        let other = messages
+            .iter()
+            .find(|one| pins[0].message_id != one.message_id);
+        other.unwrap().message_id.clone()
+    });
+    change(&mut visual, &app, |state, cx| {
+        state.set_pinned(CHAT, &second, true, cx)
+    });
+    let first = node(&mut visual, "Group", "Pinned, ");
+    assert!(
+        first["label"].as_str().unwrap().ends_with(", 1 of 2"),
+        "{first}"
+    );
+    for button in ["Next pinned message", "Previous pinned message"] {
+        click(&mut visual, button);
+        let shown = node(&mut visual, "Group", "Pinned, ");
+        let turned = button.starts_with("Next");
+        let expected = if turned {
+            format!("{pinned}, 2 of 2")
+        } else {
+            text(&first)
+        };
+        assert_eq!(text(&shown), expected, "{button}");
+    }
+    click(&mut visual, "Unpin for everyone");
+    assert_eq!(text(&node(&mut visual, "Group", "Pinned, ")), pinned);
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_person_is_read_and_its_buttons_can_be_pressed(cx: &mut TestAppContext) {
+    use AccessibleAction::{Click, Collapse, Expand};
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened(cx, chat(), 1280.);
+    change(&mut visual, &app, |state, cx| {
+        for user in [demo::PRIYA_ID, demo::JONAS_ID] {
+            let profile = demo_profiles::profile(user).map(Arc::new);
+            let entry = state.profiles.entry(user.to_owned()).or_default();
+            (entry.profile, entry.fetching) = (profile, true);
+        }
+        state.open_profile_card(demo::PRIYA_ID, point(px(600.), px(200.)), cx)
+    });
+    let card = node(&mut visual, "Dialog", "Priya Nair, ");
+    let details = card["description"].as_str().unwrap_or_default();
+    assert!(
+        details.contains("Engineering Manager, Engineering, In the planning"),
+        "{card}"
+    );
+    assert!(!details.contains("local time"), "{card}");
+    let mut read = spoken_texts(&mut visual);
+    read.retain(|text| text != "Release 42 rollout");
+    assert!(
+        read[0].contains("local time, Engineering Manager"),
+        "{read:?}"
+    );
+    assert_eq!(read[1..], ["Office: Berlin, Building A"]);
+    assert_eq!(mute_controls(&mut visual), Vec::<Value>::new());
+
+    // Windows asks for the state it wants, and can ask twice before the next frame.
+    let email = "Email: priya.nair@example.com";
+    for (request, shown) in [(Collapse, 0), (Expand, 1)] {
+        visual.update(|window, cx| {
+            window.request_a11y_action_for_test("Contact", request, cx);
+            window.request_a11y_action_for_test("Contact", request, cx);
+        });
+        visual.run_until_parked();
+        assert_eq!(
+            nodes(&mut visual, "Button", email).len(),
+            shown,
+            "{request:?}"
+        );
+    }
+    click(&mut visual, email);
+    let copied = visual.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("priya.nair@example.com"));
+    assert!(spoken_texts(&mut visual).contains(&"Copied".to_owned()));
+
+    press(&mut visual, "4 direct reports", Click);
+    click(&mut visual, "Jonas Ortega, Backend Engineer");
+    node(&mut visual, "Dialog", "Jonas Ortega, ");
+    assert_eq!(
+        nodes(&mut visual, "Button", "Back").len(),
+        2,
+        "of the window and of the card"
+    );
+}
+
+#[gpui_kit::test]
+fn the_source_behind_a_number_is_read(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, _) = opened(cx, Selection::Chat("demo-chat-wiki-bot".into()), 1280.);
+    click(&mut visual, "[1]");
+    node(&mut visual, "Dialog", "1. Release handbook");
+    click(&mut visual, "Open link");
+    assert!(nodes(&mut visual, "Dialog", "").is_empty());
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_person_and_of_a_source_take_the_place_of_each_other(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened(cx, Selection::Chat("demo-chat-wiki-bot".into()), 1280.);
+    for _ in 0..2 {
+        click(&mut visual, "[1]");
+        assert_eq!(nodes(&mut visual, "Dialog", "").len(), 1);
+        node(&mut visual, "Dialog", "1. Release handbook");
+        change(&mut visual, &app, |state, cx| {
+            let entry = state.profiles.entry(demo::PRIYA_ID.to_owned()).or_default();
+            entry.fetching = true;
+            state.open_profile_card(demo::PRIYA_ID, point(px(600.), px(200.)), cx)
+        });
+        assert_eq!(nodes(&mut visual, "Dialog", "").len(), 1);
+        node(&mut visual, "Dialog", "Priya Nair");
+    }
+}
+
+fn text(aria: &Value) -> String {
+    aria["label"].as_str().unwrap_or_default().to_owned()
 }

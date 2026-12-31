@@ -382,17 +382,29 @@ impl AppState {
     }
 
     pub fn start_chat_call(&mut self, conversation_id: &str, cx: &mut Context<Self>) {
-        self.start_chat_call_with(conversation_id, false, cx);
+        self.ring_chat_call(conversation_id, false, cx);
     }
 
+    /// In a group chat this is "Meet now".
     pub fn start_chat_video_call(&mut self, conversation_id: &str, cx: &mut Context<Self>) {
-        self.start_chat_call_with(conversation_id, true, cx);
+        self.start_chat_call_with(conversation_id, true, true, cx);
+    }
+
+    /// Rings everyone in the chat, also in a group and with video.
+    pub fn ring_chat_call(
+        &mut self,
+        conversation_id: &str,
+        with_video: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_chat_call_with(conversation_id, with_video, false, cx);
     }
 
     fn start_chat_call_with(
         &mut self,
         conversation_id: &str,
         with_video: bool,
+        room_in_group: bool,
         cx: &mut Context<Self>,
     ) {
         if let Some(call) = &self.call {
@@ -429,8 +441,8 @@ impl AppState {
         }
         // The group's Meet now button (the video start) opens the chat's room: it rings nobody
         // and follows the camera choice saved from the prejoin (off by default), like every
-        // other join. "Audio call" from the same menu still rings the members.
-        let room = with_video && chat.is_some_and(has_group_room);
+        // other join. The calls from the menu beside it ring the members.
+        let room = room_in_group && chat.is_some_and(has_group_room);
         if !room && chat.is_some_and(too_big_to_ring) {
             self.raise_notice(too_big_to_ring_text(), None, cx);
             return;
@@ -1100,6 +1112,18 @@ impl AppState {
                 self.tell_capture_started(&start, own, name, cx);
                 return;
             }
+            CallUpdate::TogetherScene(news) => {
+                self.tell_together_scene(news, cx);
+                return;
+            }
+            CallUpdate::InviteFailed(mris)
+                if mris
+                    .iter()
+                    .any(|mri| mri == calling::together::TOGETHER_BOT_MRI) =>
+            {
+                self.together_mode_failed(cx);
+                return;
+            }
             CallUpdate::WhiteboardUrl(url) => {
                 app_base::open_link::open_url(cx, &url);
                 return;
@@ -1172,6 +1196,8 @@ impl AppState {
             CallUpdate::Capability(capability) if capability.sensitivity_label.is_some()
         );
         let label_before = call.model.capability.sensitivity_label;
+        let together_before =
+            matches!(update, CallUpdate::Roster(_)).then(|| call.model.together.clone());
         call.model.apply(update);
         let relabelled = (call.model.capability.sensitivity_label)
             .filter(|label| label_before.is_some_and(|before| before != *label));
@@ -1186,6 +1212,9 @@ impl AppState {
         }
         if labelled {
             self.load_sensitivity_labels(cx);
+        }
+        if let Some(before) = together_before {
+            self.tell_together_changes(&before, cx);
         }
         if let Some(label) = relabelled.and_then(|id| self.sensitivity_labels.get(id)) {
             let text = tr_with("calls.view.label_changed", &[("label", &label.name)]);
@@ -1208,6 +1237,7 @@ impl AppState {
             }
         }
         if call.model.someone_entered_the_lobby(&lobby_before)
+            && !call.model.lobby_mute.is_muted()
             && call
                 .lobby_tone_at
                 .is_none_or(|played_at| played_at.elapsed() >= LOBBY_TONE_THROTTLE)
@@ -1251,8 +1281,8 @@ impl AppState {
         let finish_switch = switch_ack && call.model.hold == calling::HoldState::Local;
         drop_stopped_media(call, cx);
         let Some(reason) = call.model.ended_reason().cloned() else {
-            if let Some((address, display_name)) = pending_room {
-                self.invite_room_to_call(call_id, address, display_name, cx);
+            if let Some(room) = pending_room {
+                self.invite_room_to_call(call_id, room, cx);
             }
             self.sync_conversation_start();
             if finish_switch {
@@ -1318,6 +1348,8 @@ impl AppState {
         // A drag that was still going when the call ended never saw its
         // mouse-up.
         self.save_call_side_panel_width();
+        let kept =
+            (self.call.as_ref()).map(|call| (call.model.lobby_mute, call.notifications_muted));
         self.call = None;
         self.transcript_panel = None;
         self.breakout_panel = None;
@@ -1327,7 +1359,12 @@ impl AppState {
         self.stop_system_mic();
         self.sync_call_presence();
         match (next_move, end_screen) {
-            (Some(next_move), _) => self.join_moved_call(next_move, cx),
+            (Some(next_move), _) => {
+                self.join_moved_call(next_move, cx);
+                if let (Some(call), Some(kept)) = (self.call.as_mut(), kept) {
+                    (call.model.lobby_mute, call.notifications_muted) = kept;
+                }
+            }
             (None, Some(end_screen)) => self.call_end = Some(end_screen),
             (None, None) => match reason {
                 EndReason::Failed(message) if message == sign_in_needed() => {
@@ -1587,6 +1624,10 @@ impl AppState {
 
     pub fn start_call_share(&mut self, source: ShareSource, _cx: &mut Context<Self>) {
         self.send_share_sound_after_once();
+        let camera_on = (self.call.as_ref()).is_some_and(|call| call.model.camera_on);
+        if source.kind == ShareKind::Camera && camera_on {
+            self.send_call_command(CallCommand::SetCamera(false));
+        }
         self.send_call_command(CallCommand::StartShare(source));
     }
 
@@ -1600,6 +1641,12 @@ impl AppState {
     pub fn stop_call_share(&mut self, _cx: &mut Context<Self>) {
         self.diagnostics.record("calls: stop_call_share");
         self.send_call_command(CallCommand::StopShare);
+    }
+
+    pub fn pause_call_share(&mut self, paused: bool, _cx: &mut Context<Self>) {
+        self.diagnostics
+            .record(format!("calls: pause_call_share {paused}"));
+        self.send_call_command(CallCommand::PauseShare(paused));
     }
 
     /// Captures a thumbnail of every screen and window for the Share menu. Only when the menu
@@ -2259,7 +2306,7 @@ impl AppState {
         if self.call.is_none() {
             return;
         }
-        let pick = if self.call_background == BackgroundPick::Blur {
+        let pick = if self.call_background.is_blur() {
             BackgroundPick::None
         } else {
             BackgroundPick::Blur
@@ -2605,7 +2652,17 @@ impl AppState {
         }
     }
 
+    /// Whether a call rings, is being answered, or did so a moment ago.
+    pub fn call_coming(&self) -> bool {
+        /// For a key pressed twice, or just when the caller gives up.
+        const AFTERWARDS: std::time::Duration = std::time::Duration::from_secs(3);
+        self.rings.is_ringing()
+            || self.answering
+            || self.ring_ended.is_some_and(|at| at.elapsed() < AFTERWARDS)
+    }
+
     fn finish_ring(&mut self, ring_id: u64, outcome: RingOutcome, cx: &mut Context<Self>) {
+        self.ring_ended = Some(Instant::now());
         if let RingOutcome::Missed(missed) = outcome {
             if let Some(launcher) = &self.call_launcher {
                 launcher.drop_ring(ring_id);
@@ -2739,6 +2796,7 @@ impl AppState {
         hold_is_ours: bool,
         cx: &mut Context<Self>,
     ) {
+        self.answering = true;
         let previous_call_id = self.call.as_ref().map(|call| call.id);
         let calls_before = self.call_count;
         let expected_launcher = self.call_launcher.clone();
@@ -2749,6 +2807,8 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let handle = answered.await;
             this.update(cx, |state, cx| {
+                state.answering = false;
+                state.ring_ended = Some(Instant::now());
                 let guard_matches = !park_previous
                     || (state.call.is_none() && state.meeting_switch.is_none())
                     || matches!(
@@ -3190,9 +3250,12 @@ fn call_tick_snapshot(call: &ActiveCall, now: Instant, now_ms: i64) -> CallTickS
     let has_recent_reactions = call.model.reactions.iter().any(|chip| {
         now.saturating_duration_since(chip.since) <= super::model::REACTION_SHOWN + TIMER_REFRESH
     });
-    let has_recent_captions = call.model.caption_lines.iter().any(|line| {
-        now.saturating_duration_since(line.at) <= super::model::CAPTION_SHOWN + TIMER_REFRESH
-    });
+    let caption_shown = call.model.view.caption_height.shown();
+    let has_recent_captions = call
+        .model
+        .caption_lines
+        .iter()
+        .any(|line| now.saturating_duration_since(line.at) <= caption_shown + TIMER_REFRESH);
     let has_recent_bubbles = call.bubbles.iter().any(|bubble| {
         now.saturating_duration_since(bubble.at) <= super::bubbles::BUBBLE_SHOWN + TIMER_REFRESH
     });
@@ -3272,7 +3335,7 @@ mod tests {
     use crate::call::background::{BackgroundLibrary, BackgroundPick};
     use crate::call::demo::demo_ring;
     use crate::call::features::room_closed_move;
-    use crate::call::model::BreakoutState;
+    use crate::call::model::{BreakoutState, CallKind};
     use crate::call::{CaptionPosition, CaptionSize, RecordAction, SpeakerLevel, ViewSettings};
     use crate::data::Person;
     use chatsvc::sounds::CallTone;
@@ -3597,6 +3660,26 @@ mod tests {
             })
         });
         assert!(!shown(&app, cx));
+    }
+
+    #[gpui_kit::test]
+    fn pausing_the_share_asks_the_call_and_shows_what_it_answers(cx: &mut TestAppContext) {
+        let (app, mut control) = app_with_commands(cx, live_meeting(false), None);
+        let paused = |cx: &mut TestAppContext| {
+            cx.update(|cx| app.read(cx).call.as_ref().unwrap().model.share_paused)
+        };
+        cx.update(|cx| app.update(cx, |state, cx| state.pause_call_share(true, cx)));
+        assert_eq!(
+            control.try_recv_command(),
+            Some(CallCommand::PauseShare(true))
+        );
+        assert!(!paused(cx), "only once the call says so");
+        cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.apply_call_update(7, CallUpdate::SharePaused(true), cx)
+            })
+        });
+        assert!(paused(cx));
     }
 
     #[gpui_kit::test]
@@ -4139,6 +4222,146 @@ mod tests {
         );
     }
 
+    #[gpui_kit::test]
+    fn together_mode_calls_its_bot_and_goes_back_when_it_cannot_come(cx: &mut TestAppContext) {
+        use calling::together::{TOGETHER_BOT_MRI, TogetherNews};
+
+        use crate::call::CallLayout;
+        use crate::call::together::SCENES;
+
+        let (app, mut control) = app_with_commands(cx, live_meeting(true), None);
+        let update =
+            |cx: &mut TestAppContext,
+             change: &dyn Fn(&mut AppState, &mut gpui_kit::Context<AppState>)| {
+                cx.update(|cx| {
+                    app.update(cx, |state, cx| {
+                        change(state, cx);
+                        state.call.as_ref().unwrap().model.effective_layout()
+                    })
+                })
+            };
+        let bot = |for_all: Option<&str>| {
+            CallUpdate::Roster(vec![calling::RosterEntry {
+                mri: TOGETHER_BOT_MRI.into(),
+                together_for_all: for_all.map(str::to_owned),
+                ..Default::default()
+            }])
+        };
+        let shown = update(cx, &|state, cx| {
+            state.set_call_layout(CallLayout::Together, cx)
+        });
+        assert_eq!(shown, CallLayout::Together);
+        assert!(matches!(
+            control.try_recv_command(),
+            Some(CallCommand::Invite { callees, .. }) if callees[0].mri == TOGETHER_BOT_MRI
+        ));
+        let failed = CallUpdate::InviteFailed(vec![TOGETHER_BOT_MRI.into()]);
+        let shown = update(cx, &|state, cx| {
+            state.apply_call_update(7, failed.clone(), cx)
+        });
+        assert_eq!(shown, CallLayout::Gallery);
+
+        update(cx, &|state, cx| {
+            state.set_call_layout(CallLayout::Together, cx);
+            state.choose_together_scene(&SCENES[1]);
+            state.set_together_for_all(true);
+        });
+        assert!(matches!(
+            control.try_recv_command(),
+            Some(CallCommand::Invite { .. })
+        ));
+        assert_eq!(control.try_recv_command(), None, "the bot is not here yet");
+        update(cx, &|state, cx| {
+            state.apply_call_update(7, bot(None), cx);
+            state.choose_together_scene(&SCENES[1]);
+            state.set_together_for_all(true);
+        });
+        assert_eq!(
+            control.try_recv_command(),
+            Some(CallCommand::ChooseTogetherScene(SCENES[1].url()))
+        );
+        assert_eq!(
+            control.try_recv_command(),
+            Some(CallCommand::TogetherForAll(true))
+        );
+        update(cx, &|state, cx| {
+            let scene = TogetherNews::Scene {
+                id: SCENES[1].id.into(),
+                by: None,
+            };
+            state.apply_call_update(7, CallUpdate::TogetherScene(scene), cx);
+            let together = &state.call.as_ref().unwrap().model.together;
+            assert_eq!(together.scene.as_deref(), Some(SCENES[1].id));
+        });
+        let shown = update(cx, &|state, cx| {
+            state.set_call_layout(CallLayout::Speaker, cx)
+        });
+        assert_eq!(shown, CallLayout::Speaker);
+        let shown = update(cx, &|state, cx| {
+            state.apply_call_update(7, bot(Some("8:orgid:a")), cx)
+        });
+        assert_eq!(shown, CallLayout::Together);
+    }
+
+    #[gpui_kit::test]
+    fn a_room_close_by_is_invited_with_its_code(cx: &mut TestAppContext) {
+        use calling::nearby_rooms::NearbyRoom;
+
+        use crate::call::model::PendingRoom;
+
+        let (app, mut control) = app_with_commands(cx, live_meeting(true), None);
+        let room = PendingRoom {
+            address: "room@example.com".into(),
+            name: "Room".into(),
+            nearby: Some(NearbyRoom {
+                user_id: "room-1".into(),
+                code: Some(4660),
+                signal: -48,
+                beside: true,
+            }),
+        };
+        app.update(cx, |state, cx| {
+            let call = state.call.as_mut().unwrap();
+            call.model.state = calling::CallState::Connected {
+                since: Instant::now(),
+            };
+            state.invite_room_to_call(7, room, cx);
+        });
+        cx.run_until_parked();
+        let Some(CallCommand::Invite {
+            callees, room_code, ..
+        }) = control.try_recv_command()
+        else {
+            panic!("the room is invited");
+        };
+        assert_eq!(callees[0].mri, "8:orgid:room-1");
+        assert_eq!(room_code, Some(4660));
+    }
+
+    #[gpui_kit::test]
+    fn each_try_of_together_mode_waits_its_own_time_for_the_bot(cx: &mut TestAppContext) {
+        use crate::call::CallLayout;
+
+        let (app, _control) = app_with_commands(cx, live_meeting(true), None);
+        let choose = |cx: &mut TestAppContext, layout| {
+            cx.update(|cx| app.update(cx, |state, cx| state.set_call_layout(layout, cx)))
+        };
+        let after = |cx: &mut TestAppContext, seconds| {
+            cx.executor().advance_clock(Duration::from_secs(seconds));
+            cx.run_until_parked();
+            cx.update(|cx| {
+                let call = app.read(cx).call.as_ref().unwrap();
+                call.model.effective_layout()
+            })
+        };
+        choose(cx, CallLayout::Together);
+        after(cx, 30);
+        choose(cx, CallLayout::Gallery);
+        choose(cx, CallLayout::Together);
+        assert_eq!(after(cx, 30), CallLayout::Together);
+        assert_eq!(after(cx, 20), CallLayout::Gallery);
+    }
+
     fn guest(mri: &str, name: &str, in_lobby: bool, spotlit: bool) -> calling::RosterEntry {
         calling::RosterEntry {
             mri: mri.into(),
@@ -4266,6 +4489,43 @@ mod tests {
             })
         );
         assert_eq!(control.try_recv_command(), None);
+    }
+
+    #[gpui_kit::test]
+    fn a_muted_lobby_plays_no_tone_until_it_is_undone(cx: &mut TestAppContext) {
+        let (organizer, _control) = app_with_commands(cx, live_meeting(true), None);
+        cx.update(|cx| {
+            organizer.update(cx, |state, cx| {
+                let mut tone_after = |muted, mri: &str| {
+                    state.mute_call_lobby(muted, cx);
+                    let roster = vec![guest(mri, "Gast", true, false)];
+                    state.apply_call_update(7, CallUpdate::Roster(roster), cx);
+                    state.call.as_ref().unwrap().lobby_tone_at.is_some()
+                };
+                assert!(!tone_after(true, "8:orgid:g"));
+                assert!(tone_after(false, "8:orgid:h"));
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_lobby_shortcut_opens_the_people_while_the_notice_is_muted(cx: &mut TestAppContext) {
+        let (organizer, _control) = app_with_commands(cx, live_meeting(true), None);
+        cx.update(|cx| {
+            organizer.update(cx, |state, cx| {
+                let roster = vec![guest("8:orgid:g", "Gast", true, false)];
+                state.apply_call_update(7, CallUpdate::Roster(roster), cx);
+                state.mute_call_lobby(true, cx);
+                for _ in 0..2 {
+                    state.open_call_lobby_list(cx);
+                    let call = state.call.as_ref().unwrap();
+                    assert!(call.people_open && !call.lobby_list_open);
+                }
+                state.mute_call_lobby(false, cx);
+                state.open_call_lobby_list(cx);
+                assert!(state.call.as_ref().unwrap().lobby_list_open);
+            })
+        });
     }
 
     #[gpui_kit::test]
@@ -5743,6 +6003,22 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_group_video_call_rings_everyone(cx: &mut TestAppContext) {
+        let group = "19:group@thread.v2";
+        let app = app_with_group(cx, group);
+        let (handle, _control) = call_channel();
+        cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.next_demo_call = Some(handle);
+                state.ring_chat_call(group, true, cx);
+                let call = state.call.as_ref().expect("the call");
+                assert!(!call.model.group_room);
+                assert_eq!(call.model.tiles.len(), 2, "Bea and Cy are called");
+            })
+        });
+    }
+
+    #[gpui_kit::test]
     fn rejoining_a_dropped_group_room_rings_nobody(cx: &mut TestAppContext) {
         let group = "19:group@thread.v2";
         let app = app_with_group(cx, group);
@@ -5898,6 +6174,11 @@ mod tests {
             assert_eq!(state.meeting_banner(), Some((None, "Standup".into())));
             state.live_meetings.clear();
             assert_eq!(state.meeting_banner(), Some((None, "Standup".into())));
+            // A call between two people has no meeting, and its window can be out of sight too.
+            let call = state.call.as_mut().unwrap();
+            call.model.kind = CallKind::Direct;
+            call.meeting_target = None;
+            assert_eq!(state.meeting_banner(), Some((None, "Standup".into())));
         });
     }
 
@@ -6015,6 +6296,7 @@ mod tests {
             id: 1,
             title: "Main display".into(),
             kind: calling::ShareKind::Screen,
+            camera: None,
         };
         cx.update(|cx| {
             app.update(cx, |state, cx| {
@@ -6283,6 +6565,7 @@ mod tests {
             id: 1,
             title: "Main display".into(),
             kind: calling::ShareKind::Screen,
+            camera: None,
         };
         cx.update(|cx| {
             home.update(cx, |state, cx| {

@@ -191,8 +191,8 @@ pub(crate) mod frames {
     use crate::views::call_view::{CHAT_PANEL_TAG, SIDE_PANEL_HANDLE_TAG};
     use crate::views::call_window::CALL_WINDOW_TAG;
     use crate::views::calls_page::{
-        CALLS_DIAL_TAG, CALLS_DIAL_TO_TAG, CALLS_HISTORY_FILTERS_TAG, CALLS_HISTORY_TAG,
-        CALLS_HISTORY_TITLE_TAG, PAGE_PADDING, history_filter_selector,
+        CALLS_DIAL_TAG, CALLS_DIAL_TO_TAG, CALLS_HISTORY_FILTERS_TAG, CALLS_HISTORY_SEARCH_TAG,
+        CALLS_HISTORY_TAG, CALLS_HISTORY_TITLE_TAG, PAGE_PADDING, history_filter_selector,
     };
     use crate::views::composer::delivery::{
         COMPOSER_IMPORTANCE_LABEL_TAG, COMPOSER_URGENT_BANNER_TAG, DELIVERY_MENU_TAG,
@@ -248,6 +248,9 @@ pub(crate) mod frames {
     use crate::views::reaction_proposal_pill::REACTION_PILL;
     use crate::views::recap_tab::RECAP_REGION;
     use crate::views::settings_rows::select_selector;
+    use crate::views::share_camera::{
+        SHARE_CAMERA_CONFIRM_TAG, SHARE_CAMERA_PICTURE_TAG, SHARE_CAMERA_TAG,
+    };
     use crate::views::share_panel::{
         SHARE_CONFIRM_TAG, SHARE_LIST_VIEW_TAG, SHARE_PANEL_TAG, SHARE_PREVIEW_TAG,
     };
@@ -429,8 +432,9 @@ pub(crate) mod frames {
         SettingsSection::Agents,
         "Agents pages carry their own PAGE_PADDING side inset, the body narrows its side padding to keep the text edge",
     )];
-    const SETTINGS_SECTIONS: [SettingsSection; 14] = [
+    const SETTINGS_SECTIONS: [SettingsSection; 15] = [
         SettingsSection::General,
+        SettingsSection::Accounts,
         SettingsSection::Privacy,
         SettingsSection::Notifications,
         SettingsSection::Appearance,
@@ -748,14 +752,14 @@ pub(crate) mod frames {
             .collect()
     }
 
-    fn sharing_call() -> ActiveCall {
+    pub(crate) fn sharing_call() -> ActiveCall {
         let mut call = gallery_call();
         call.model
             .apply(CallUpdate::ScreenShare(Some("8:orgid:guard-1".to_owned())));
         call
     }
 
-    fn gallery_call() -> ActiveCall {
+    pub(crate) fn gallery_call() -> ActiveCall {
         let (handle, _control) = call_channel();
         let mut model = CallModel::meeting("Standup", false);
         model.apply(CallUpdate::State(CallState::Connected {
@@ -780,7 +784,7 @@ pub(crate) mod frames {
         ActiveCall::new(1, model, handle.commands, None, handle.video)
     }
 
-    fn consult_calls() -> (ActiveCall, ActiveCall) {
+    pub(crate) fn consult_calls() -> (ActiveCall, ActiveCall) {
         let connected = |id: u64, name: &str, mri: &str| {
             let (handle, _control) = call_channel();
             let mut model = CallModel::people(name, &[(mri.to_owned(), name.to_owned())]);
@@ -802,7 +806,7 @@ pub(crate) mod frames {
     }
 
     /// The meeting window the call controller opens once a call is set.
-    fn call_window_context(visual: &mut VisualTestContext) -> VisualTestContext {
+    pub(crate) fn call_window_context(visual: &mut VisualTestContext) -> VisualTestContext {
         for _ in 0..SETTLE_LIMIT {
             let main = visual.update(|window, _| window.window_handle());
             let candidates = visual.update(|_, cx| cx.windows());
@@ -828,7 +832,7 @@ pub(crate) mod frames {
         mount_with(cx, false)
     }
 
-    fn mount_with(
+    pub(crate) fn mount_with(
         cx: &mut TestAppContext,
         agent_api: bool,
     ) -> (gpui_kit::AnyWindowHandle, Entity<AppState>) {
@@ -1091,6 +1095,63 @@ pub(crate) mod frames {
         assert_eq!(shown(&mut visual), at_other);
     }
 
+    /// Teams does this on a Mac with Cmd+Shift+S.
+    #[gpui_kit::test]
+    fn one_key_accepts_a_ringing_call_and_starts_one_otherwise(cx: &mut TestAppContext) {
+        use crate::views::{custom_keys, shortcuts::SHORTCUTS};
+
+        // The demo call answers from its own thread.
+        cx.executor().allow_parking();
+        let (window, state) = mount(cx);
+        cx.run_until_parked();
+        let mut visual = VisualTestContext::from_window(window, cx);
+        let shortcut = |label| SHORTCUTS.iter().find(|entry| entry.label == label).unwrap();
+        let accept = shortcut("Accept audio call");
+        let start = shortcut("Start a video call in this chat");
+        visual.update(|_, cx| custom_keys::assign(accept, Some("ctrl-alt-f9"), None, cx));
+        visual.update(|_, cx| custom_keys::assign(start, Some("ctrl-alt-f9"), None, cx));
+        assert_eq!(accept.current_keys().as_deref(), Some("ctrl-alt-f9"));
+
+        state.update(&mut visual, |state, cx| {
+            state.select(Selection::Chat("demo-chat-priya".to_owned()), cx)
+        });
+        visual.run_until_parked();
+        let mut press = |ringing: bool, answering: bool| {
+            state.update(&mut visual, |state, cx| {
+                state.call = None;
+                state.answering = answering;
+                if ringing {
+                    state.demo_incoming_ring(cx);
+                }
+            });
+            visual.simulate_keystrokes("ctrl-alt-f9");
+            state.read_with(&visual, |state, _| {
+                state.call.as_ref().map(|call| call.model.title.clone())
+            })
+        };
+        let nothing_rings = press(false, false);
+        let while_answering = press(false, true);
+        let accepted_and_pressed_again = [press(true, false), press(false, false)];
+        // The caller gives up just before the key is pressed.
+        state.update(&mut visual, |state, cx| {
+            state.call = None;
+            state.ring_ended = None;
+            state.demo_incoming_ring(cx);
+            state.decline_ringing_call(cx);
+        });
+        visual.simulate_keystrokes("ctrl-alt-f9");
+        let after_the_ring = state.read_with(&visual, |state, _| state.call.is_some());
+        visual.update(|_, cx| custom_keys::reset_all(None, cx));
+        let caller = crate::call::demo::demo_ring().caller.display_name;
+        assert_eq!(nothing_rings.as_deref(), Some("Priya Nair"));
+        assert_eq!(
+            while_answering, None,
+            "it would end the call being answered"
+        );
+        assert_eq!(accepted_and_pressed_again, [Some(caller), None]);
+        assert!(!after_the_ring);
+    }
+
     #[gpui_kit::test]
     fn outlook_is_a_place_and_the_search_results_and_a_document_cover_it(cx: &mut TestAppContext) {
         let (window, state) = mount(cx);
@@ -1156,11 +1217,17 @@ pub(crate) mod frames {
             visual.run_until_parked();
             visual.debug_bounds("shell/title-bar/history-menu")
         };
-        visual.simulate_keystrokes("ctrl-h");
+        // On a Mac, Ctrl+H deletes a character while the message box has the focus.
+        let keys = if cfg!(target_os = "macos") {
+            "cmd-y"
+        } else {
+            "ctrl-h"
+        };
+        visual.simulate_keystrokes(keys);
         assert!(menu(&mut visual).is_some());
-        visual.simulate_keystrokes("ctrl-h");
+        visual.simulate_keystrokes(keys);
         assert!(menu(&mut visual).is_none(), "the same key closes it");
-        visual.simulate_keystrokes("ctrl-h");
+        visual.simulate_keystrokes(keys);
         assert!(menu(&mut visual).is_some());
         visual.simulate_keystrokes("down down enter");
         assert!(menu(&mut visual).is_none());
@@ -1180,7 +1247,7 @@ pub(crate) mod frames {
             visual.debug_bounds("shell/title-bar/back").is_none()
         });
         assert!(hidden);
-        visual.simulate_keystrokes("ctrl-h");
+        visual.simulate_keystrokes(keys);
         assert!(menu(&mut visual).is_some());
     }
 
@@ -1630,6 +1697,7 @@ pub(crate) mod frames {
                                             user_id: "8:orgid:guard-0".into(),
                                             display_name: "Guest 0".into(),
                                             text: "A long guarded sentence that has to wrap inside the panel".into(),
+                                            raw_text: None,
                                             is_final: Some(true),
                                         },
                                         Instant::now(),
@@ -2326,8 +2394,13 @@ pub(crate) mod frames {
                     collect(&mut visual, Some(CHAT_HEADER_TITLE_TAG));
                     let main = visual.debug_bounds("shell/islands/main").expect("main");
                     let more = visual.debug_bounds(CHANNEL_HEADER_MORE_TAG).expect("More");
+                    let after_more = if gpui_kit::mirrored() {
+                        more.left() - main.left()
+                    } else {
+                        main.right() - more.right()
+                    };
                     assert!(
-                        (f32::from(main.right() - more.right()) - HEADER_PADDING).abs() < TOLERANCE,
+                        (f32::from(after_more) - HEADER_PADDING).abs() < TOLERANCE,
                         "{locale} {channel} {conversation:?} at {width} px: More {} in {}",
                         describe(more),
                         describe(main)
@@ -2632,8 +2705,7 @@ pub(crate) mod frames {
 
     #[gpui_kit::test]
     fn title_search_is_centered_on_the_window(cx: &mut TestAppContext) {
-        // The update button's label sets how much room the search has. Other tests switch the
-        // process-wide language to German, whose label is wider; hold the language on English.
+        // The update button's label sets how much room the search has, so the language is fixed.
         let _locale = crate::i18n::locale_test_lock();
         app_base::ui_locale::apply_locale("en");
         let (handle, _) = mount(cx);
@@ -4700,6 +4772,56 @@ pub(crate) mod frames {
         }
     }
 
+    #[gpui_kit::test]
+    fn a_recap_opens_once_in_its_own_window_and_leaves_the_chat_unread(cx: &mut TestAppContext) {
+        use crate::views::recap_tab::RECAP_POP_OUT_TAG;
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        let select = |chat: &str, visual: &mut VisualTestContext| {
+            visual.update(|_, cx| {
+                state.update(cx, |state, cx| {
+                    state.select(Selection::Chat(chat.into()), cx)
+                })
+            })
+        };
+        select(RECAP_MEETING_CHAT, &mut visual);
+        collect(&mut visual, Some(RECAP_TAB));
+        let tab = visual.debug_bounds(RECAP_TAB).expect("recap tab");
+        visual.simulate_click(tab.center(), Default::default());
+        let press = |visual: &mut VisualTestContext| {
+            collect(visual, Some(RECAP_POP_OUT_TAG));
+            let button = visual.debug_bounds(RECAP_POP_OUT_TAG).expect("button");
+            visual.simulate_click(button.center(), Default::default());
+            visual.run_until_parked();
+        };
+        press(&mut visual);
+        press(&mut visual);
+        let others = visual.update(|window, cx| {
+            let main = window.window_handle();
+            let windows = cx.windows().into_iter();
+            windows.filter(|other| *other != main).collect::<Vec<_>>()
+        });
+        assert_eq!(others.len(), 1);
+        select("demo-chat-mara", &mut visual);
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.mark_chat_unread(RECAP_MEETING_CHAT, cx)
+            })
+        });
+        let mut recap = VisualTestContext::from_window(others[0], &visual);
+        for (width, height) in [(760., 820.), (420., 480.)] {
+            recap.simulate_resize(size(px(width), px(height)));
+            recap.update(|window, _| window.activate_window());
+            collect(&mut recap, Some(RECAP_REGION));
+            let region = recap.debug_bounds(RECAP_REGION).expect("the recap");
+            assert!(region.right() <= px(width) && region.bottom() <= px(height));
+            assert!(region.size.height >= px(height - 60.));
+            assert!(recap.debug_bounds(RECAP_POP_OUT_TAG).is_none());
+        }
+        let store = visual.update(|_, cx| state.read(cx).store.clone());
+        assert!(store.chat(RECAP_MEETING_CHAT).unwrap().unwrap().unread);
+    }
+
     // Devices opens a camera preview; the effects worker schedules onto the
     // deterministic test scheduler and trips "Your test is not deterministic".
     #[gpui_kit::test]
@@ -5384,6 +5506,65 @@ pub(crate) mod frames {
             (f32::from(upload.left() - dialog.left())).abs() <= 1.
                 && (f32::from(dialog.right() - save.right())).abs() <= 1.,
             "upload {upload:?} and save {save:?} not at the dialog edges {dialog:?}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_recorded_clip_is_cut_and_goes_into_the_message_box(cx: &mut TestAppContext) {
+        use crate::views::composer::clip_dialog::{CLIP_ADD_TAG, CLIP_DIALOG_TAG, CLIP_RECORD_TAG};
+        cx.executor().allow_parking();
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.update(|_, cx| {
+            cx.set_reduce_motion(true);
+            state.update(cx, |state, cx| {
+                state.select(Selection::Chat(MEMBERS_CHAT.to_owned()), cx)
+            })
+        });
+        for tag in [COMPOSER_PLUS_TAG, PlusAction::RecordClip.tag()] {
+            collect(&mut visual, Some(tag));
+            let entry = visual.debug_bounds(tag).expect("menu entry");
+            visual.simulate_click(entry.center(), Default::default());
+        }
+        let pause = |visual: &mut VisualTestContext, time: u64| {
+            std::thread::sleep(std::time::Duration::from_millis(time));
+            visual
+                .executor()
+                .advance_clock(std::time::Duration::from_millis(150));
+            visual.run_until_parked();
+        };
+        let press = |visual: &mut VisualTestContext, tag: &'static str| {
+            collect(visual, Some(tag));
+            let button = visual.debug_bounds(tag).expect(tag);
+            visual.simulate_click(button.center(), Default::default());
+        };
+        pause(&mut visual, 400);
+        press(&mut visual, CLIP_RECORD_TAG);
+        pause(&mut visual, 1500);
+        press(&mut visual, CLIP_RECORD_TAG);
+        for _ in 0..50 {
+            pause(&mut visual, 100);
+            collect(&mut visual, None);
+            if visual.debug_bounds(CLIP_ADD_TAG).is_some() {
+                break;
+            }
+        }
+        for (width, height) in SIZES {
+            visual.simulate_resize(size(px(width), px(height)));
+            collect(&mut visual, Some(CLIP_ADD_TAG));
+            let body = visual.debug_bounds(CLIP_DIALOG_TAG).expect("clip dialog");
+            let add = visual.debug_bounds(CLIP_ADD_TAG).expect("add button");
+            assert!(
+                body.right() <= px(width) && add.bottom() <= px(height),
+                "{body:?} {add:?} leave the window {width}x{height}"
+            );
+        }
+        press(&mut visual, CLIP_ADD_TAG);
+        pause(&mut visual, 100);
+        collect(&mut visual, None);
+        assert!(
+            visual.debug_bounds(CLIP_DIALOG_TAG).is_none(),
+            "the dialog stays open while the clip is not in the message box"
         );
     }
 
@@ -6883,6 +7064,16 @@ pub(crate) mod frames {
         collect(&mut visual, Some(CALLS_HISTORY_FILTERS_TAG));
         let history = visual.debug_bounds(CALLS_HISTORY_TAG).expect("history");
         let padding = px(PAGE_PADDING);
+        let search = visual
+            .debug_bounds(CALLS_HISTORY_SEARCH_TAG)
+            .expect("search");
+        assert!(
+            search.left() >= history.left() + padding
+                && search.right() <= history.right() - padding,
+            "the search {} leaves the padded History {}",
+            describe(search),
+            describe(history)
+        );
         (0..crate::call::HistoryFilter::ALL.len())
             .map(|index| {
                 let filter: &'static str =
@@ -7649,6 +7840,65 @@ pub(crate) mod frames {
                 choice.left() >= pane.left() && choice.right() <= pane.right(),
                 "{language}: the choice {choice:?} must stay inside the pane {pane:?}"
             );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_send_to_choice_of_a_threads_channel_stays_inside_its_pane(cx: &mut TestAppContext) {
+        let _lock = crate::i18n::locale_test_lock();
+        let _reset = LocaleReset;
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1100.), px(800.)));
+        visual.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.select(Selection::Channel("demo-channel-1-2".to_owned()), cx)
+            })
+        });
+        collect(&mut visual, Some(THREAD_FOOTER_TAG));
+        let footer = visual.debug_bounds(THREAD_FOOTER_TAG).expect("footer");
+        visual.simulate_click(footer.center(), Default::default());
+        let mut thread_only_width = None;
+        for language in ["en", "de", "fr", "ru", "vi"] {
+            app_base::ui_locale::apply_locale(language);
+            collect(&mut visual, Some(THREAD_PANE_SEND_TO_TAG));
+            let pane = visual.debug_bounds(THREAD_PANE_TAG).expect("pane");
+            let choice = visual
+                .debug_bounds(THREAD_PANE_SEND_TO_TAG)
+                .expect("the choice, not the text, in a Threads channel");
+            assert!(
+                choice.left() >= pane.left() && choice.right() <= pane.right(),
+                "{language}: the choice {choice:?} must stay inside the pane {pane:?}"
+            );
+            thread_only_width.get_or_insert(choice.size.width);
+        }
+        // The longer label, "thread and channel": open the menu, take its second entry.
+        app_base::ui_locale::apply_locale("en");
+        collect(&mut visual, Some(THREAD_PANE_SEND_TO_TAG));
+        let choice = visual
+            .debug_bounds(THREAD_PANE_SEND_TO_TAG)
+            .expect("choice");
+        visual.simulate_click(choice.center(), Default::default());
+        collect(&mut visual, Some(THREAD_PANE_SEND_TO_TAG));
+        visual.simulate_keystrokes("down down enter");
+        collect(&mut visual, Some(THREAD_PANE_SEND_TO_TAG));
+        for language in ["en", "de", "fr", "ru", "vi"] {
+            app_base::ui_locale::apply_locale(language);
+            collect(&mut visual, Some(THREAD_PANE_SEND_TO_TAG));
+            let pane = visual.debug_bounds(THREAD_PANE_TAG).expect("pane");
+            let choice = visual
+                .debug_bounds(THREAD_PANE_SEND_TO_TAG)
+                .expect("the choice stays");
+            assert!(
+                choice.left() >= pane.left() && choice.right() <= pane.right(),
+                "{language}: the long label {choice:?} must stay inside the pane {pane:?}"
+            );
+            if language == "en" {
+                assert!(
+                    Some(choice.size.width) > thread_only_width,
+                    "the menu entry was taken: the label is longer now"
+                );
+            }
         }
     }
 
@@ -8797,6 +9047,7 @@ pub(crate) mod frames {
             id,
             kind,
             title: title.into(),
+            camera: None,
         };
         call_window.simulate_resize(size(px(1280.), px(800.)));
         call_window.update(|_, cx| {
@@ -8852,6 +9103,55 @@ pub(crate) mod frames {
         let open = call_window.update(|_, cx| app.read(cx).call.as_ref().unwrap().share_menu_open);
         assert!(!open);
         assert_eq!(started_share(&mut control), None);
+    }
+
+    /// The own video goes off first, then the page sends the camera as the shared content.
+    #[gpui_kit::test]
+    fn a_document_in_front_of_the_camera_is_shared(cx: &mut TestAppContext) {
+        let (mut call_window, app, mut control) = open_share_panel(cx);
+        call_window.update(|_, cx| {
+            app.update(cx, |state, _| {
+                state.call.as_mut().unwrap().model.camera_on = true;
+            })
+        });
+        let entry = row(&mut call_window, "call-share-panel/content-camera");
+        call_window.simulate_click(entry.center(), Default::default());
+        collect(&mut call_window, Some(SHARE_CAMERA_CONFIRM_TAG));
+        let off = std::iter::from_fn(|| control.try_recv_command())
+            .any(|command| command == calling::CallCommand::SetCamera(false));
+        assert!(off);
+        for (width, height) in [(640., 480.), (900., 600.), (1280., 800.)] {
+            call_window.simulate_resize(size(px(width), px(height)));
+            collect(&mut call_window, Some(SHARE_CAMERA_CONFIRM_TAG));
+            let page = row(&mut call_window, SHARE_CAMERA_TAG);
+            assert!(page.left() >= px(0.) && page.right() <= px(width));
+            assert!(
+                page.top() >= px(0.) && page.bottom() <= px(height),
+                "{page:?}"
+            );
+            let share = row(&mut call_window, SHARE_CAMERA_CONFIRM_TAG);
+            assert!(share.bottom() <= page.bottom(), "{width}: {share:?}");
+            let picture = row(&mut call_window, SHARE_CAMERA_PICTURE_TAG);
+            assert!(picture.size.height >= px(100.), "{width}: {picture:?}");
+        }
+        for tag in ["calls.share.camera_document", "call-share-camera/rotate"] {
+            let control = row(&mut call_window, tag);
+            call_window.simulate_click(control.center(), Default::default());
+            collect(&mut call_window, Some(SHARE_CAMERA_CONFIRM_TAG));
+        }
+        let share = row(&mut call_window, SHARE_CAMERA_CONFIRM_TAG);
+        call_window.simulate_click(share.center(), Default::default());
+        let content =
+            std::iter::from_fn(|| control.try_recv_command()).find_map(|command| match command {
+                calling::CallCommand::StartShare(source) => source.camera,
+                _ => None,
+            });
+        let content = content.expect("the camera is shared");
+        assert_eq!(content.look, calling::ContentLook::Document);
+        assert_eq!(content.quarter_turns, 1);
+        let open =
+            call_window.update(|_, cx| app.read(cx).call.as_ref().unwrap().share_camera_open);
+        assert!(!open);
     }
 
     /// A window that was closed after it was picked must not turn into the screen.
@@ -8915,6 +9215,7 @@ pub(crate) mod frames {
                 id: 1,
                 kind: calling::ShareKind::Window,
                 title: "Quarterly numbers and what they mean ".repeat(12),
+                camera: None,
             })));
             model.health.apply(calling::CallHealth {
                 level: calling::NetworkLevel::Bad,
@@ -9066,6 +9367,76 @@ pub(crate) mod frames {
         end_guard_call(&mut visual, &app);
     }
 
+    #[gpui_kit::test]
+    fn the_call_window_says_that_you_are_spotlighted_and_when_it_ends(cx: &mut TestAppContext) {
+        use crate::views::call_banner::{SPOTLIGHT_ENDED_TAG, SPOTLIGHT_STARTED_TAG};
+        let (handle, app) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        // In full screen the line has to show although the toolbar is hidden.
+        let idle = crate::call::fullscreen::CHROME_IDLE + Duration::from_secs(5);
+        for fullscreen in [false, true] {
+            let mut call_window = if fullscreen {
+                fullscreen_call(&mut visual, &app, false, idle)
+            } else {
+                visual.update(|_, cx| app.update(cx, |state, _| state.call = Some(gallery_call())));
+                call_window_context(&mut visual)
+            };
+            let start = Instant::now();
+            let mut shown = |own_spotlight, seconds| {
+                call_window.update(|_, cx| {
+                    app.update(cx, |state, cx| {
+                        state.call.as_mut().unwrap().model.own_spotlight = own_spotlight;
+                        state.check_meeting_alerts(start + Duration::from_secs(seconds), cx);
+                    })
+                });
+                collect(&mut call_window, None);
+                [SPOTLIGHT_STARTED_TAG, SPOTLIGHT_ENDED_TAG]
+                    .map(|tag| call_window.debug_bounds(tag).is_some())
+            };
+            assert_eq!(shown(None, 0), [false, false], "{fullscreen}");
+            assert_eq!(shown(Some(1), 1), [true, false], "{fullscreen}");
+            assert_eq!(shown(Some(1), 20), [false, false], "{fullscreen}");
+            assert_eq!(shown(None, 21), [false, true], "{fullscreen}");
+            assert_eq!(shown(None, 40), [false, false], "{fullscreen}");
+            end_guard_call(&mut visual, &app);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_call_window_says_that_your_role_changed(cx: &mut TestAppContext) {
+        use crate::views::call_banner::ROLE_BANNER_TAG;
+        use calling::MeetingRole::{Attendee, Presenter};
+        let (handle, app) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        // In full screen the line has to show although the toolbar is hidden.
+        let idle = crate::call::fullscreen::CHROME_IDLE + Duration::from_secs(5);
+        for fullscreen in [false, true] {
+            let mut call_window = if fullscreen {
+                fullscreen_call(&mut visual, &app, false, idle)
+            } else {
+                visual.update(|_, cx| app.update(cx, |state, _| state.call = Some(gallery_call())));
+                call_window_context(&mut visual)
+            };
+            let start = Instant::now();
+            let mut shown = |role, lobby, seconds| {
+                call_window.update(|_, cx| {
+                    app.update(cx, |state, cx| {
+                        let model = &mut state.call.as_mut().unwrap().model;
+                        (model.own_role, model.lobby) = (Some(role), lobby);
+                        state.check_meeting_alerts(start + Duration::from_secs(seconds), cx);
+                    })
+                });
+                collect(&mut call_window, None);
+                call_window.debug_bounds(ROLE_BANNER_TAG).is_some()
+            };
+            assert!(!shown(Attendee, true, 0), "{fullscreen}");
+            assert!(!shown(Presenter, false, 1), "{fullscreen}");
+            assert!(shown(Attendee, false, 2), "{fullscreen}");
+            assert!(!shown(Attendee, false, 20), "{fullscreen}");
+            end_guard_call(&mut visual, &app);
+        }
+    }
+
     /// The chat beside a call is the narrowest place for the card of a finished meeting.
     #[gpui_kit::test]
     fn view_recap_stays_inside_its_card_in_every_language(cx: &mut TestAppContext) {
@@ -9212,8 +9583,7 @@ pub(crate) mod frames {
     const MUSIC_MODE_ROW: &str = "call-menu/call-music-mode";
     const NOISE_ROW: &str = "call-menu/call-noise-suppression";
 
-    /// The row lookups match English labels; the i18n tests switch the
-    /// process-wide language, so hold their lock while a test looks rows up.
+    /// The row lookups match English labels, so a test keeps its language on English for them.
     fn english_ui() -> app_base::ui_locale::LocaleTestGuard {
         let guard = crate::i18n::locale_test_lock();
         app_base::ui_locale::apply_locale("en");
@@ -10494,6 +10864,59 @@ pub(crate) mod frames {
     }
 
     #[gpui_kit::test]
+    fn the_arrows_of_the_date_picker_show_another_month(cx: &mut TestAppContext) {
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        calendar_keys(&mut visual, "ctrl-4");
+        let page_start = |visual: &mut VisualTestContext| {
+            visual.update(|_, cx| {
+                let calendar = app_calendar_state::calendar(&state, cx).read(cx);
+                calendar.calendar_week.start.expect("a week")
+            })
+        };
+        let first = crate::call::week_grid::first_of_month(page_start(&mut visual));
+        let middle = |months| first + chrono::Months::new(months) + chrono::Days::new(14);
+        let shows = |visual: &mut VisualTestContext, day: chrono::NaiveDate| {
+            let day = format!("date-picker-{day}");
+            visual.debug_bounds(day.leak()).is_some()
+        };
+        click_control(&mut visual, "calendar-date-title");
+        for months in 1..=2 {
+            click_control(&mut visual, "date-picker-forward");
+            assert!(shows(&mut visual, middle(months)), "{months}");
+        }
+        let day = format!("date-picker-{}", middle(2));
+        let day = visual.debug_bounds(day.leak()).expect("the day");
+        click_at(&mut visual, day.center());
+        collect(&mut visual, None);
+        assert!(
+            visual
+                .debug_bounds("shell/islands/calendar/date-picker")
+                .is_none()
+        );
+        let start = page_start(&mut visual);
+        assert!((middle(2) - start).num_days().abs() < 7, "{start}");
+
+        // Opened again, it starts at the month of the page and not where it was left.
+        click_control(&mut visual, "calendar-date-title");
+        click_control(&mut visual, "date-picker-back");
+        calendar_keys(&mut visual, "escape");
+        click_control(&mut visual, "calendar-date-title");
+        assert!(shows(&mut visual, middle(2)));
+
+        // The page moves under the open picker, as when a notification opens a meeting.
+        visual.update(|_, cx| {
+            let calendar = app_calendar_state::calendar(&state, cx);
+            calendar.update(cx, |calendar, cx| {
+                calendar.show_calendar_date(middle(4), cx)
+            })
+        });
+        visual.run_until_parked();
+        collect(&mut visual, None);
+        assert!(shows(&mut visual, middle(4)));
+    }
+
+    #[gpui_kit::test]
     fn calendar_month_and_mini_month_with_week_numbers_fit_a_narrow_window(
         cx: &mut TestAppContext,
     ) {
@@ -10642,32 +11065,32 @@ const OUTLINE_ALLOWLIST: &[(&str, &str, &str)] = &[
     (
         "views/outlook_view.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0130)",
+        "outline of Outlook on the web, which this tab copies (ADR 0144)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0130)",
+        "outline of Outlook on the web, which this tab copies (ADR 0144)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.brand",
-        "outline of Outlook on the web, which this tab copies (ADR 0130)",
+        "outline of Outlook on the web, which this tab copies (ADR 0144)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0130)",
+        "outline of Outlook on the web, which this tab copies (ADR 0144)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0130)",
+        "outline of Outlook on the web, which this tab copies (ADR 0144)",
     ),
     (
         "views/outlook_view/compose.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0130)",
+        "outline of Outlook on the web, which this tab copies (ADR 0144)",
     ),
     (
         "views/sidebar/list_cursor.rs",

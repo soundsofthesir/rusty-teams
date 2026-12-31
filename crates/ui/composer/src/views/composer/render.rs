@@ -1,7 +1,8 @@
 use super::*;
-use app_ui_kit::spoken::{SpokenControl as _, joined};
+use app_ui_kit::spoken::{SpokenControl as _, joined, read_news};
 
 use app_ui_kit::render::elements::emoji_text;
+use app_ui_kit::render::hooks::open_link;
 
 use super::BUTTON_ICON_SCALE;
 use super::COMPOSER_ACTIONS_TAG;
@@ -27,7 +28,7 @@ use super::super::actions::{
     ToggleUnderline,
 };
 use super::super::attachment_tray::{
-    AccessAction, AltButton, Destination, PreviewImage, inline_preview, render_tray,
+    AccessAction, AltButton, Destination, ItemKind, PreviewImage, inline_preview, render_tray,
 };
 use super::super::format_toolbar::{self};
 use super::super::link_preview::{draft_link, link_preview_card, meeting_join_chip};
@@ -39,6 +40,7 @@ use super::alt_text;
 use super::code_language::is_code_header_token;
 use super::rule::{is_rule_token, render_rule_token};
 use super::table::{SelectTableLine, TableKey, TableLineMenu, is_table_token};
+use super::toolbar;
 use crate::i18n::{platform_keys, tr, tr_with};
 use crate::runtime;
 use crate::scheduled_rows::scheduled_label;
@@ -58,6 +60,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use std::rc::Rc;
+use teams_core::ImageRef;
 use teams_core::{LineKind, LinkPreview, MarkKind, TableEdit};
 
 fn send_divider() -> Div {
@@ -181,6 +184,49 @@ impl Composer {
         }
         cx.notify();
     }
+    /// Teams' own pictures need the sign-in, so they come from the app's picture cache.
+    fn picture(&self, id: u64, cx: &App) -> Option<PreviewImage> {
+        let picture = self.tray.image(id)?;
+        let PreviewImage::Remote(remote) = &picture else {
+            return Some(picture);
+        };
+        if !remote.is_teams_media() {
+            return Some(picture);
+        }
+        let entry = self.app.read(cx).directory.image(&remote.url)?;
+        Some(PreviewImage::Sent {
+            path: entry.path.clone(),
+            dimensions: (entry.size).or(Some((remote.width, remote.height))),
+        })
+    }
+
+    pub(super) fn load_missing_pictures(&self, cx: &mut Context<Self>) {
+        let missing: Vec<_> = self.missing_pictures(cx).collect();
+        if !missing.is_empty() {
+            self.app
+                .update(cx, |state, cx| state.request_images(missing, cx));
+        }
+    }
+
+    /// Teams' own pictures in the box that are not loaded yet.
+    pub(super) fn missing_pictures<'a>(
+        &'a self,
+        cx: &'a App,
+    ) -> impl Iterator<Item = ImageRef> + 'a {
+        let directory = &self.app.read(cx).directory;
+        self.tray
+            .items()
+            .iter()
+            .filter_map(|item| match &item.kind {
+                ItemKind::Remote(remote)
+                    if remote.is_teams_media() && directory.image(&remote.url).is_none() =>
+                {
+                    Some(remote.image_ref())
+                }
+                _ => None,
+            })
+    }
+
     pub(super) fn link_image_pending(&self, cx: &App) -> bool {
         self.link
             .shown()
@@ -499,6 +545,7 @@ impl Render for Composer {
             .children(attach)
             .children(self.render_voice_button(cx))
             .children(self.render_rewrite_button(cx))
+            .children(self.render_agent_actions_button(cx))
             .children(self.render_plus_button(cx));
         // Teams gives a code block the full width and keeps the actions right, beside Send.
         let below_code = self
@@ -615,7 +662,7 @@ impl Render for Composer {
                     .flatten()
                 {
                     let preview = tokens_composer
-                        .read_with(cx, |this, _| this.tray.image(id))
+                        .read_with(cx, |this, cx| this.picture(id, cx))
                         .ok()
                         .flatten();
                     let alt = matches!(preview, Some(PreviewImage::Inline { .. })).then(|| {
@@ -670,12 +717,11 @@ impl Render for Composer {
             })
             .flatten();
         let notice = self.tray.notice().filter(|_| can_attach).map(|notice| {
-            div()
+            read_news("composer-notice", notice.to_owned())
                 .w_full()
                 .mb(px(6.))
                 .text_size(theme::text_small())
                 .text_color(theme::amber())
-                .child(notice.to_owned())
         });
         let composer_bounds = self.composer_bounds.clone();
         let bounds_composer = cx.weak_entity();
@@ -691,6 +737,9 @@ impl Render for Composer {
         } else {
             (20., 0., 16.)
         };
+        let enter_hint = self.render_enter_hint(cx);
+        // The hint takes the place of the space below the box.
+        let bottom = if enter_hint.is_some() { 0. } else { bottom };
         v_flex()
             .w_full()
             .flex_none()
@@ -749,6 +798,15 @@ impl Render for Composer {
             .on_action(
                 cx.listener(|this, action: &spelling::AddToDictionary, _, cx| {
                     this.add_to_dictionary(action, cx)
+                }),
+            )
+            .on_action(|action: &toolbar::OpenDraftLink, _, cx| open_link(&action.url, cx))
+            .on_action(cx.listener(|this, _: &toolbar::EditDraftLink, window, cx| {
+                this.open_link_editor(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &toolbar::RemoveDraftLink, window, cx| {
+                    this.remove_link(window, cx)
                 }),
             )
             .on_action(cx.listener(|this, _: &InsertTableRowAbove, window, cx| {
@@ -943,11 +1001,7 @@ impl Render for Composer {
                 } else if !action.secondary && this.break_line(action.shift, window, cx) {
                     cx.stop_propagation();
                 } else if enter_starts_line(
-                    enter_behavior(
-                        this.app.read(cx).account_chat_settings().enter_key,
-                        (this.format_bar_open() || this.post_layout())
-                            && !this.app.read(cx).markdown_mode,
-                    ),
+                    this.current_enter_behavior(cx),
                     action.shift,
                     action.secondary,
                 ) {
@@ -971,6 +1025,9 @@ impl Render for Composer {
                 if this.table_key(TableKey::Next, window, cx) {
                     cx.stop_propagation();
                 } else if this.link_editor.is_some() {
+                    if this.step_link_field(false, window, cx) {
+                        cx.stop_propagation();
+                    }
                 } else if this.popup_row_is_highlighted() {
                     this.accept_popup(window, cx);
                     cx.stop_propagation();
@@ -983,6 +1040,7 @@ impl Render for Composer {
                     return;
                 }
                 if this.table_key(TableKey::Previous, window, cx)
+                    || this.step_link_field(true, window, cx)
                     || (this.link_editor.is_none() && this.indent(true, window, cx))
                 {
                     cx.stop_propagation();
@@ -1112,7 +1170,7 @@ impl Render for Composer {
             .children(self.render_reply_strips(cx))
             .children(self.render_edit_strip(cx))
             .children(self.render_urgent_banner(cx))
-            .children(self.render_audience_hint())
+            .children(self.render_audience_hint(cx))
             .children(self.render_meeting_chip())
             .children(self.render_link_preview(cx))
             .children(self.render_link_access(cx))
@@ -1253,7 +1311,7 @@ impl Render for Composer {
                                     .when(right_footer, |row| {
                                         row.on_children_prepainted(move |children, window, cx| {
                                             if let [_, actions, .., send] = children.as_slice() {
-                                                let reserved = send.right() - actions.left()
+                                                let reserved = send.union(actions).size.width
                                                     + px(COMPOSER_BUTTON_INSET);
                                                 if extra_input_width.replace(reserved) != reserved {
                                                     let composer = footer_composer.clone();
@@ -1270,5 +1328,6 @@ impl Render for Composer {
                     ),
             )
             .children(self.render_paste_hint())
+            .children(enter_hint)
     }
 }

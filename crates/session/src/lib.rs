@@ -9,6 +9,7 @@ mod login_ended;
 pub mod msal_key;
 mod native;
 mod page_script;
+mod park_clock;
 pub mod personal_account;
 pub mod personal_handoff;
 mod request;
@@ -31,11 +32,15 @@ pub use app::{
     is_mcas_url, is_provider_url, unproxied_host,
 };
 pub use approval::ApprovalTransport;
-pub use error::{Error, Result, text_asks_for_sign_in, text_network_failed, text_sign_in_pending};
+pub use error::{
+    Error, Result, text_asks_for_sign_in, text_network_failed, text_sign_in_pending,
+    text_wants_the_user,
+};
 pub use events::{CallReason, TabChannel, TabCommand, TabControl, TabEvent, TabEvents};
 pub use forget_sign_in::{AfterForget, forget_sign_in_script, sign_in_again_script};
 pub use native::ensure_crypto_provider;
 pub use page_script::token_acquirer_script;
+pub use park_clock::{MAX_PARK_FAILURES, ParkClock};
 pub use personal_account::{
     OS_SSO_TOOK_PERSONAL_ACCOUNT, PERSONAL_SIGN_IN_EXPRESSION, PersonalAccountCheck,
     PersonalSignIn, check_personal_account, is_consumer_token_refused, is_personal_terms_page,

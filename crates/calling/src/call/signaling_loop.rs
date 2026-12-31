@@ -1686,6 +1686,7 @@ pub(super) async fn on_callback(
                 timeline.record("callback recovery", detail);
                 inner.record_recovery(detail);
             }
+            follow_interpretation(s, control, &body);
             let changed = if snapshot {
                 s.roster.apply_snapshot(&body)
             } else {
@@ -1764,6 +1765,7 @@ pub(super) async fn on_callback(
                         ShareEnd::Takeover(reason),
                     );
                 }
+                announced_shares::follow(s, options, live, control, timeline);
                 send_receive_change(control, s.video.reselect(&s.roster));
                 if let Some(replacement) = s.roster.transfer_replacement(&s.own_mri)
                     && s.sent_replacement.as_ref() != Some(&replacement)
@@ -1897,33 +1899,10 @@ pub(super) async fn on_callback(
             }
         }
         Ok(CallEvent::ContentShareUpdate(body)) => {
-            let parsed = whiteboard::content_share(&body);
-            let conference_share_live =
-                s.layout == Layout::Conference && s.local_video.share_live();
-            if s.share_takeover.on_content_share_update(
-                parsed.as_ref(),
-                &s.own_mri,
-                conference_share_live,
-                s.local_hold || s.hold_asked(),
-            ) {
-                commands::stop_mixer_share(
-                    s,
-                    options,
-                    live,
-                    control,
-                    timeline,
-                    ShareEnd::Takeover(ShareStolenReason::RemoteContentShare),
-                );
-            }
-            if whiteboard::apply_content_share_update(&mut s.content_share, &body) {
-                control.send(CallUpdate::Whiteboard(s.content_share.clone()));
-            }
+            announced_shares::on_update(s, options, live, control, timeline, &body);
         }
         Ok(CallEvent::ContentShareEnd(body)) => {
-            s.share_takeover.on_content_share_ended(&body);
-            if whiteboard::apply_content_share_end(&mut s.content_share, &body) {
-                control.send(CallUpdate::Whiteboard(None));
-            }
+            announced_shares::on_end(s, options, live, control, timeline, &body);
         }
         Ok(CallEvent::Transfer(event)) => match event {
             TransferEvent::Accepted => timeline.record("transfer accepted", "by the target"),
@@ -2181,6 +2160,17 @@ pub(super) async fn on_callback(
                 }
             }
         }
+        Ok(CallEvent::MeetingGroupStatus(body)) => {
+            let refused = (s.group_request.as_ref()).and_then(|request| request.refused(&body));
+            match refused {
+                Some(true) => {
+                    timeline.record("language group refused", body.to_string());
+                    take_language_back(s, control);
+                }
+                Some(false) => s.group_request = None,
+                None => {}
+            }
+        }
         Ok(_) => {}
         Err(error) => {
             timeline.record("callback not understood", error.to_string());
@@ -2188,6 +2178,32 @@ pub(super) async fn on_callback(
     }
 
     Ok(DriveStep::Stay)
+}
+
+pub(super) fn take_language_back(s: &mut DriveState, control: &CallControl) {
+    if let Some(request) = s.group_request.take() {
+        s.interpretation.choose(request.before);
+        control.send(CallUpdate::Interpretation(s.interpretation.clone()));
+        control.send(CallUpdate::Notice(LISTEN_TO_FAILED_NOTICE.into()));
+    }
+}
+
+pub(super) fn follow_interpretation(
+    s: &mut DriveState,
+    control: &CallControl,
+    body: &serde_json::Value,
+) {
+    // A roster sent before the server knows the new group would turn the choice back.
+    let chosen = (s.group_request.is_some()).then(|| s.interpretation.clone());
+    let own_endpoint = &s.participant.endpoint_id;
+    let changed = s.interpretation.apply(body, &s.own_mri, own_endpoint);
+    if let Some(before) = chosen {
+        s.interpretation
+            .choose(before.chosen().map(|group| group.id.clone()));
+    }
+    if changed {
+        control.send(CallUpdate::Interpretation(s.interpretation.clone()));
+    }
 }
 
 /// The user can have consented before a rejoin or on another device.
@@ -2243,6 +2259,7 @@ pub(super) fn apply_conversation_update(
             }
         }
     }
+    follow_interpretation(s, control, body);
     if s.capability.apply(body) {
         control.send(CallUpdate::Capability(s.capability));
     }
@@ -2423,7 +2440,14 @@ pub(super) async fn on_peer_event(
             ));
         }
         PeerEvent::Data(frame) => {
-            if let Some(message) = s.depacketizer.push(&frame)
+            let message = s.depacketizer.push(&frame);
+            if let Some(message) = &message
+                && message.data_id == TOGETHER_DATA_ID
+                && let Some(news) = parse_together_message(&message.payload)
+            {
+                control.send(CallUpdate::TogetherScene(news));
+            }
+            if let Some(message) = message
                 && message.data_id == CAPTIONS_DATA_ID
             {
                 for entry in parse_caption_message(&message.payload) {

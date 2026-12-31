@@ -12,7 +12,8 @@ use super::cookie_fetch::PERSONAL_COOKIE_FETCH;
 use super::presence::mri_for_user_id;
 use super::protocol::{PersonalOperation, PersonalProtocol};
 use crate::ams::{
-    AmsImage, IMAGE_UPLOAD, UploadKind, VOICE_UPLOAD, upload_allowance, uploaded_object_id,
+    AmsImage, Aside, CLIP_UPLOAD, ClipUpload, IMAGE_UPLOAD, UploadKind, VOICE_UPLOAD,
+    aside_arguments, create_body, parts, upload_allowance, uploaded_object_id,
 };
 use crate::error::{Error, Result};
 use crate::links::{
@@ -346,10 +347,28 @@ pub fn personal_content_download_url(url: &str) -> Option<String> {
     parsed
         .query_pairs_mut()
         .clear()
-        .append_pair("UniqueId", &item_id)
+        .append_pair("UniqueId", &unique_id(&item_id))
         .append_pair("Translate", "false")
         .append_pair("ApiVersion", "2.0");
     Some(parsed.into())
+}
+
+/// `download.aspx` wants a GUID. Some files carry a OneDrive item id instead,
+/// `<drive id>!s<GUID without dashes>`.
+fn unique_id(item_id: &str) -> String {
+    let guid = item_id.rsplit_once("!s").map(|(_, guid)| guid);
+    match guid.filter(|guid| guid.len() == 32 && guid.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        Some(guid) => format!(
+            "{}-{}-{}-{}-{}",
+            &guid[..8],
+            &guid[8..12],
+            &guid[12..16],
+            &guid[16..20],
+            &guid[20..]
+        ),
+        None => item_id.to_owned(),
+    }
 }
 
 /// Downloads a personal AMS or OneDrive (`my.microsoftpersonalcontent.com`) file attachment inside
@@ -413,7 +432,15 @@ pub async fn upload_image(
     bytes: &[u8],
     filename: &str,
 ) -> Result<AmsImage> {
-    upload(session, IMAGE_UPLOAD, conversation_id, bytes, filename).await
+    upload(
+        session,
+        IMAGE_UPLOAD,
+        conversation_id,
+        bytes,
+        Some(filename),
+        &[],
+    )
+    .await
 }
 
 /// The recording of a voice message, for the members of `conversation_id`.
@@ -423,7 +450,33 @@ pub async fn upload_voice(
     bytes: &[u8],
     filename: &str,
 ) -> Result<AmsImage> {
-    upload(session, VOICE_UPLOAD, conversation_id, bytes, filename).await
+    upload(
+        session,
+        VOICE_UPLOAD,
+        conversation_id,
+        bytes,
+        Some(filename),
+        &[],
+    )
+    .await
+}
+
+/// A recorded video clip, for the members of `conversation_id`. Answers its `video` view.
+pub async fn upload_clip(
+    session: &Session,
+    conversation_id: &str,
+    clip: &ClipUpload,
+) -> Result<AmsImage> {
+    let asides = clip.asides();
+    upload(
+        session,
+        CLIP_UPLOAD,
+        conversation_id,
+        &clip.video,
+        None,
+        &asides,
+    )
+    .await
 }
 
 /// The page script takes the AMS host from the account's authz answer and keeps the SkypeToken in
@@ -433,15 +486,16 @@ async fn upload(
     kind: UploadKind,
     conversation_id: &str,
     bytes: &[u8],
-    filename: &str,
+    filename: Option<&str>,
+    asides: &[Aside<'_>],
 ) -> Result<AmsImage> {
     PersonalProtocol::new().ensure_researched(PersonalOperation::UploadChatMedia)?;
     let args = json!({
         "upload": {
-            "conversationId": conversation_id,
-            "filename": filename,
-            "object": kind.object,
+            "create": create_body(kind, conversation_id, filename),
             "content": kind.content,
+            "asides": aside_arguments(asides),
+            "parts": parts(kind.content, bytes.len()),
             "base64": STANDARD.encode(bytes),
         },
         // A little less than the caller below waits, so the page's own answer arrives.
@@ -467,10 +521,10 @@ async fn upload(
 fn uploaded(kind: UploadKind, body: &Value) -> Result<AmsImage> {
     let object_id = uploaded_object_id(body)?;
     let base = body.get("base").and_then(Value::as_str).unwrap_or_default();
-    let view = if kind == VOICE_UPLOAD {
-        "audio"
-    } else {
+    let view = if kind == IMAGE_UPLOAD {
         "imgo"
+    } else {
+        kind.view
     };
     let url = format!("{base}/v1/objects/{object_id}/views/{view}");
     let url = trusted_ams_image_url(&url)
@@ -555,10 +609,10 @@ mod tests {
 
     #[test]
     fn the_upload_stays_readable_by_the_conversation_only() {
-        assert!(
-            PERSONAL_COOKIE_FETCH
-                .contains(r#"permissions: { [args.upload.conversationId]: ["read"] }"#)
-        );
+        assert!(PERSONAL_COOKIE_FETCH.contains("body: JSON.stringify(args.upload.create)"));
+        let body = create_body(IMAGE_UPLOAD, "19:chat@thread.v2", Some("image.png"));
+        assert_eq!(body["permissions"], json!({"19:chat@thread.v2": ["read"]}));
+        assert_eq!(body["filename"], "image.png");
         assert!(PERSONAL_COOKIE_FETCH.contains(r#"endsWith(".asm.skype.com")"#));
     }
 
@@ -794,6 +848,11 @@ mod tests {
         let with_fragment = "https://my.microsoftpersonalcontent.com/personal/0123456789abcdef/Documents/Microsoft%20Teams%20Chat%20Files/notes.txt#itemid=11111111-2222-3333-4444-555555555555";
         assert_eq!(
             personal_content_download_url(with_fragment).as_deref(),
+            Some(valid)
+        );
+        let with_item_id = "https://my.microsoftpersonalcontent.com/personal/0123456789abcdef/Documents/notes.txt#itemid=0123456789ABCDEF!s11111111222233334444555555555555";
+        assert_eq!(
+            personal_content_download_url(with_item_id).as_deref(),
             Some(valid)
         );
 

@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod app_icon;
 pub mod app_quit;
 pub mod autostart;
@@ -15,6 +16,8 @@ pub mod inline_image;
 #[cfg(windows)]
 pub mod installed_app;
 pub mod link_handler;
+#[cfg(target_os = "linux")]
+pub mod linux_certificates;
 #[cfg(target_os = "linux")]
 pub mod linux_desktop;
 #[cfg(target_os = "linux")]
@@ -52,6 +55,7 @@ pub mod updater;
 pub mod user_activity;
 pub mod version;
 pub mod wake;
+pub mod wifi;
 pub mod window_focus;
 
 pub const APP_NAME: &str = "Rusty Teams";

@@ -4,6 +4,7 @@ pub mod ams;
 pub mod app_bar;
 mod authz;
 pub mod bot_profiles;
+pub mod busy_on_busy;
 pub mod caldav;
 pub mod calendar;
 pub mod calllog;
@@ -43,6 +44,7 @@ pub mod message_reminders;
 pub mod messages;
 pub mod messaging_policy;
 pub mod outlook_cloud_settings;
+pub mod outlook_contacts;
 pub mod outlook_mail;
 pub mod outlook_people_calendars;
 pub mod personal;
@@ -77,6 +79,7 @@ pub mod user_profiles;
 pub mod window;
 mod workflow_ids;
 pub mod workflows;
+pub mod workplace;
 
 const CLIENT_VERSION: &str = "1415/26091712213";
 
@@ -104,8 +107,8 @@ pub use calendar::{
 };
 pub use calllog::{CallDirection, CallLogEntry, CallOutcome};
 pub use cards::{
-    CardActions, ChatApp, DialogLength, InvokeRequest, InvokeResponse, TaskContent, TaskContinue,
-    TaskResponse, bot_guid, bot_mri,
+    AppTab, CardActions, ChatApp, DialogLength, InvokeRequest, InvokeResponse, TaskContent,
+    TaskContinue, TaskResponse, bot_guid, bot_mri,
 };
 pub use channel_notifications::{ChannelNotificationLevel, ChannelNotifications, ChannelSettings};
 pub use channel_visibility::{ChannelKind, ChannelMembership, ChannelTarget, ChannelVisibility};
@@ -115,7 +118,8 @@ pub use chat_requests::{ChatRequests, is_chat_request};
 pub use chat_settings::{
     ActivityAlert, ChatAccountSettings, ChatSettingChange, ChatSettingsClient,
     ChatSettingsDocument, EnterKeyBehavior, MeetingChatNotifications, MessageDensity,
-    NotificationAccountSettings, NotificationPreset, SignLanguageSettings, UpArrowBehavior,
+    MissedActivityEmails, NotificationAccountSettings, NotificationPreset, SignLanguageSettings,
+    UpArrowBehavior,
 };
 pub use conversations::{ConversationState, Conversations};
 pub use copy_restriction::copy_blocked;
@@ -153,10 +157,12 @@ pub use message_reminders::{MessageReminder, ReminderChange};
 pub use messages::{
     ConversationRef, EditChanges, Messages, client_message_id, new_client_message_id,
 };
+pub use messaging_policy::{MessagingPolicy, StorylinePolicy};
 pub use pins::{
     ChannelAccess, ChannelFeed, ChannelLayout, ChannelLock, ChannelTab, ChatPinbar, FeedFollow,
-    Folder, FolderKind, Folders, ListedChannel, ListedTeam, PinnedChannels, PinnedChats,
-    PinnedMessage, Pins, TeamLayout, TeamRights, ThreadState,
+    Folder, FolderKind, Folders, ListedChannel, ListedTeam, NewTab, PinnedChannels, PinnedChats,
+    PinnedMessage, Pins, TabTarget, TeamLayout, TeamRights, ThreadState, entity_tab_link,
+    entity_tab_link_with_sub_entity, file_site_url, file_tab_viewer,
 };
 pub use post_follow::PostFollowState;
 pub use presence::{

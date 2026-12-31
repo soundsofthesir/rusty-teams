@@ -1,12 +1,15 @@
 //! What the accessibility tree of the whole shell says about the messages of a chat or channel.
 
+use std::time::Duration;
+
+use chrono::TimeDelta;
 use gpui_kit::{AccessibleAction, Entity, TestAppContext, VisualTestContext, px, size};
 use serde_json::{Value, json};
 use state::card_state::{CardScope, Surface, TaskDialogState};
 use teams_core::CoreEvent;
 
-use super::chat_list_speech_tests::{change, node, nodes, offers, press, tree};
-use crate::app_state::{AppEvent, AppState, Selection};
+use super::chat_list_speech_tests::{change, node, nodes, offers, press, spoken_texts, tree};
+use crate::app_state::{AppEvent, AppState, MessageJump, Selection};
 use crate::backend::BackendEvent;
 use crate::demo;
 use crate::i18n::locale_test_lock;
@@ -89,6 +92,10 @@ fn a_meeting_chat_reads_its_events_files_and_voice_messages(cx: &mut TestAppCont
         let button = node(&mut visual, "Button", name);
         assert!(offers(&button, "Click"), "{button}");
     }
+
+    let component = node(&mut visual, "Group", "Loop component");
+    assert!(offers(&component, "Click"), "{component}");
+    node(&mut visual, "Link", "Priya Nair");
 }
 
 #[gpui_kit::test]
@@ -146,10 +153,9 @@ fn sent(day: i64, body: &str) -> store::MessageRecord {
 
 fn receive(visual: &mut VisualTestContext, app: &Entity<AppState>, record: store::MessageRecord) {
     change(visual, app, |state, cx| {
+        let conversation_id = record.conversation_id.clone();
         state.store.upsert_messages(&[record]).unwrap();
-        let changed = CoreEvent::MessagesChanged {
-            conversation_id: THREAD_CHAT.to_owned(),
-        };
+        let changed = CoreEvent::MessagesChanged { conversation_id };
         state.apply(BackendEvent::Core(changed), cx);
     });
 }
@@ -275,6 +281,117 @@ fn the_buttons_of_a_card_are_named_and_can_be_pressed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_links_and_mentions_of_a_message_can_be_pressed(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened(cx, Selection::Chat(THREAD_CHAT.into()), 1280.);
+    let body = r#"<p><at id="0">Zoe Example</at> see <a href="https://example.com/a">the <b>new</b> plan</a></p>"#;
+    let mut record = sent(0, body);
+    record.mentions_json =
+        json!([{"user_id": "demo-zoe", "name": "Zoe Example", "id": 0}]).to_string();
+    receive(&mut visual, &app, record);
+
+    change(&mut visual, &app, |state, _| {
+        state
+            .profiles
+            .entry("demo-zoe".to_owned())
+            .or_default()
+            .fetching = true;
+    });
+    let link = node(&mut visual, "Link", "the new plan");
+    assert!(offers(&link, "Click"), "{link}");
+    press(&mut visual, "@Zoe Example", AccessibleAction::Click);
+    let card = visual.debug_bounds("profile-card").expect("a profile card");
+    assert!(card.left() > px(300.), "beside the mention: {card:?}");
+    assert_eq!(nodes(&mut visual, "Dialog", "").len(), 1);
+}
+
+#[gpui_kit::test]
+fn a_press_on_a_name_opens_the_profile_beside_it(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened(cx, Selection::Chat(THREAD_CHAT.into()), 1280.);
+    let zoe = ("demo-zoe", "Zoe Example");
+    receive(&mut visual, &app, arriving(1, zoe, "Hello"));
+    let button = "View profile, Zoe Example";
+    assert!(offers(&node(&mut visual, "Button", button), "Click"));
+    change(&mut visual, &app, |state, _| {
+        state.profiles.entry(zoe.0.to_owned()).or_default().fetching = true;
+    });
+    press(&mut visual, button, AccessibleAction::Click);
+    let card = visual.debug_bounds("profile-card").expect("a profile card");
+    assert!(card.left() > px(300.), "beside the name: {card:?}");
+    visual.simulate_keystrokes("escape");
+
+    let channel = Selection::Channel("demo-channel-1-1".into());
+    change(&mut visual, &app, |state, cx| state.select(channel, cx));
+    let names = nodes(&mut visual, "Button", "View profile, Tobias Klein");
+    assert!(!names.is_empty() && names.iter().all(|name| offers(name, "Click")));
+}
+
+#[gpui_kit::test]
+fn a_press_on_a_quote_goes_to_its_message_and_says_it(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, _) = opened_in_front(cx, Selection::Chat("demo-chat-release".into()));
+    let quote = "Replying to Jonas Ortega, Big news: the release notes are out.";
+    assert!(offers(&node(&mut visual, "Button", quote), "Click"));
+    press(&mut visual, quote, AccessibleAction::Click);
+    let target = said(&mut visual, "Big news");
+    assert_eq!(target.len(), 1);
+    assert!(target[0].contains("Jonas Ortega, "), "{target:?}");
+}
+
+#[gpui_kit::test]
+fn a_jump_to_a_call_or_a_reply_in_a_thread_says_it_once(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let places = [
+        (
+            Selection::Chat("demo-chat-mara".into()),
+            None,
+            "call-2-ended",
+            "Call missed",
+        ),
+        (
+            Selection::Channel("demo-channel-1-2".into()),
+            Some("i1"),
+            "i1r1",
+            "p95 doubled",
+        ),
+    ];
+    let (mut visual, app) = opened_in_front(cx, places[0].0.clone());
+    for (selection, root, message, words) in places {
+        let jump = MessageJump {
+            selection,
+            message_id: message.to_owned(),
+            root_message_id: root.map(str::to_owned),
+        };
+        change(&mut visual, &app, move |state, cx| state.jump_to(jump, cx));
+        let nodes = tree(&mut visual).into_values();
+        let said: Vec<Value> = nodes
+            .filter(|node| node["element_id"].to_string().contains("jumped-to"))
+            .map(|node| node["aria"]["value"].clone())
+            .collect();
+        assert_eq!(said.len(), 1, "{message}: {said:?}");
+        assert!(said[0].to_string().contains(words), "{said:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_copy_button_of_code_is_named_and_says_what_it_did(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened(cx, Selection::Chat(THREAD_CHAT.into()), 1280.);
+    receive(
+        &mut visual,
+        &app,
+        sent(0, "<pre><code>sync --once</code></pre>"),
+    );
+    let button = node(&mut visual, "Button", "Copy code");
+    assert!(offers(&button, "Click"), "{button}");
+    press(&mut visual, "Copy code", AccessibleAction::Click);
+    let copied = visual.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("sync --once"));
+    assert_eq!(said(&mut visual, "Copied"), ["Copied"]);
+}
+
+#[gpui_kit::test]
 fn what_can_be_clicked_in_a_card_has_a_name_without_a_title_too(cx: &mut TestAppContext) {
     let _english = locale_test_lock();
     let toggle = |title: &str| json!({"type": "Action.ToggleVisibility", "title": title, "targetElements": ["other"]});
@@ -293,6 +410,7 @@ fn what_can_be_clicked_in_a_card_has_a_name_without_a_title_too(cx: &mut TestApp
         area(json!([text("Opened by Mara")]), toggle("Open")),
         linked_picture,
         area(json!([text("Vote"), {"type": "ActionSet", "actions": [toggle("Approve")]}]), toggle("Details")),
+        area(json!([text("Read [the guide](https://example.com/guide)")]), toggle("Help")),
     ]});
     let (mut visual, ..) = opened_with_card(cx, card);
     for name in [
@@ -311,8 +429,11 @@ fn what_can_be_clicked_in_a_card_has_a_name_without_a_title_too(cx: &mut TestApp
         assert_eq!(named.count(), 1, "{name}: {found:?}");
     }
     // macOS leaves out what is inside a button.
-    let area = node(&mut visual, "Group", "Details, Vote");
-    assert!(offers(&area, "Click"), "{area}");
+    for name in ["Details, Vote", "Help, Read the guide"] {
+        let area = node(&mut visual, "Group", name);
+        assert!(offers(&area, "Click"), "{area}");
+    }
+    node(&mut visual, "Link", "the guide");
 }
 
 #[gpui_kit::test]
@@ -494,4 +615,134 @@ fn a_picture_that_stands_twice_in_a_message_is_reported_twice(cx: &mut TestAppCo
     receive(&mut visual, &app, sent(0, &body));
     message(&mut visual, "and again");
     assert_eq!(nodes(&mut visual, "Image", "A ship").len(), 2);
+}
+
+/// A message that is newer than all others, from `minute` on.
+fn arriving(minute: i64, sender: (&str, &str), body: &str) -> store::MessageRecord {
+    store::MessageRecord {
+        message_id: format!("arriving-{minute}"),
+        sender_id: Some(sender.0.to_owned()),
+        sender_name: Some(sender.1.to_owned()),
+        created_at: chrono::Utc::now() + TimeDelta::days(1) + TimeDelta::minutes(minute),
+        ..sent(0, body)
+    }
+}
+
+const PRIYA: (&str, &str) = (demo::PRIYA_ID, "Priya Nair");
+
+/// The demo with this chat or channel open in the window the user works in.
+fn opened_in_front(
+    cx: &mut TestAppContext,
+    selection: Selection,
+) -> (VisualTestContext, Entity<AppState>) {
+    let (mut visual, app) = opened(cx, selection, 1280.);
+    visual.update(|window, _| window.activate_window());
+    visual.run_until_parked();
+    (visual, app)
+}
+
+/// The announced messages with these words. Demo messages of later today can be announced too.
+fn said(visual: &mut VisualTestContext, words: &str) -> Vec<String> {
+    let announced = spoken_texts(visual).join("\n");
+    let messages = announced.lines().filter(|line| line.contains(words));
+    messages.map(str::to_owned).collect()
+}
+
+#[gpui_kit::test]
+fn a_message_that_arrives_in_the_open_chat_is_said(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened_in_front(cx, Selection::Chat(THREAD_CHAT.into()));
+    let me = (demo::DEMO_USER_ID, demo::DEMO_USER_NAME);
+    let from_my_phone = arriving(1, me, "<p>From my phone</p>");
+    receive(&mut visual, &app, from_my_phone);
+    receive(&mut visual, &app, sent(3, "<p>An older message</p>"));
+    assert_eq!(said(&mut visual, "From my phone"), Vec::<String>::new());
+    assert_eq!(said(&mut visual, "An older message"), Vec::<String>::new());
+
+    let body = r#"<p>Look at <a href="https://example.com">the <b>plan</b></a></p>"#;
+    let mut edited = arriving(2, PRIYA, body);
+    receive(&mut visual, &app, edited.clone());
+    let spoken = ["Priya Nair, Look at the plan"];
+    assert_eq!(said(&mut visual, "Look at"), spoken);
+    edited.body_html = "<p>Look at it</p>".to_owned();
+    receive(&mut visual, &app, edited);
+    assert_eq!(said(&mut visual, "Look at"), spoken, "an edit is not new");
+
+    visual.executor().advance_clock(Duration::from_secs(6));
+    visual.run_until_parked();
+    assert_eq!(said(&mut visual, "Look at"), Vec::<String>::new());
+}
+
+#[gpui_kit::test]
+fn messages_that_arrive_together_are_said_in_their_order(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened_in_front(cx, Selection::Chat(THREAD_CHAT.into()));
+    let part = |minute, body| arriving(minute, PRIYA, body);
+    app.update(&mut visual, |state, _| {
+        let earlier = [part(1, "<p>First part</p>"), part(2, "<p>Second part</p>")];
+        state.store.upsert_messages(&earlier).unwrap();
+    });
+    receive(&mut visual, &app, part(3, "<p>Third part</p>"));
+    let spoken = [
+        "Priya Nair, First part",
+        "Priya Nair, Second part",
+        "Priya Nair, Third part",
+    ];
+    assert_eq!(said(&mut visual, " part"), spoken);
+    let announced = spoken_texts(&mut visual);
+    let with_a_part = announced.iter().filter(|text| text.contains(" part"));
+    assert_eq!(with_a_part.count(), 1);
+}
+
+#[gpui_kit::test]
+fn a_message_that_has_a_notification_is_not_said(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened_in_front(cx, Selection::Chat(THREAD_CHAT.into()));
+    let elsewhere = Selection::Chat("demo-chat-jonas".into());
+    change(&mut visual, &app, |state, cx| state.select(elsewhere, cx));
+    receive(
+        &mut visual,
+        &app,
+        arriving(1, PRIYA, "<p>In another chat</p>"),
+    );
+    let here = Selection::Chat(THREAD_CHAT.into());
+    change(&mut visual, &app, |state, cx| state.select(here, cx));
+    message(&mut visual, "In another chat");
+    visual.deactivate_window();
+    receive(
+        &mut visual,
+        &app,
+        arriving(2, PRIYA, "<p>In a window behind</p>"),
+    );
+    message(&mut visual, "In a window behind");
+    assert_eq!(said(&mut visual, "In a"), Vec::<String>::new());
+}
+
+#[gpui_kit::test]
+fn a_reply_is_said_once_with_its_thread_beside_the_chat(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let (mut visual, app) = opened_in_front(cx, Selection::Chat(THREAD_CHAT.into()));
+    press(&mut visual, "3 replies, New", AccessibleAction::Click);
+    let root = app.read_with(&visual, |state, _| {
+        let messages = state.store.messages(THREAD_CHAT, None, 50).unwrap();
+        messages.into_iter().find_map(|message| message.reply_to_id)
+    });
+    let mut reply = arriving(1, PRIYA, "<p>The build is green</p>");
+    reply.reply_to_id = root;
+    receive(&mut visual, &app, reply);
+    message(&mut visual, "The build is green");
+    let spoken = said(&mut visual, "The build is green");
+    assert_eq!(spoken, ["Priya Nair, The build is green"]);
+}
+
+#[gpui_kit::test]
+fn a_post_in_the_open_channel_is_said(cx: &mut TestAppContext) {
+    let _english = locale_test_lock();
+    let channel = "demo-channel-1-1";
+    let (mut visual, app) = opened_in_front(cx, Selection::Channel(channel.into()));
+    let mut post = arriving(1, PRIYA, "<p>The build is green</p>");
+    post.conversation_id = channel.to_owned();
+    receive(&mut visual, &app, post);
+    let spoken = said(&mut visual, "The build is green");
+    assert_eq!(spoken, ["Priya Nair, The build is green"]);
 }

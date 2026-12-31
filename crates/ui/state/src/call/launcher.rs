@@ -664,6 +664,12 @@ impl CallLauncher {
             .map_err(|error| error.to_string())
     }
 
+    pub async fn room_of(&self, user_id: &str) -> Option<graph::MeetingRoom> {
+        let session = self.ready_engine().await.ok()?.session();
+        let room = graph::Graph::new(session).room_of(user_id).await;
+        room.ok().flatten()
+    }
+
     pub async fn schedules(
         &self,
         addresses: &[String],
@@ -843,6 +849,25 @@ impl CallLauncher {
         let (session, tenant_id, user_id) = self.home_call_identity().await?;
         chatsvc::TranscriptSettingsClient::new(&session)
             .write(&tenant_id, &user_id, identify_me)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    pub async fn busy_on_busy(&self) -> Result<Option<chatsvc::busy_on_busy::BusyOnBusy>, String> {
+        let session = self.ready_engine().await?.session();
+        chatsvc::busy_on_busy::BusyOnBusyClient::new(&session)
+            .read()
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    pub async fn save_busy_on_busy(
+        &self,
+        choice: chatsvc::busy_on_busy::BusyOnBusy,
+    ) -> Result<(), String> {
+        let session = self.ready_engine().await?.session();
+        chatsvc::busy_on_busy::BusyOnBusyClient::new(&session)
+            .write(choice)
             .await
             .map_err(|error| error.to_string())
     }

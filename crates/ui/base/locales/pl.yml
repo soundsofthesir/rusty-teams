@@ -56,6 +56,7 @@ search_page:
   channel: "Kanał"
   clear: "Wyczyść"
   clear_all: "Wyczyść wszystko"
+  did_you_mean: "Czy chodziło Ci o %{suggestion}?"
   file_type: "Typ pliku"
   modified_by: "Zmodyfikowane przez"
   text_file: "Plik tekstowy"
@@ -85,9 +86,13 @@ settings:
     browser: "Przeglądarka"
   search:
     no_results: Nie znaleziono ustawień
+  accounts:
+    org_in_use: "Używasz teraz tej organizacji. Przełącz się na inną, aby ją wyłączyć."
+    org_detail: "Pokaż tę organizację na liście organizacji i otrzymuj powiadomienia"
   nav:
     files: "Pliki i linki"
     general: Ogólne
+    accounts: "Konta i organizacje"
     privacy: "Prywatność"
     notifications: Powiadomienia i aktywność
     appearance: "Wygląd i dostępność"
@@ -111,6 +116,10 @@ settings:
     incoming_noise_detail: "Usuwa szum tła z głosów, które słyszysz. Muzyka i udostępniany dźwięk komputera brzmią z nim gorzej"
     off_in_music_mode: "Wyłączone, gdy tryb muzyki jest włączony"
     auto_framing: "Automatyczne kadrowanie"
+    green_screen: "Zielony ekran"
+    green_screen_detail: "Włącz zielony ekran, aby uzyskać lepszy wygląd, gdy używasz wirtualnego tła."
+    screen_color: "Jaki jest Twój kolor tła?"
+    pick_screen_color: "Wybierz kolor"
     camera_in_use: "Kamera jest używana przez połączenie"
     music_mode_detail: "Zostawia usuwanie echa, wyłącza resztę"
     report: "Zapisuj raport testowy po każdym połączeniu"
@@ -185,11 +194,13 @@ settings:
     chat_list: "LISTA CZATÓW"
     chats: "CZATY"
     diagnostics: "DIAGNOSTYKA"
+    email: "E-MAIL"
     install: "INSTALACJA"
     meetings_and_calls: "SPOTKANIA I POŁĄCZENIA"
     out_of_office: "POZA BIUREM"
     people: "OSOBY"
     ringtones: "DZWONKI"
+    call_handling: "OBSŁUGA POŁĄCZEŃ"
     captions: "NAPISY I TRANSKRYPCJE"
     server: "SERWER"
     teams_and_channels: "ZESPOŁY I KANAŁY"
@@ -314,6 +325,7 @@ settings:
     sign_in_browser_detail: "Teams działa we własnym profilu tej przeglądarki, ukrytym po zalogowaniu. Automatycznie wybiera domyślną przeglądarkę, jeśli opiera się na Chromium lub Firefoksie. Zmiana uruchamia aplikację ponownie."
     sign_in_browser_port_note: "Ta przeglądarka utrzymuje otwarty lokalny port debugowania, przez który inne programy na tym komputerze mogą sterować Twoją sesją Teams. Przeglądarka oparta na Chromium tego unika."
     sign_in_browser_automatic: Automatycznie
+    sign_in_browser_in_app: "W aplikacji (WebKit)"
     sign_in_browser_other: Inna przeglądarka…
     sign_in_browser_path: Ścieżka przeglądarki
     sign_in_browser_path_detail: "Ścieżka do pliku wykonywalnego przeglądarki opartej na Firefoksie lub Chromium albo do pakietu .app macOS. Użyj jej dla przeglądarki na innym dysku lub poza skanowanymi folderami."
@@ -382,18 +394,29 @@ settings:
     hide_in_calls_detail: Bez powiadomień o wiadomościach w trakcie połączenia
     position: Położenie na ekranie
     position_detail: Róg ekranu głównego
+    stay: "Odrzuć powiadomienia po upływie tego czasu"
+    stay_detail: "Automatycznie: 6 sekund, wzmianki 10"
+    stay_automatic: "Automatycznie"
+    stay_seconds: "%{count} sekund"
+    stay_minute: "1 minuta"
+    stay_minutes: "%{count} minut"
+    size: "Rozmiar"
+    size_comfy: "Komfortowa"
+    size_compact: "Kompaktowa"
     test: Powiadomienie testowe
     test_detail: Pokazuje powiadomienie z powyższymi ustawieniami
-    system_notifications: Używaj powiadomień systemowych o wiadomościach
+    system_notifications: Używaj powiadomień systemowych
     system_notifications_detail: Zezwól na powiadomienia w ustawieniach systemu i wyślij test poniżej.
     unread_badge: Pokaż liczbę nieprzeczytanych wiadomości na ikonie
     send_test: Wyślij powiadomienie testowe
     notification_sound: Dźwięk powiadomienia
     urgent_sound: Dźwięk pilnego powiadomienia
     chat_messages: "Powiadomienia w wiadomościach czatu"
-    meeting_chats: Powiadomienia z czatów spotkań
+    accepted_meetings: "Powiadomienia czatu dotyczące spotkań zaakceptowanych przeze mnie"
+    open_meetings: "Powiadomienia czatu na spotkaniu dla spotkań oznaczonych jako wstępnie zaakceptowane lub bez odpowiedzi"
     event_invites: "Nowe zaproszenia, aktualizacje i odwołania wysłane do mnie"
     event_forwards: "Gdy inne osoby przekazują zorganizowane przeze mnie spotkania"
+    missed_activity_emails: "Wiadomości e-mail dotyczące pominiętej aktywności"
     likes_reactions: Polubienia i reakcje
     teams_channels: Zespoły i kanały
     show_preview: "Pokaż podgląd wiadomości"
@@ -452,6 +475,10 @@ settings:
     manage_vips_detail: "Możesz otrzymywać powiadomienia od VIP(bardzo ważnych osób) nawet wtedy, gdy masz status Nie przeszkadzać."
     in_reports: "Zidentyfikuj mnie w raportach obecności"
     in_reports_detail: "Przekaż organizatorowi spotkania lub wydarzenia informacje o swojej obecności."
+    location: "Zarządzaj moją lokalizacją pracy"
+    location_detail: "Automatycznie ustaw moją lokalizację na wszystkich urządzeniach podczas łączenia się z sieciami i urządzeniami mojej organizacji."
+    location_hidden: "Nie możemy automatycznie ustawić Twojej lokalizacji pracy na tym urządzeniu. Musisz włączyć uprawnienia lokalizacji systemu operacyjnego dla usługi Rusty Teams. Po włączeniu uruchom ponownie usługę Rusty Teams, aby zastosować zmianę."
+    location_open: "Otwórz ustawienia prywatności lokalizacji systemu operacyjnego"
   chats:
     unblock: "Odblokuj"
     no_blocked: "Brak zablokowanych kontaktów"
@@ -490,6 +517,10 @@ settings:
     read_receipts_detail: "Informuj innych, kiedy widzisz ich wiadomości, i sprawdzaj, kiedy oni zobaczą Twoje. Zamknij i otwórz ponownie okna czatów, aby ustawienie zaczęło w nich działać."
   calls:
     ringtones: Dzwonki
+    second_call: "Gdy jesteś w trakcie rozmowy i odbierasz inne połączenie"
+    second_call_busy: "Odtwórz sygnał zajętości"
+    second_call_ring: "Pozwól, aby nowe połączenia były sygnalizowane dzwonkiem u mnie"
+    second_call_redirect: "Przekieruj tak, jakby połączenie było bez odpowiedzi"
     identify_me_in_captions: "Automatycznie identyfikuj mnie w napisach na żywo i transkrypcjach"
     identify_me_in_captions_detail: "Twoje imię i nazwisko pojawia się obok Twoich wypowiedzi w napisach na żywo i transkrypcjach. Wyłącz, aby ukryć swoje imię i nazwisko w Teams."
     identify_me_loading: "Ładowanie z Twojego konta Teams..."
@@ -502,14 +533,16 @@ settings:
     alert_feed_banner: "Pokaż w obszarze Aktywność i na banerze"
     density_comfy: "Wygodna"
     density_compact: "Zwarta"
+    emails_immediately: "Jak najwcześniej"
+    emails_10_minutes: "Co 10 minut"
+    emails_hourly: "Co godzinę"
+    emails_8_hours: "Co 8 godzin"
+    emails_daily: "Codziennie"
     enter_new_line: "Rozpocznij nowy wiersz (aby wysłać, wybierz Wyślij lub naciśnij Ctrl+Enter)."
     enter_send: "Wyślij wiadomość"
     meeting_mute: "Wycisz"
-    meeting_mute_detail: "Nie wysyłaj powiadomień o żadnych nowych spotkaniach."
     meeting_mute_until_join: "Wyłącz powiadomienia do chwili, gdy dołączę lub wyślę wiadomość"
     meeting_unmute: "Wyłącz wyciszenie"
-    meeting_unmute_detail: "Wysyłaj powiadomienia o wszystkich spotkaniach."
-    meeting_until_join_detail: "Wysyłaj powiadomienia tylko wtedy, gdy dołączę do spotkania lub wyślę wiadomość."
     preset_all: "Wszystkie działania"
     preset_all_detail: "Nowe wiadomości, reakcje i wszystkie wzmianki"
     preset_custom: "Dostosowane"
@@ -613,6 +646,17 @@ rail:
   outlook: Outlook
   calls: Połączenia
   agents: Agenci
+  other_orgs: "Aktywność na innych kontach i w innych organizacjach"
+  unread_chats: "Nieprzeczytane wiadomości czatu"
+  unread_channels: "Zespoły i kanały"
+  switch_org: "Przełącz"
+  pin_org: "Przypnij tę organizację"
+  unpin_org: "Odepnij tę organizację"
+  pins_full: "Przypięto maksymalną liczbę dzierżaw. Odepnij jedną, aby dodać kolejną."
+  all_activity: "Zobacz całą aktywność"
+  caught_up: "Jesteś na bieżąco ze wszystkim!"
+  org_signed_out: "Ta organizacja lub aplikacja Teams wymaga zalogowania się, aby zobaczyć nową aktywność."
+  current_org: "Bieżąca organizacja"
   shortcut_activity: Otwórz Aktywność
   shortcut_chats: Pokaż czaty
   shortcut_channels: Pokaż kanały
@@ -724,6 +768,8 @@ tray:
   up_next: "Następne"
   now: "Teraz"
   back_to_meeting: Wróć do spotkania
+  return: "Powrót"
+  return_to_call: "Wróć do rozmowy z użytkownikiem %{actor}"
   open: Otwórz
   quit: Zakończ
   do_not_disturb: Nie przeszkadzać
@@ -798,6 +844,7 @@ install:
   update_available_body: "Dostępna jest wersja Rusty Teams %{version}. Masz %{current}."
   update_now: Aktualizuj
   update_downloading: "Pobieranie %{version}... %{percent}%"
+  update_started: "Pobieranie %{version}..."
   hide: Ukryj
   update_ready_title: Aktualizacja gotowa
   update_ready_body: "Pobrano %{version}. Uruchom Rusty Teams ponownie, aby dokończyć aktualizację."
@@ -867,12 +914,16 @@ calls:
     call_transferred: Połączenie przekazane
     call_transferred_to: "Połączenie przekazane do: %{name}"
     hand_raised: "Twoja dłoń jest podniesiona"
+    role_presenter: "Jesteś osobą prowadzącą. Możesz udostępniać zawartość i ułatwiać prowadzenie spotkania."
+    role_attendee: "Twoja rola została zmieniona na uczestnika"
+    role_organizer: "Twoja rola została zmieniona. Jesteś teraz współorganizatorem i możesz zarządzać spotkaniem."
     pick_background_picture: "Wybierz obraz JPG lub PNG"
     transfer_failed: Przekazanie się nie powiodło
     recording_join_failed: Usługa nagrywania nie mogła dołączyć
     echo_test_failed: Nie udało się rozpocząć połączenia testowego
     captions_join_failed: Usługa napisów nie mogła dołączyć
     caption_language_failed: Nie udało się zmienić języka mówionego
+    second_call_save_failed: "Nie można zapisać ustawień. Spróbuj ponownie."
     caption_attribution_save_failed: "Nie udało się zaktualizować identyfikacji mówcy w napisach"
     camera_start: "Nie udało się uruchomić kamery: %{detail}"
     camera_restart: "Nie udało się ponownie uruchomić kamery: %{detail}"
@@ -919,6 +970,7 @@ calls:
     spotlight_failed: Nie udało się wyróżnić tej osoby
     stop_spotlight_failed: Nie udało się zakończyć wyróżnienia
     meeting_timer_failed: "Nie udało się zaktualizować timera spotkania"
+    listen_to_failed: "Nie można przełączyć języka interpretacji"
     no_chat: "Nie masz jeszcze czatu z tą osobą"
     bad_meeting_id: "Wpisz identyfikator spotkania z zaproszenia."
     consult_hung_up: "%{name} rozłączył(a) się"
@@ -949,6 +1001,7 @@ calls:
     details: "Szczegóły połączenia"
     title: Połączenia
     history: Historia
+    filter_history: "Filtruj według nazwy lub numeru"
     speed_dial: Szybkie wybieranie
     speed_dial_empty: "Dodaj osoby do szybkiego wybierania, aby uzyskać szybki dostęp."
     expired: "Wcześniejsze rekordy historii połączeń są niedostępne. Starsza historia połączeń została usunięta ze względu na zasady przechowywania Twojej organizacji."
@@ -967,6 +1020,18 @@ calls:
     list_view: "Widok listy"
     minimize_preview: "Zmniejsz podgląd"
     expand_preview: "Powiększ podgląd"
+    more: "Więcej"
+    camera: "Zawartość z kamery"
+    camera_yours: "Zawartość z aparatu"
+    camera_detail: "Użyj aparatu, aby udostępnić dokument fizyczny, tablicę cyfrową w pokoju i nie tylko."
+    camera_whiteboard: "Tablica"
+    camera_document: "Dokument"
+    camera_video: "Wideo"
+    camera_content_type: "Typ zawartości"
+    camera_rotate: "Obróć"
+    camera_document_hint: "Umieść dokument w polu widzenia kamery dokumentów lub kamery internetowej."
+    camera_whiteboard_hint: "Skieruj kamerę na pobliską tablicę, aby ją wykryć."
+    camera_edges_found: "Wykryto krawędzie"
   breakout:
     action_failed: "Nie udało się."
     add: "Dodaj pokój"
@@ -1015,6 +1080,9 @@ calls:
     call_options: Opcje połączenia
     meet_now: "Szybkie spotkanie"
     stop_sharing: Zatrzymaj udostępnianie
+    pause_sharing: "Wstrzymaj udostępnianie"
+    resume_sharing: "Wznów udostępnianie"
+    sharing_paused: "Udostępnianie zostało wstrzymane"
     raise_hand: Podnieś rękę
     lower_hand: Opuść rękę
     end_meeting_for_all: Zakończ spotkanie dla wszystkich
@@ -1048,6 +1116,8 @@ calls:
     you_spoke: "Zauważyliśmy zakończenie wypowiedzi."
     keep_hand: "Trzymaj ją uniesioną"
     five_minutes_left: "Pozostało 5 minut spotkania."
+    spotlighted: "Jesteś uczestnikiem wyróżnionym. Twoje wideo jest wyróżnione dla wszystkich osób na spotkaniu."
+    no_longer_spotlighted: "Nie jesteś już uczestnikiem wyróżnionym"
     hand_position: "Ręka %{position}"
     reconnecting: Ponowne łączenie...
     microphone: Mikrofon
@@ -1073,7 +1143,9 @@ calls:
     soft_focus: Łagodna ostrość
     background: Tło
     background_none: Brak
-    background_blur: Rozmycie
+    background_standard_blur: "Rozmycie standardowe"
+    background_portrait_blur: "Rozmycie portretowe"
+    green_screen_settings: "Ustawienia zielonego ekranu"
     add_image: Dodaj obraz...
     mic: Mikrofon
     camera: Kamera
@@ -1100,6 +1172,8 @@ calls:
     search_room: "Wyszukaj salę"
     rooms_failed: "Nie udało się wczytać sal"
     rooms_none: "Nie znaleziono sal"
+    nearby_rooms: "Pokoje w pobliżu"
+    turn_on_bluetooth: "Włącz funkcję Bluetooth, aby automatycznie wykryć pokoje w pobliżu."
     room_audio_hint: "Twoje urządzenie dołączy bez dźwięku, aby sala obsługiwała mikrofon i głośniki."
   join_dialog:
     title: "Dołącz za pomocą identyfikatora spotkania"
@@ -1239,6 +1313,9 @@ calls:
     size_large: "Duży"
     position_bottom: "Na dole"
     position_top: "Na górze"
+    color_black: "Czarny"
+    color_white: "Biały"
+    color_aqua: "Akwamaryna"
     layout_gallery: "Galeria"
     layout_speaker: "Prelegent"
     layout_content: "Skoncentruj się na zawartości"
@@ -1330,6 +1407,7 @@ calls:
     no_missed: "Brak nieodebranych połączeń"
     no_incoming: "Brak połączeń przychodzących"
     no_outgoing: "Brak połączeń wychodzących"
+    no_match: "Nie znaleziono połączeń"
     audio_computer: "Dźwięk komputera"
     audio_room: "Dźwięk sali"
     audio_none: "Nie używaj dźwięku"
@@ -1386,6 +1464,11 @@ calls:
     bypass_lobby: "Kto może pominąć poczekalnię"
     chat: "Czat spotkania"
     co_organizers: "Współorganizatorzy"
+    interpretation: "Włącz tłumaczenie języka"
+    interpreters: "Tłumacze"
+    interpreters_need_people: "Aby przypisać tłumaczy, najpierw dodaj uczestników do spotkania."
+    source_language: "Język źródłowy"
+    target_language: "Język docelowy"
     choice:
       default: "Domyślny"
       everyone: "Wszyscy"
@@ -1400,6 +1483,7 @@ calls:
       people_in_my_org_and_trusted_orgs: "Osoby z mojej organizacji i zaufanych organizacji"
       people_in_my_org_no_guests: "Osoby z mojej organizacji, bez gości"
       specific_people: "Określone osoby"
+    facilitator: "Facilitator"
     loading: "Wczytywanie opcji spotkania..."
     no_label: "Brak"
     label_reason_title: "Wymagane uzasadnienie"
@@ -1417,6 +1501,8 @@ calls:
     saving: "Zapisywanie..."
     title: "Opcje spotkania"
   timer:
+    minutes: "Minuty"
+    seconds: "Sekundy"
     menu_item: "Czasomierz"
     start: "Rozpocznij"
     pause: "Wstrzymaj"
@@ -1426,6 +1512,13 @@ calls:
     add_1_min: "+1 min"
     add_5_min: "+5 min"
     add_10_min: "+10 min"
+  interpretation:
+    title: "Tłumaczenie ustne języka"
+    available: "Interpretacja na żywo jest dostępna"
+    choose_detail: "Wybierz język, w który chcesz słuchać spotkania."
+    choose: "Wybierz język interpretacji"
+    listen_in: "Posłuchaj spotkania w"
+    original: "Oryginalny dźwięk"
   organizer:
     admit_all: "Wpuść wszystkich"
     allow_camera: "Zezwól na kamerę"
@@ -1441,11 +1534,15 @@ calls:
     hide_for_me: "Ukryj dla mnie"
     hold: "Wstrzymaj"
     lobby_view: "Wyświetl"
+    lobby_mute: "Wycisz powiadomienia"
+    lobby_muted: "Powiadomienia poczekalni są wyciszone przez pozostałą część spotkania."
     lobby_many: "Osoby czekające w poczekalni: %{count}"
     lobby_one: "1 osoba czeka w poczekalni"
     make_attendee: "Ustaw jako uczestnika"
     make_presenter: "Ustaw jako prezentera"
     more: "Więcej"
+    mute_notifications: "Wycisz powiadomienia"
+    allow_notifications: "Zezwalaj na powiadomienia"
     mute: "Wycisz"
     pin_for_me: "Przypnij dla mnie"
     remove_detail: "Ta osoba opuści połączenie i wróci tylko wtedy, gdy dołączy ponownie."
@@ -1461,6 +1558,8 @@ calls:
     unpin: "Odepnij"
     whiteboard: "Tablica"
   people:
+    camera_on: "Kamera włączona"
+    muted: "Wyciszono"
     guest: "Gość"
     unverified: "Niezweryfikowane"
     admit_all: "Wpuść wszystkich"
@@ -1496,11 +1595,15 @@ calls:
     surprised: "Zaskoczenie"
   recap:
     content: "Zawartość"
+    new_window: "Otwórz podsumowanie w nowym oknie"
     expires_many: "Wygasa za %{count} dni"
     expires_one: "Wygasa za 1 dzień"
     view: "Wyświetl podsumowanie"
   record:
+    background_color: "Kolor tła"
     captions_settings: "Ustawienia napisów"
+    filter_profanity: "Filtruj wulgarne wyrazy"
+    height: "Wysokość"
     label: "Nagrywaj i transkrybuj"
     position: "Położenie"
     show_transcript: "Pokaż transkrypcję"
@@ -1529,11 +1632,32 @@ calls:
     no_match: "Żaden wpis nie pasuje do wyszukiwania."
     search: "Szukaj w transkrypcji"
     title: "Transkrypcja"
+  together:
+    needs_people: "Od 4 osób"
+    title: "Tryb Razem"
+    apply: "Zastosuj"
+    for_all: "Wybierz tryb Razem dla wszystkich"
+    applied_by: "Użytkownik %{name} zastosował tryb Razem dla wszystkich"
+    applied_for_all: "Tryb Razem jest stosowany dla wszystkich"
+    change_scene: "Zmień scenę"
+    choose_scene: "Wybierz scenę"
+    confirm_title: "Włączyć widok udostępniony w trybie Razem?"
+    confirm_detail: "Widoki uczestników również zostaną zmienione na tryb Razem."
+    scene_detail: "Gdy zastosujesz nową scenę, zostanie ona zmieniona dla wszystkich."
+    scene_changed: "Zmieniono wygląd dla wszystkich."
+    scene_changed_by: "Uczestnik %{name} zmienił wygląd."
+    scene_failed: "Nie można zastosować wyglądu. Spróbuj ponownie później."
+    unavailable: "Tryb Razem jest obecnie niedostępny."
+    for_all_failed: "Nie można zaznaczyć trybu Razem dla wszystkich. Próbuj ponownie."
+    stop_for_all_failed: "Nie można usunąć zaznaczenia trybu Razem dla wszystkich. Próbuj ponownie."
+    stopped: "Tryb Razem został zatrzymany"
+    turn_on: "Włącz"
   view:
     chat_bubbles: "Dymki czatu"
     hide_me: "Ukryj mnie"
     label_changed: "Zmieniono spotkanie na %{label}"
     hide_no_video: "Ukryj osoby bez wideo"
+    gallery_on_top: "Pokaż galerię u góry"
     hide_timer: "Ukryj licznik czasu spotkania"
     layout: "Układ"
     only_while_sharing: "Tylko gdy ktoś udostępnia"
@@ -1578,6 +1702,7 @@ calendar:
     open_in_google: Otwórz w Kalendarzu Google
     email_guests: Wyślij e-mail do gości
     canceled_prefix: "Odwołane: "
+    remove_event: "Usuń wydarzenie"
     no_title: (Bez tytułu)
     forward: Prześlij dalej
     forward_occurrence: Prześlij dalej wystąpienie
@@ -1596,6 +1721,8 @@ calendar:
     previous_day: Przejdź do poprzedniego dnia
     previous_week: Przejdź do poprzedniego tygodnia
     previous_month: Przejdź do poprzedniego miesiąca
+    collapse_all_day: "Zwiń sekcję zdarzeń całodziennych"
+    expand_all_day: "Rozwiń sekcję zdarzeń całodziennych"
     next_day: Przejdź do następnego dnia
     next_week: Przejdź do następnego tygodnia
     next_month: Przejdź do następnego miesiąca
@@ -1902,6 +2029,7 @@ status_menu:
   view_account: Wyświetl konto
   sign_out: "Wyloguj się"
   switch_account: Przełącz konto
+  add_account: "Dodaj kolejne konto"
   set_status_message: Ustaw komunikat o stanie
   resume_notifications: Wznów powiadomienia
   chat_list: Lista czatów
@@ -1932,6 +2060,7 @@ sidebar:
   mark_all_read_question: "Oznaczyć wszystko na tej liście jako przeczytane?"
   mark_all_read_detail: "Tego nie można cofnąć."
   collapse_all: Zwiń wszystkie sekcje
+  expand_all: Rozwiń wszystkie sekcje
   hidden_teams: Ukryte zespoły
   shared_channel: "Kanał udostępniony"
   shared_with_other_orgs: "Ten kanał jest udostępniany członkom w innych organizacjach"
@@ -1968,11 +2097,13 @@ sidebar:
   create_team: "Utwórz zespół"
   join_team: "Dołącz do zespołu"
   new_message: Nowa wiadomość
+  new_storyline_post: "Nowy wpis w Storyline"
   new_items: Nowe elementy
   notifications: Powiadomienia
   notify_banner_activity: Baner i aktywność
   notify_activity_only: Tylko aktywność
   notify_off: "Wyłączone"
+  notify_title: "Ustawienia powiadomień kanału"
   include_thread_replies: "Uwzględnij odpowiedzi na wątki"
   filter:
     placeholder: Filtruj według osoby lub nazwy czatu
@@ -2124,6 +2255,7 @@ shortcuts:
     insert_link: "Wstaw link"
     italic: "Kursywa"
     join_the_meeting_from_its_reminder: "Dołącz do spotkania z przypomnienia"
+    open_the_meeting_chat_from_its_reminder: "Otwórz czat spotkania z przypomnienia"
     jump_to_last_read_or_newest_message: "Przejdź do ostatnio przeczytanej lub najnowszej wiadomości"
     keyboard_shortcuts: "Skróty klawiaturowe"
     mute_or_unmute: "Wycisz lub wyłącz wyciszenie"
@@ -2138,6 +2270,7 @@ shortcuts:
     open_saved: "Otwórz Zapisane"
     open_the_lobby_list: "Otwórz listę poczekalni"
     open_the_share_menu_or_stop_sharing: "Otwórz menu udostępniania lub zakończ udostępnianie"
+    go_to_the_sharing_toolbar: "Przejdź do paska narzędzi udostępniania"
     pan_shared_content_up: "Przesuń udostępnioną zawartość w górę"
     pan_shared_content_down: "Przesuń udostępnioną zawartość w dół"
     pan_shared_content_left: "Przesuń udostępnioną zawartość w lewo"
@@ -2238,6 +2371,7 @@ video_viewer:
   failed: "Nie udało się odtworzyć wideo: %{detail}"
 group_picture:
   change_picture: Zmień obraz
+  remove_picture: "Usuń obraz"
   wrong_type: Wybierz obraz PNG lub JPEG.
   too_large: Wybierz obraz mniejszy niż 4 MB.
   unreadable: Tego obrazu nie można użyć. Wybierz inny.
@@ -2279,6 +2413,7 @@ conversation:
     shared: Udostępnione
     chat: Czat
     recap: Podsumowanie
+    storyline: Storyline
   details:
     open_channel: Otwórz szczegóły kanału
     close_channel: Zamknij szczegóły kanału
@@ -2305,6 +2440,7 @@ conversation:
     new: "Nowy wątek"
     send_to: "Wyślij do: tylko wątek"
     send_to_both: "Wyślij do: wątek i czat"
+    send_to_both_channel: "Wyślij do: wątek i kanał"
     close: "Zamknij wątek"
   header:
     back_to_channel: Wróć do kanału
@@ -2314,11 +2450,14 @@ conversation:
     taking_longer: Trwa to dłużej niż zwykle ...
     loading_messages: Ładowanie wiadomości ...
     external: "Zewnętrzny"
+    external_group_tooltip: "Ta grupa ma członków, którzy nie należą do Twojej organizacji."
     more_channel: "Więcej opcji kanału"
     more_chat: "Więcej opcji czatu"
     schedule_meeting: "Zaplanuj spotkanie"
   pin:
     fallback: Przypięta wiadomość
+    previous: "Poprzednia przypięta wiadomość"
+    next: "Następna przypięta wiadomość"
     unpin_for_everyone: Odepnij dla wszystkich
     position: "%{position} z %{total}"
   deleted_tombstone: Ta wiadomość została usunięta.
@@ -2350,6 +2489,7 @@ conversation:
     new_chat: "Upuść, aby dołączyć do nowego czatu"
     new_chat_detail: "%{files}. Obrazy trafiają do wiadomości. Pliki można dodać, gdy czat już istnieje."
   notice:
+    message_too_large: "Wiadomość jest za duża, aby ją wysłać."
     add_person: "Najpierw dodaj co najmniej jedną osobę"
     create_failed: "Nie udało się utworzyć czatu."
     delete_failed: "Nie udało się usunąć: %{error}"
@@ -2452,6 +2592,26 @@ proposal:
   revision_unheard: "%{agent} nie jest połączony: %{feedback}"
   write_myself: "Napisz samodzielnie"
 composer:
+  clip:
+    camera: "Kamera"
+    windows: "Okna"
+    screens: "Ekrany"
+    uploading: "Trwa przekazywanie..."
+    source: "Źródło"
+    microphone: "Mikrofon"
+    play: "Odtwórz"
+    pause: "Wstrzymaj"
+    add: "Dodaj"
+    in_call: "Tworzenie nagrania nie jest dostępne podczas spotkań i połączeń"
+    retake: "Powtórz"
+    stop: "Zatrzymaj nagrywanie"
+    start: "Rozpocznij nagrywanie"
+    title: "Nagraj klip wideo"
+    name: "Klip wideo"
+    trim: "Przytnij klip"
+    not_added: "Klip wideo nie został dodany: %{detail}"
+    pick: "Wybierz w oknie systemu, co ma zostać nagrane."
+    silent: "Mikrofon nie dostarczył dźwięku, więc klip jest niemy."
   alt:
     title: "Dodaj tekst alternatywny"
     edit: "Edytuj tekst alternatywny"
@@ -2468,6 +2628,7 @@ composer:
   placeholder: Wpisz wiadomość
   message_to: "Wiadomość do: %{name}"
   reply_in_thread: Odpowiedz w wątku
+  enter_hint: "%{key} rozpoczyna nowy wiersz."
   spelling:
     finding_suggestions: Szukanie sugestii...
     no_suggestions: Brak sugestii
@@ -2477,6 +2638,8 @@ composer:
     copy: Kopiuj
     paste: Wklej
     select_all: Zaznacz wszystko
+    edit_link: "Edytuj link"
+    remove_link: "Usuń link"
   attach:
     attach_failed: "Nie udało się dołączyć: %{name}."
     button: "Dołącz plik"
@@ -2575,6 +2738,8 @@ composer:
     more: "Więcej opcji"
     link_apply: "Zastosuj"
     link_invalid: "Tylko linki http, https i mailto"
+    link_text: "Tekst do wyświetlenia"
+    link_address: "Adres"
     style_paragraph: "Akapit"
     style_heading_1: "Nagłówek 1"
     style_heading_2: "Nagłówek 2"
@@ -2584,7 +2749,6 @@ composer:
     share_contact: "Udostępnij informacje kontaktowe innej osoby"
     channel: "Kanał"
     everyone: "Powiadom wszystkich uczestników czatu"
-    not_in_chat: "Nie ma w tym czacie"
     suggestions: "Sugestie"
     tag: "Tag"
     team: "Zespół"
@@ -2617,12 +2781,14 @@ composer:
     adjust_length: "Długość"
     adjust_professional: "Profesjonalny"
     adjust_tone: "Ton"
+    agent_actions: "Akcje agenta"
     ai_generated: "Wygenerowane przez sztuczną inteligencję"
     button: "Pisz z pomocą funkcji Copilot"
     custom_placeholder: "Daj znać, jeśli potrzebujesz zmian"
     disclaimer: "Zawartość wygenerowana przez AI może być niepoprawna"
     empty: "Najpierw wpisz wiadomość, którą %{name} ma przepisać."
     failed: "%{name} nie może tego przepisać:"
+    no_message: "W tym czacie nie ma wiadomości, nad którą można pracować."
     proofread: "Popraw pisownię i gramatykę"
     rewrite: "Przepisz"
     switch_hint: "Wybierz inny model w Ustawienia > Agenci, Pisz za pomocą."
@@ -2656,6 +2822,8 @@ composer:
     desc_leavemeeting: "Opuść spotkanie"
     desc_meetnow: "Rozpocznij szybkie spotkanie"
     desc_mute: "Wycisz czat"
+    desc_notifications_chat: "Zarządzaj powiadomieniami czatu"
+    desc_notifications_channel: "Zarządzaj powiadomieniami kanału"
     desc_offline: "Ustaw status na Niedostępny"
     desc_participants: "Zobacz, kto jest na czacie"
     desc_record: "Nagrywanie klipu audio"
@@ -2957,7 +3125,10 @@ state:
   find:
     find_in_chat: "Znajdź na czacie"
     find_in_channel: "Znajdź w kanale"
-    empty_hint: "Znajdź wiadomości i linki udostępnione na tym czacie."
+    empty_hint: "Znajdź wiadomości, pliki i adresy URL udostępnione w tym czacie."
+    empty_hint_channel: "Znajdź wiadomości, pliki i adresy URL udostępnione w tym kanale."
+    empty_hint_post: "Znajdź wiadomości, pliki i adresy URL udostępnione w tym wpisie."
+    empty_hint_thread: "Znajdź wiadomości, pliki i adresy URL udostępnione w tym wątku."
     no_results_chat: "Nie można odnaleźć żadnych wyników w tym czacie"
     no_results_channel: "Nie można znaleźć żadnych wyników w tym kanale"
     find_in_post: "Znajdź w tym wpisie"
@@ -2979,6 +3150,7 @@ state:
   restore_failed: "Przywrócenie wiadomości nie powiodło się. Spróbuj ponownie"
   share_outlook: "Udostępnij w programie Outlook"
   channel:
+    max_pinned_messages: "Osiągnięto maksymalną liczbę przypiętych wiadomości (%{count}). Odepnij wiadomość, aby przypiąć nową."
     notifications: "Powiadomienia kanału"
     pin: "Przypnij"
     unpin: "Odepnij"
@@ -3280,6 +3452,9 @@ channel_dialog:
   edit_title: "Edytuj kanał „%{channel}” w zespole „%{team}”"
   name_placeholder: "Dozwolone są litery, cyfry i spacje"
   private: "Prywatny: dostęp mają wybrani członkowie zespołu"
+  shared: "Udostępnione: osoby lub zespoły w Twojej organizacji lub spoza organizacji mają dostęp"
+  share_with_team: "Udostępnij ten kanał wszystkim osobom w zespole"
+  share_with_team_hint: "Zaznacz to, jeśli chcesz, aby wszyscy członkowie zespołu widzieli ten kanał i mieli do niego dostęp. Jeśli nie chcesz udostępniać kanału zespołowi, lub jeśli chcesz udostępniać go określonym osobom, usuń to zaznaczenie."
   standard: "Standardowy: dostęp mają wszyscy członkowie zespołu"
 chat_menu:
   all_new_messages: "Wszystkie nowe wiadomości"
@@ -3331,6 +3506,20 @@ forward:
   title: "Prześlij tę wiadomość dalej"
   to_group_chat: "Wiadomość zostanie przekazana do czatu grupowego"
   to: "Do: %{title}"
+chat_tabs:
+  add: "Dodaj kartę"
+  add_website: "Dodaj witrynę internetową"
+  invalid_link: "To nie jest prawidłowy adres URL."
+  link: "Dodaj link do witryny internetowej"
+  name: "Nazwa karty"
+  name_taken: "Karta o tej nazwie już istnieje. Spróbuj użyć innej nazwy."
+  opens_in_browser: "Ta witryna zostanie dodana jako karta i otwarta w oknie przeglądarki."
+  remove: "Usuń"
+  remove_body: "Karta %{name} zostanie trwale usunięta."
+  remove_question: "Usunąć tę kartę?"
+  remove_yes: "Tak, usuń kartę"
+  rename: "Zmień nazwę"
+  title: "Dodaj tytuł witryny internetowej (opcjonalnie)"
 group_name:
   button_tooltip: "Nazwij czat grupowy"
   field_label: "Nazwa grupy"
@@ -3454,6 +3643,7 @@ new_chat:
   no_messages: "Brak wiadomości. Przywitaj się."
   no_people: "Nie znaleziono osób dla \"%{query}\""
   people: "Osoby"
+  picked: "Dodano: %{name}"
   search_failed: "Wyszukiwanie nie powiodło się"
   searching: "Wyszukiwanie..."
   starting_hint: "Poniżej wpisz pierwszą wiadomość."
@@ -3461,12 +3651,65 @@ new_chat:
   suggested: "Sugerowane"
   to_placeholder: "Wpisz imię i nazwisko lub adres e-mail"
   to_label: "Do:"
+  unpicked: "Usunięto: %{name}"
 notice_toast:
   update_failed: "Aktualizacja nie powiodła się: %{message}"
 post_card:
   announcement: "Ogłoszenie"
   post: "Wpis"
   post_in_channel: "Opublikuj w kanale"
+contacts:
+  title: "Kontakty"
+  all: "Wszystkie kontakty"
+  add_contact: "Dodaj kontakt"
+  add_to_contacts: "Dodaj do kontaktów"
+  view: "Wyświetl kontakty"
+  find: "Znajdź kontakt"
+  loading: "Ładowanie kontaktów"
+  name: "Nazwa"
+  contact_info: "Informacje kontaktowe"
+  company: "Firma"
+  office: "Lokalizacja biura"
+  sort_by: "Sortuj według"
+  recently_added: "Ostatnio dodany"
+  sort_order: "Kolejność sortowania"
+  a_to_z: "Od A do Z"
+  z_to_a: "Od Z do A"
+  old_to_new: "Od najstarszych do najnowszych"
+  new_to_old: "Od najnowszych do najstarszych"
+  empty: "Nie dodano jeszcze żadnych kontaktów"
+  no_match: "Nie znaleźliśmy nikogo, kto pasowałby do Twojego wyszukiwania"
+  try_again: "Spróbuj użyć innego słowa kluczowego"
+  load_failed: "Wystąpił problem i nie można pobrać strony do wyświetlenia"
+  refresh: "Odśwież"
+  new_contact: "Nowy kontakt"
+  edit_contact: "Edytuj kontakt"
+  edit: "Edytuj"
+  delete_title: "Usuń kontakt"
+  delete_text: "Czy chcesz usunąć kontakt %{name}?"
+  first_name: "Imię"
+  last_name: "Nazwisko"
+  email: "Adres e-mail"
+  other_email: "Inny adres e-mail"
+  mobile_phone: "Komórka"
+  business_phone: "Służbowy"
+  home_phone: "Dom"
+  job_title: "Stanowisko"
+  department: "Dział"
+  notes: "Notatki"
+  invalid_email: "Wprowadź prawidłowy adres e-mail"
+  saved: "Zapisano kontakt."
+  save_failed: "Nie można zapisać kontaktu."
+  deleted: "Usunięto kontakt."
+  delete_failed: "Nie można usunąć kontaktu."
+org_view:
+  home: "Strona główna"
+  people_reporting_to: "Osoby raportujące do: %{name}"
+  search_placeholder: "Wyszukaj osobę"
+  show_less: "Pokaż mniej"
+  show_more_managers: "Pokaż jeszcze %{count}"
+  show_more_reports: "Pokaż więcej podwładnych"
+  view_profile: "Wyświetl profil"
 profile_card:
   audio_call_with: "Rozpocznij rozmowę głosową z użytkownikiem %{name}"
   contact: "Kontakt"
@@ -3475,11 +3718,14 @@ profile_card:
   email: "E-mail"
   load_failed: "Nie udało się wczytać szczegółów profilu."
   manager: "Przełożony"
+  mobile_phone: "Telefon komórkowy"
+  office: "Biuro"
   one_direct_report: "1 bezpośredni podwładny"
   organization: "Organizacja"
   schedule_meeting: "Zaplanuj spotkanie"
   unknown_person: "Nieznana osoba"
   video_call_with: "Rozpocznij rozmowę wideo z użytkownikiem %{name}"
+  work_phone: "Telefon służbowy"
 quick_view:
   complete: "Zakończ"
   reminder_due: "Termin"
@@ -3487,6 +3733,10 @@ quick_view:
   reminder_completed: "Ukończone"
   unknown_author: "Nieznany"
   unsave: "Usuń z zapisanych"
+  saved_chats: "Wiadomości czatu"
+  saved_channels: "Wpisy na kanale"
+  saved_chats_empty: "Nie masz zapisanych wiadomości czatu."
+  saved_channels_empty: "Nie masz zapisanych wiadomości kanału."
   saved_detail_empty: "Gdy wybierzesz zapisaną wiadomość czatu, pojawi się ona tutaj."
 reactions:
   choose_emoji: "Wybierz emoji"
@@ -3663,6 +3913,9 @@ shared_tab:
   sort_type: "Typ"
   filter_folder: "Filtruj ten folder"
   filter_loaded: "Filtruj załadowane udostępnione elementy"
+  search_shared: "Szukaj w udostępnionych elementach"
+  load_older_messages: "Załaduj starsze wiadomości"
+  search_older_messages: "Szukaj w starszych wiadomościach"
   refresh: "Odśwież folder"
   sort_ascending: "Rosnąco"
   sort_descending: "Malejąco"
@@ -3851,6 +4104,7 @@ team_page:
   change_connectors: "Tworzenie, aktualizowanie i usuwanie łączników"
   delete_messages: "Usuwanie ich wiadomości"
   edit_messages: "Edytowanie ich wiadomości"
+  manage_tags: "Tworzenie, edytowanie i usuwanie tagów"
   guest_permissions: "Uprawnienia gościa"
   guests_about: "Włącz tworzenie kanałów"
   guests_create_channels: "Zezwalaj gościom na tworzenie i aktualizowanie kanałów"
@@ -3861,6 +4115,7 @@ team_page:
   mentions_about: "Wybierz, kto może korzystać ze wzmianek @zespół i @kanał"
   mention_team: "Zezwalaj na wzmianki @zespół lub @[nazwa zespołu] (spowoduje to wysłanie powiadomienia do wszystkich członków zespołu)"
   mention_channel: "Pozwalaj członkom wzmiankować @kanał lub @[nazwę kanału]. To spowoduje powiadomienie wszystkich osób, które dołączyły do kanału."
+  automatic_tags: "Automatycznie zastosuj tagi z innych aplikacji"
   team_code: "Kod zespołu"
   team_code_about: "Udostępnij ten kod, aby nowe osoby mogły bezpośrednio dołączać do zespołu — nie będziesz otrzymywać próśb o dołączenie"
   team_code_guests: "Uwaga: goście nie będą mogli dołączyć za pomocą kodu zespołu"

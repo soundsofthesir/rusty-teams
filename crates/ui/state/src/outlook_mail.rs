@@ -325,9 +325,13 @@ impl AppState {
         self.orgs.active_guest().is_none() && self.mode.capabilities().calendar()
     }
 
-    /// The tab is open and neither the search results nor a document cover it.
+    /// The tab is open and no page covers it.
     pub fn outlook_in_front(&self) -> bool {
-        self.outlook.visible && self.search_page.is_none() && self.document.is_none()
+        self.outlook.visible
+            && self.search_page.is_none()
+            && self.document.is_none()
+            && self.organization.is_none()
+            && !self.contacts.open
     }
 
     /// Show the Outlook tab. Loads the folder list once; opening it again keeps the view and

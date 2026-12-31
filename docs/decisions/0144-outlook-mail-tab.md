@@ -4,7 +4,7 @@ date: 2026-12-15
 superseded-by:
 ---
 
-# ADR 0130: Outlook mail is a native Graph tab
+# ADR 0144: Outlook mail is a native Graph tab
 
 ## Context
 
@@ -103,13 +103,15 @@ the app's palette. The command bar holds only commands that work.
 - The open folder shows as selected in Favourites or in the folder list,
   wherever the user chose it, as in Outlook on the web.
 - Only work orgs see the tab; guest orgs keep no Outlook tab as before.
+- With several accounts in one window ([ADR 0133](0133-several-accounts-in-one-window.md))
+  each account has its own Outlook tab and mailbox.
 - New mail in the Inbox brings a notification, as new chat messages do, also while
   another tab is open (`outlook_mail/new_mail.rs`). The ten newest Inbox mails are read
   every 30 seconds from the start of the app. Unread mail that came in since the last
   check notifies once; mail from before the start, mail read elsewhere and mail moved
   back into the Inbox do not. It follows the app's notification settings: Do not
   disturb, quiet times, paused notifications, banners and sound, and the message preview
-  setting, which hides the subject. One toast collects the new mail and opens the newest
-  one in the Inbox, switching the window back from a guest org first. It stays quiet
-  while the Outlook tab is in front. Mail in other folders, such as one an Outlook rule sorts into, does
+  setting, which hides the subject. One toast collects the new mail of an account and
+  opens the newest one in the Inbox, switching the window to that account first. It stays
+  quiet while the Outlook tab of the account is in front. Mail in other folders, such as one an Outlook rule sorts into, does
   not notify.

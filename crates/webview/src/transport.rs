@@ -1,23 +1,27 @@
 use std::collections::{HashMap, HashSet};
+#[cfg(windows)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use session::{
-    App, BoxFuture, Diagnosis, Error, OpenedTab, PERSONAL_SIGN_IN_EXPRESSION, Result, TabChannel,
-    TabCommand, TabEvent, Transport, is_login_url, is_personal_terms_page, parse_personal_sign_in,
-    ready_personal_account,
+    App, BoxFuture, Diagnosis, Error, OpenedTab, PERSONAL_SIGN_IN_EXPRESSION, PageLease, ParkClock,
+    Result, TabChannel, TabCommand, TabEvent, Transport, is_login_url, is_personal_terms_page,
+    parse_personal_sign_in, ready_personal_account,
 };
 use tokio::runtime::Handle;
-use tokio::sync::{
-    mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
-    watch,
-};
+#[cfg(windows)]
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::{mpsc::UnboundedSender, watch};
 use tokio::time::Instant;
 
+#[cfg(windows)]
 use crate::dialog::{DialogCommand, DialogEvent, DialogHandle, DialogSpec};
 
+#[cfg(windows)]
 const ENDPOINT_NAME: &str = "WebView2";
+#[cfg(target_os = "macos")]
+const ENDPOINT_NAME: &str = "WebKit";
 const READY_WAIT: Duration = Duration::from_secs(30);
 
 pub(crate) enum UiRequest {
@@ -50,11 +54,13 @@ pub(crate) enum UiRequest {
     HideLogin,
     /// The session is online again: the next automatic `ShowLogin` may show the window.
     LoginSettled,
+    #[cfg(windows)]
     OpenDialog {
         id: u64,
         spec: DialogSpec,
         events: UnboundedSender<DialogEvent>,
     },
+    #[cfg(windows)]
     Dialog {
         id: u64,
         command: DialogCommand,
@@ -68,7 +74,7 @@ pub struct HostState {
     pub urls: HashMap<App, String>,
     /// Apps whose current URL is a sign-in page according to `SignInGate` provenance.
     pub(crate) sign_in_pending: HashSet<App>,
-    /// True while any WebView2 host window is visible on screen.
+    /// True while any host window is visible on screen.
     pub login_visible: bool,
     /// Counts finished view loads and wakes, so a waiter tells an outcome from a url change.
     pub settled: u64,
@@ -97,7 +103,9 @@ pub struct WebViewTransport {
     ready_wait: Duration,
     os_sso: bool,
     expected_user: Option<session::ExpectedUser>,
+    park_clock: Option<Arc<ParkClock>>,
     runtime: Handle,
+    #[cfg(windows)]
     next_dialog: AtomicU64,
     /// When the last Retry went out, and the `settled` count it was sent at.
     last_retry: Mutex<Option<(Instant, u64)>>,
@@ -110,6 +118,7 @@ impl WebViewTransport {
         state: watch::Receiver<HostState>,
         os_sso: bool,
         expected_user: Option<session::ExpectedUser>,
+        park_clock: Option<Arc<ParkClock>>,
         runtime: Handle,
     ) -> Self {
         WebViewTransport {
@@ -119,12 +128,15 @@ impl WebViewTransport {
             ready_wait: READY_WAIT,
             os_sso,
             expected_user,
+            park_clock,
             runtime,
+            #[cfg(windows)]
             next_dialog: AtomicU64::new(1),
             last_retry: Mutex::new(None),
         }
     }
 
+    #[cfg(windows)]
     pub fn open_dialog(&self, spec: DialogSpec) -> (DialogHandle, UnboundedReceiver<DialogEvent>) {
         let id = self.next_dialog.fetch_add(1, Ordering::Relaxed);
         let (events, receiver) = unbounded_channel();
@@ -141,24 +153,24 @@ impl WebViewTransport {
         SignInWatch(self.state.clone())
     }
 
-    /// Shows the WebView2 sign-in window. See [`UiRequest::ShowLogin`].
+    /// Shows the sign-in window. See [`UiRequest::ShowLogin`].
     pub fn show_login(&self, force: bool) {
         let _ = self.send(UiRequest::ShowLogin { force });
     }
 
-    /// Shows the WebView2 sign-in window navigated to a guest tenant.
+    /// Shows the sign-in window navigated to a guest tenant.
     pub fn show_login_for_tenant(&self, tenant_id: &str) {
         let _ = self.send(UiRequest::ShowLoginForTenant {
             tenant_id: tenant_id.to_owned(),
         });
     }
 
-    /// Hides the WebView2 sign-in window.
+    /// Hides the sign-in window.
     pub fn hide_login(&self) {
         let _ = self.send(UiRequest::HideLogin);
     }
 
-    /// Whether any WebView2 sign-in window is currently visible.
+    /// Whether any sign-in window is currently visible.
     pub fn login_visible(&self) -> bool {
         self.state.borrow().login_visible
     }
@@ -170,7 +182,7 @@ impl WebViewTransport {
 
     /// Views that failed to come back (e.g. a failed wake after sleep) stay down until a
     /// `Retry`, and only `check` sent one. Asks for one at most every `ready_wait`, so a
-    /// broken WebView2 is not restarted by every caller, and waits until that restart settles.
+    /// broken host is not restarted by every caller, and waits until that restart settles.
     async fn wait_until_ready(&self) -> bool {
         let mut state = self.state.clone();
         if state.borrow_and_update().ready {
@@ -211,6 +223,43 @@ impl WebViewTransport {
         Some(settled)
     }
 
+    /// The page of `app` with the number of its load, `None` while it signs in or the views are down.
+    pub fn loaded_page(&self, app: App) -> Option<(u64, String)> {
+        let state = self.state.borrow();
+        let url = state.urls.get(&app).filter(|url| !is_login_url(url))?;
+        let loaded = state.ready && !state.sign_in_pending.contains(&app);
+        loaded.then(|| (state.settled, url.clone()))
+    }
+
+    /// Opens the page without counting it as a use that keeps it loaded.
+    pub async fn open_unnoticed(&self, app: App, with_events: bool) -> Result<Option<OpenedTab>> {
+        if !self.wait_until_ready().await {
+            return Ok(None);
+        }
+        let channel = TabChannel::new(with_events);
+        if let Some(sink) = channel.event_sink {
+            self.send(UiRequest::Subscribe { app, sink })?;
+        }
+        let requests = self.requests.clone();
+        let waker = self.waker.clone();
+        let mut commands = channel.commands;
+        self.runtime.spawn(async move {
+            while let Some(command) = commands.recv().await {
+                if requests.send(UiRequest::Call { app, command }).is_err() {
+                    break;
+                }
+                waker();
+            }
+        });
+        Ok(Some((channel.control, channel.events)))
+    }
+
+    fn touch(&self) {
+        if let Some(clock) = &self.park_clock {
+            clock.touch();
+        }
+    }
+
     fn send(&self, request: UiRequest) -> Result<()> {
         self.requests
             .send(request)
@@ -228,6 +277,10 @@ fn no_browser(reason: String) -> Error {
 }
 
 impl Transport for WebViewTransport {
+    fn shows_sign_in_itself(&self) -> bool {
+        true
+    }
+
     fn expected_user(&self) -> Option<String> {
         self.expected_user.as_ref().and_then(|user| user())
     }
@@ -238,7 +291,7 @@ impl Transport for WebViewTransport {
             let settled = state.wait_for(|state| state.ready || state.failure.is_some());
             let state = tokio::time::timeout(self.ready_wait, settled)
                 .await
-                .map_err(|_| no_browser("WebView2 did not start in time".into()))?
+                .map_err(|_| no_browser(format!("{ENDPOINT_NAME} did not start in time")))?
                 .map_err(|_| no_browser("the webview thread stopped".into()))?;
             match &state.failure {
                 Some(reason) if !state.ready => {
@@ -253,33 +306,35 @@ impl Transport for WebViewTransport {
 
     fn open(&self, app: App, with_events: bool) -> BoxFuture<'_, Result<Option<OpenedTab>>> {
         Box::pin(async move {
-            if !self.wait_until_ready().await {
-                return Ok(None);
-            }
-            let channel = TabChannel::new(with_events);
-            if let Some(sink) = channel.event_sink {
-                self.send(UiRequest::Subscribe { app, sink })?;
-            }
-            let requests = self.requests.clone();
-            let waker = self.waker.clone();
-            let mut commands = channel.commands;
-            self.runtime.spawn(async move {
-                while let Some(command) = commands.recv().await {
-                    if requests.send(UiRequest::Call { app, command }).is_err() {
-                        break;
-                    }
-                    waker();
-                }
-            });
-            Ok(Some((channel.control, channel.events)))
+            self.touch();
+            self.open_unnoticed(app, with_events).await
         })
     }
 
     fn wake(&self, app: App) -> BoxFuture<'_, Result<()>> {
-        Box::pin(async move { self.send(UiRequest::Wake { app }) })
+        Box::pin(async move {
+            self.touch();
+            self.send(UiRequest::Wake { app })
+        })
+    }
+
+    fn lease_page(&self, _app: App) -> BoxFuture<'_, Option<PageLease>> {
+        Box::pin(async move {
+            match &self.park_clock {
+                Some(clock) => Some(clock.lease().await),
+                None => None,
+            }
+        })
     }
 
     fn hold(&self, app: App, held: bool) {
+        if let Some(clock) = &self.park_clock {
+            if !held {
+                // What ends a call would still run in the page, so the quiet period starts first.
+                clock.touch();
+            }
+            clock.hold(held);
+        }
         let _ = self.send(UiRequest::Hold { app, held });
     }
 
@@ -325,7 +380,7 @@ impl Transport for WebViewTransport {
             if !on_personal {
                 return None;
             }
-            let (control, _) = self.open(app, false).await.ok()??;
+            let (control, _) = self.open_unnoticed(app, false).await.ok()??;
             let value = control.evaluate(&PERSONAL_SIGN_IN_EXPRESSION).await.ok()?;
             ready_personal_account(&parse_personal_sign_in(&value))
         })
@@ -357,6 +412,7 @@ mod tests {
                 Arc::new(|| {}),
                 receiver,
                 os_sso,
+                None,
                 None,
                 Handle::current(),
             ),
@@ -593,6 +649,49 @@ mod tests {
         let result: Value = control.call("Page.reload", json!({})).await.unwrap();
         answer.await.unwrap();
         assert_eq!(result, json!({"done": true}));
+    }
+
+    #[tokio::test]
+    async fn a_call_and_a_running_script_keep_a_personal_page_where_it_is() {
+        let mut ui = fake_ui();
+        let clock = ParkClock::new();
+        ui.transport.park_clock = Some(clock.clone());
+        ui.state
+            .send_replace(ready(&[(App::Personal, "https://teams.live.com/v2/")]));
+
+        let attempt = clock.mark_use();
+        ui.transport
+            .open_unnoticed(App::Personal, false)
+            .await
+            .unwrap();
+        assert!(clock.may_navigate(attempt), "its own look is no use");
+        ui.transport.open(App::Personal, false).await.unwrap();
+        assert!(!clock.may_navigate(attempt));
+
+        let attempt = clock.mark_use();
+        ui.transport.hold(App::Personal, true);
+        assert!(!clock.may_navigate(attempt));
+        ui.transport.hold(App::Personal, false);
+        assert!(!clock.held());
+
+        let lease = ui.transport.lease_page(App::Personal).await;
+        assert!(clock.try_claim_page().is_none());
+        drop(lease);
+        assert!(clock.try_claim_page().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_page_that_signs_in_is_not_loaded() {
+        let ui = fake_ui();
+        let page = |url: &str| {
+            ui.state.send_replace(ready(&[(App::Personal, url)]));
+            ui.transport.loaded_page(App::Personal).map(|(_, url)| url)
+        };
+        assert_eq!(page("https://login.live.com/oauth20_authorize.srf"), None);
+        let teams = "https://teams.live.com/v2/";
+        assert_eq!(page(teams).as_deref(), Some(teams));
+        ui.state.send_modify(|state| state.ready = false);
+        assert_eq!(ui.transport.loaded_page(App::Personal), None);
     }
 
     #[tokio::test]

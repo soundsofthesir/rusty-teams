@@ -1,3 +1,4 @@
+use app_ui_kit::spoken::read_text;
 use std::{rc::Rc, sync::Arc, time::Duration};
 
 use calling::meeting::{LiveAttendance, LiveAttendee};
@@ -5,11 +6,12 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app_state::AppState;
-use crate::call::{CallModel, TileState, prejoin::BannerRoster};
-use crate::i18n::tr;
+use crate::call::{CallKind, CallModel, TileState, prejoin::BannerRoster};
+use crate::i18n::{tr, tr_with};
 use crate::theme;
 use crate::views::{avatar::person_avatar, widgets::symbol};
 
@@ -127,6 +129,10 @@ impl Render for MeetingBanner {
                     .map(|live| Arc::new(live.attendance.clone()))
             })
             .unwrap_or_default();
+        // A call between people, unlike a meeting, is named after the others.
+        let in_call =
+            (state.call.as_ref()).is_some_and(|call| call.model.kind != CallKind::Meeting);
+        let spoken_title = title.clone();
         let shown = roster.people.len().min(roster.count).min(2);
         let mut faces = h_flex().flex_none();
         for (index, person) in roster.people.iter().take(shown).enumerate() {
@@ -192,12 +198,11 @@ impl Render for MeetingBanner {
                     .child(symbol("meeting_live", 16., theme::on_accent())),
             )
             .child(
-                div()
+                read_text("live-meeting-title", title)
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
+                    .font_weight(FontWeight::SEMIBOLD),
             )
             .children(clock.map(|text| {
                 // Reserve the same space even if the font lacks tabular digits.
@@ -216,7 +221,15 @@ impl Render for MeetingBanner {
                     .primary()
                     .rounded(px(4.))
                     .h(px(25.))
-                    .label(tr(if active.is_some() {
+                    .when(in_call, |button| {
+                        button.accessibility_label(tr_with(
+                            "tray.return_to_call",
+                            &[("actor", spoken_title.as_str())],
+                        ))
+                    })
+                    .label(tr(if in_call {
+                        "tray.return"
+                    } else if active.is_some() {
                         "tray.back_to_meeting"
                     } else {
                         "common.join"

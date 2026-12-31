@@ -1,12 +1,40 @@
+#[cfg(test)]
+mod activity_speech_tests;
 pub mod add_team_members_dialog;
 #[cfg(test)]
+mod agent_cards_speech_tests;
+#[cfg(test)]
+mod agents_speech_tests;
+#[cfg(test)]
+mod app_page_tests;
+#[cfg(test)]
 mod button_speech_tests;
+#[cfg(test)]
+mod calendar_speech_tests;
+#[cfg(test)]
+mod call_speech_tests;
+#[cfg(test)]
+mod calls_page_speech_tests;
+#[cfg(test)]
+mod captions_settings_tests;
 #[cfg(test)]
 mod chat_list_menu_tests;
 #[cfg(test)]
 mod chat_list_speech_tests;
+#[cfg(test)]
+mod chat_tab_tests;
 pub mod cold_start_email;
 pub mod connection_banner;
+#[cfg(test)]
+mod contacts_tests;
+#[cfg(test)]
+mod create_channel_dialog_tests;
+#[cfg(test)]
+mod dialog_speech_tests;
+#[cfg(test)]
+mod downloads_speech_tests;
+#[cfg(test)]
+mod find_speech_tests;
 pub mod join_team_page;
 mod manage_team_channels;
 pub mod manage_team_page;
@@ -16,19 +44,37 @@ mod manage_team_tags;
 #[cfg(test)]
 mod manage_team_tags_tests;
 #[cfg(test)]
+mod meeting_card_speech_tests;
+#[cfg(test)]
+mod menu_speech_tests;
+#[cfg(test)]
 mod message_context_menu_tests;
 #[cfg(test)]
 mod message_speech_tests;
+#[cfg(test)]
+mod notice_speech_tests;
 pub mod notice_toast;
 pub mod outlook_view;
 #[cfg(test)]
+mod notifications_dialog_tests;
+#[cfg(test)]
+mod people_speech_tests;
+#[cfg(test)]
 mod popup_tooltip_tests;
+#[cfg(test)]
+mod profile_hint_tests;
+#[cfg(test)]
+mod search_speech_tests;
+#[cfg(test)]
+mod settings_speech_tests;
 pub mod shell;
 pub mod shortcuts_dialog;
 #[cfg(test)]
 mod shortcuts_tests;
 pub mod splash;
 mod tag_dialog;
+#[cfg(test)]
+mod toast_speech_tests;
 #[cfg(test)]
 mod workflows_dialog_tests;
 
@@ -38,7 +84,7 @@ pub(crate) use app_calendar::views::{calendar_event_dialog, calendar_view};
 #[cfg(test)]
 pub(crate) use app_call::views::{
     call_banner, call_health, call_mic_meter, call_share_prompt, call_speaker, call_transcript,
-    call_view, call_window, share_panel,
+    call_view, call_window, share_camera, share_panel,
 };
 pub(crate) use app_call::views::{call_pop_out, calls_page};
 pub(crate) use app_cards::views::dialog_overlay;
@@ -54,7 +100,11 @@ pub(crate) use app_conversation::views::{
 };
 #[cfg(test)]
 pub(crate) use app_people::views::new_chat;
-pub(crate) use app_people::views::{citation_card, profile_card, search_page, switcher};
+pub(crate) use app_people::views::{
+    citation_card, contacts_view, organization_view, profile_card, search_page, switcher,
+};
+#[cfg(test)]
+pub(crate) use app_sidebar::views::org_activity;
 pub(crate) use app_sidebar::views::{
     activity_panel, downloads_dialog, rail, sidebar, status_menu, status_message_dialog,
     window_zoom,
@@ -62,7 +112,7 @@ pub(crate) use app_sidebar::views::{
 pub(crate) use app_ui_kit::widgets;
 #[cfg(test)]
 pub(crate) use app_ui_kit::{reaction_proposal_pill, settings_rows};
-pub(crate) use app_viewers::views::{document_page, image_viewer, lightbox, text_viewer};
+pub(crate) use app_viewers::views::{app_page, document_page, image_viewer, lightbox, text_viewer};
 pub(crate) use app_widgets::views::{
     actions, app_hooks, avatar, custom_keys, shortcuts, title_bar,
 };

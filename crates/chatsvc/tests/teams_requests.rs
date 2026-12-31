@@ -10,25 +10,31 @@ use std::time::Duration;
 use chatsvc::cards::{CardActions, CardTransport};
 use chatsvc::followed_people::FollowedPeople;
 use chatsvc::messages::{ConversationRef, EditChanges, MessageTransport, Messages};
-use chatsvc::pins::CsaTransport;
+use chatsvc::pins::{CsaTransport, NewTab, Pins, TabTarget};
 use chatsvc::policy_case::{PolicyCase, PolicyDecision};
 use chatsvc::presence::{
     ActivityReporting, ForcedAvailability, ForcedKind, PresenceService, StatusNote,
     WorkLocationKind,
 };
 use chatsvc::recap::RecordingFile;
+use chatsvc::sound_settings::{PersonalSoundSettings, SoundSettings};
+use chatsvc::sounds::AlertSound;
+use chatsvc::workplace::{CheckIn, WifiNetwork, WorkplaceService};
 use chatsvc::{
-    ActivityFeed, ChatRequests, Conversations, CreateTeamOutcome, HistoryShare, NewTeam, Result,
-    ScheduledDrafts, TeamAdmin, TeamPrivacy, ThreadMembers,
+    ActivityFeed, ChatRequests, ChatSettingChange, ChatSettingsClient, Conversations,
+    CreateTeamOutcome, HistoryShare, MissedActivityEmails, NewTeam, Result, ScheduledDrafts,
+    TeamAdmin, TeamPrivacy, ThreadMembers, UserSettings,
 };
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use session::{ApiResponse, Method, Request, Scope};
 
 const CHAT: &str = "19:chat@thread.v2";
+const CHANNEL: &str = "19:channel@thread.tacv2";
 const PERSON: &str = "00000000-0000-0000-0000-0000000000aa";
 const SERVICE: &str = "https://teams.cloud.microsoft/api/chatsvc/emea/";
 const PRESENCE_SERVICE: &str = "https://presence.teams.microsoft.com/";
+const LOCATION_SERVICE: &str = "https://teams.cloud.microsoft/loc/emea/";
 const MIDDLE_TIER: &str = "https://teams.cloud.microsoft/api/mt/emea/";
 const PERSONAL_PRESENCE_SERVICE: &str = "https://teams.live.com/ups/global/";
 const PERSONAL_SERVICE: &str = "https://teams.live.com/api/chatsvc/consumer/";
@@ -106,6 +112,7 @@ fn check(name: &str, request: &Request) {
         .as_str()
         .unwrap()
         .replace("{conversation}", CHAT)
+        .replace("{thread}", &format!("{CHANNEL};messageid=99"))
         .replace("{message}", "42")
         .replace("{draft}", "42")
         .replace("{app}", "app")
@@ -117,6 +124,7 @@ fn check(name: &str, request: &Request) {
         Some("personal presence") => PERSONAL_PRESENCE_SERVICE,
         Some("middle tier") => MIDDLE_TIER,
         Some("chat list service") => "https://teams.cloud.microsoft/api/csa/emea/api/v1/",
+        Some("location") => LOCATION_SERVICE,
         Some("sharepoint") => "https://contoso-my.sharepoint.com/_api/v2.1/",
         Some("provisioning") => "https://teams.cloud.microsoft/fabric/emea/templates/api/",
         _ => SERVICE,
@@ -156,6 +164,24 @@ async fn activities_are_marked_and_removed_as_teams_does() {
 }
 
 #[tokio::test]
+async fn a_call_is_deleted_as_teams_does() {
+    let log = json!({"callId": "call", "callState": "missed"}).to_string();
+    let recorder = Recorder::answering(json!({"properties": {"call-log": log}}));
+    Messages::with_transport(&recorder, "emea")
+        .delete_call_log(&["42".to_owned()])
+        .await
+        .unwrap();
+    let request = recorder.write();
+    check("delete a call from the history", &request);
+    let body = request.body.unwrap();
+    let written: Value = serde_json::from_str(body["call-log"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"callId": "call", "callState": "missed", "isDeleted": true})
+    );
+}
+
+#[tokio::test]
 async fn messages_are_written_as_teams_does() {
     let chat = ConversationRef::chat(CHAT);
     macro_rules! sent {
@@ -178,6 +204,13 @@ async fn messages_are_written_as_teams_does() {
         &properties
     ));
     check("send a message", &request);
+    let request = sent!(posted(), |messages| messages.post_message(
+        &ConversationRef::channel_reply(CHANNEL, "99"),
+        "<p>hi</p>",
+        "Ada",
+        &properties
+    ));
+    check("send a reply in a thread", &request);
     let quiet = Recorder::default;
     let recorder = quiet();
     Messages::with_transport(&recorder, "emea")
@@ -227,6 +260,83 @@ async fn messages_are_written_as_teams_does() {
     let request = sent!(Recorder::answering(forwarded), |messages| messages
         .forward_messages(CHAT, "19:other@thread.v2", &["42".to_owned()], ""));
     check("forward messages", &request);
+}
+
+#[tokio::test]
+async fn the_profanity_filter_is_saved_beside_the_other_accessibility_settings() {
+    let stored = json!({"startCaptionsAutomatically": true}).to_string();
+    let recorder = Recorder::answering(json!({"callAccessibilitySettings": stored}));
+    let settings =
+        ChatSettingsClient::with_settings(UserSettings::with_transport(&recorder, "emea"));
+    let saved = settings
+        .write(ChatSettingChange::ProfanityFilter(false))
+        .await
+        .unwrap();
+    assert!(!saved.filters_profanity());
+    let request = recorder.write();
+    check("show profane words in live captions", &request);
+    let body = request.body.unwrap();
+    let written: Value =
+        serde_json::from_str(body["callAccessibilitySettings"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"startCaptionsAutomatically": true, "profanityFilterEnabled": false})
+    );
+}
+
+#[tokio::test]
+async fn missed_activity_emails_are_saved_beside_the_other_personal_settings() {
+    let stored = json!({
+        "toastSettings": {"Like": true},
+        "emailSettings": {"EmailNotificationDelay": "Hourly", "EmailDigestDelay": "Daily"},
+    });
+    let recorder = Recorder::answering(json!({"userPersonalSettings": stored.to_string()}));
+    let settings =
+        ChatSettingsClient::with_settings(UserSettings::with_transport(&recorder, "emea"));
+    settings
+        .write(ChatSettingChange::MissedActivityEmails(
+            MissedActivityEmails::Never,
+        ))
+        .await
+        .unwrap();
+    let request = recorder.write();
+    check("choose when to be mailed about missed activity", &request);
+    let body = request.body.unwrap();
+    let written: Value =
+        serde_json::from_str(body["userPersonalSettings"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({
+            "toastSettings": {"Like": true},
+            "emailSettings": {"EmailNotificationDelay": "Never", "EmailDigestDelay": "Daily"},
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_personal_account_keeps_its_chosen_sound() {
+    let stored = json!({"toastSettings": {"Like": true}}).to_string();
+    let recorder = Recorder::answering(json!({"userPersonalSettings": stored}));
+    let previous = SoundSettings::default();
+    let updated = SoundSettings {
+        notification_sound_type: AlertSound::Tap,
+        ..previous.clone()
+    };
+    let sounds = PersonalSoundSettings::new(&recorder);
+    sounds.write(&previous, &updated).await.unwrap();
+    let request = recorder.write();
+    check("choose a sound on a personal account", &request);
+    let body = request.body.unwrap();
+    let written: Value =
+        serde_json::from_str(body["userPersonalSettings"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"toastSettings": {"Like": true, "alertSoundType": "Tap"}})
+    );
+
+    let recorder = Recorder::answering(body);
+    let sounds = PersonalSoundSettings::new(&recorder);
+    assert_eq!(sounds.read(previous.ringtones).await.unwrap(), updated);
 }
 
 #[tokio::test]
@@ -374,6 +484,23 @@ async fn the_status_is_set_as_teams_does() {
 }
 
 #[tokio::test]
+async fn the_office_network_sets_the_work_location_as_teams_does() {
+    let recorder = Recorder::answering(json!({"placeId": "place", "name": "Building 1"}));
+    let base = LOCATION_SERVICE.trim_end_matches('/').to_owned();
+    let workplace = WorkplaceService::with_transport(&recorder, base);
+    let network = WifiNetwork {
+        name: "Contoso".into(),
+        access_point: "00:01:02:03:04:05".into(),
+    };
+    let at = DateTime::<Utc>::from_timestamp(1_790_000_000, 0).unwrap();
+    let place = workplace.check_in("device", &network, at).await.unwrap();
+    assert_eq!(place, CheckIn::Building("Building 1".into()));
+    check("join the office network", &recorder.only());
+    workplace.check_out("device").await.unwrap();
+    check("leave the office network", &recorder.only());
+}
+
+#[tokio::test]
 async fn a_personal_status_is_set_as_teams_does() {
     let recorder = Recorder::default();
     let device = Some("device".to_owned());
@@ -428,6 +555,11 @@ async fn an_agent_is_removed_and_a_status_followed_as_teams_does() {
     cards.remove_bot_app(CHAT, "28:helper").await.unwrap();
     check("remove an agent from a chat", &recorder.write());
 
+    let recorder = Recorder::default();
+    let cards = CardActions::with_transport(&recorder, "emea", "emea");
+    cards.remove_chat_picture(CHAT).await.unwrap();
+    check("remove the picture of a chat", &recorder.only());
+
     let contact = json!({"value": [{
         "id": "contact", "mri": format!("8:orgid:{PERSON}"), "defaultEmail": "ada@example.com",
         "systemTags": [{"displayName": "SfbFavorites"}],
@@ -463,6 +595,17 @@ async fn a_chat_request_is_answered_as_teams_does() {
         .set_priority_contact(PERSON, true));
     sent!("remove a VIP", |requests| requests
         .set_priority_contact(PERSON, false));
+}
+
+#[tokio::test]
+async fn the_choice_for_a_second_call_is_saved_as_teams_does() {
+    let recorder = Recorder::answering(json!({}));
+    let client = chatsvc::busy_on_busy::BusyOnBusyClient::with_transport(&recorder, "emea");
+    client
+        .write(chatsvc::busy_on_busy::BusyOnBusy::PlayBusySignal)
+        .await
+        .unwrap();
+    check("choose what happens with a second call", &recorder.write());
 }
 
 #[tokio::test]
@@ -692,6 +835,55 @@ async fn tag_changes_are_written_as_teams_does() {
 }
 
 #[tokio::test]
+async fn tag_settings_are_written_as_teams_does() {
+    use chatsvc::pins::{Pins, TeamTagSettings};
+
+    let answer = json!({"onlyOwnersCanUpdate": true, "disallowedSources": ["shifts"],
+        "enableAutomaticTags": false, "version": 5});
+    let recorder = Recorder::answering(answer.clone());
+    let settings: TeamTagSettings = serde_json::from_value(answer).unwrap();
+    Pins::with_transport(&recorder, "emea")
+        .change_tag_settings("19:team@thread.tacv2", &settings)
+        .await
+        .unwrap();
+    let request = recorder.only();
+    check("choose who changes the tags of a team", &request);
+    assert_eq!(request.headers, [("if-match".to_owned(), "5".to_owned())]);
+}
+
+#[tokio::test]
+async fn private_and_shared_channels_are_created_as_teams_web_does() {
+    use chatsvc::ChannelPrivacy::{Private, Shared};
+    for (fixture, privacy) in [
+        ("create a private channel", Private),
+        (
+            "create a shared channel for the team",
+            Shared { with_team: true },
+        ),
+        (
+            "create a shared channel for chosen people",
+            Shared { with_team: false },
+        ),
+    ] {
+        let recorder = Recorder::answering(json!({}));
+        let admin = TeamAdmin::with_transports(&recorder, &recorder, "emea");
+        let channel = chatsvc::NewChannel {
+            team_thread_id: "19:team@thread.tacv2",
+            group_id: "group",
+            name: "Planning",
+            description: "",
+            privacy,
+        };
+        let mailbox = chatsvc::Mailbox {
+            object_id: "me",
+            tenant_id: "tenant",
+        };
+        admin.create_channel(&channel, mailbox).await.unwrap();
+        check(fixture, &recorder.only());
+    }
+}
+
+#[tokio::test]
 async fn channel_edit_description_only_matches_teams_web() {
     for (fixture, substrate_group_id, description) in [
         ("edit channel description", None, "Updated"),
@@ -743,4 +935,37 @@ async fn channel_layout_writes_only_modality() {
             .unwrap();
         check(name, &recorder.only());
     }
+}
+
+#[tokio::test]
+async fn chat_tabs_are_changed_as_teams_does() {
+    let pinbar = json!({"children": [
+        {"type": "tab", "pinBarItemId": "tab-1", "displayName": "Plan"},
+    ]});
+    let add = async |target| {
+        let recorder = Recorder::answering(pinbar.clone());
+        let name = "Budget 50%".to_owned();
+        let pins = Pins::with_transport(&recorder, "emea");
+        pins.add_tab(CHAT, &NewTab { name, target }).await.unwrap();
+        recorder.write()
+    };
+    let link = TabTarget::Link("https://example.com/budget".to_owned());
+    check("add a link as a tab", &add(link).await);
+    let file = TabTarget::File {
+        object_id: "file-1".to_owned(),
+        url: "https://contoso.sharepoint.com/sites/plan/Docs/Budget.xlsx".to_owned(),
+        site_url: "https://contoso.sharepoint.com/sites/plan".to_owned(),
+        extension: "XLSX".to_owned(),
+    };
+    check("add a file as a tab", &add(file).await);
+
+    let recorder = Recorder::answering(pinbar.clone());
+    let pins = Pins::with_transport(&recorder, "emea");
+    pins.rename_tab(CHAT, "tab-1", "Plan 50%").await.unwrap();
+    check("rename a tab", &recorder.write());
+
+    let recorder = Recorder::answering(pinbar.clone());
+    let pins = Pins::with_transport(&recorder, "emea");
+    pins.remove_tab(CHAT, "tab-1").await.unwrap();
+    check("remove a tab", &recorder.write());
 }

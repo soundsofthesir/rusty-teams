@@ -1,3 +1,4 @@
+use app_ui_kit::spoken::read_news;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -254,11 +255,15 @@ impl VideoViewer {
             .left_0()
             .w_full()
             .h(px(HEADER_HEIGHT))
-            .pl(px(header_left_padding(
-                self.under_traffic_lights,
-                window.is_fullscreen(),
-            )))
-            .pr(px(SIDE_PADDING))
+            .map(|header| {
+                let lights = header_left_padding(self.under_traffic_lights, window.is_fullscreen());
+                // The traffic lights stay on the left in every language.
+                if mirrored() {
+                    header.pr(px(lights)).pl(px(SIDE_PADDING))
+                } else {
+                    header.pl(px(lights)).pr(px(SIDE_PADDING))
+                }
+            })
             .gap(px(12.))
             .items_center()
             .child(sender_heading(
@@ -383,12 +388,11 @@ impl VideoViewer {
             .justify_center()
             .child(symbol("error", 28., white().opacity(0.6)))
             .child(
-                div()
+                read_news("video-problem", message)
                     .max_w(px(ERROR_TEXT_MAX_WIDTH))
                     .text_center()
                     .text_size(theme::text_label())
-                    .text_color(white().opacity(0.8))
-                    .child(message),
+                    .text_color(white().opacity(0.8)),
             )
             .child(
                 h_flex()
@@ -528,7 +532,7 @@ impl VideoViewer {
                             .text_color(white().opacity(0.8))
                             .child(timecode),
                     )
-                    .child(self.seek_bar(self.can_scrub(), cx))
+                    .child(left_to_right(self.seek_bar(self.can_scrub(), cx)))
                     .child(control_button(
                         "video-viewer-mute",
                         mute_glyph,
@@ -592,7 +596,7 @@ impl Render for VideoViewer {
                     .w(px(stage.0))
                     .h(px(stage.1))
                     .overflow_hidden()
-                    .child(picture),
+                    .child(left_to_right(div().size_full().relative().child(picture))),
             )
             .child(header)
             .child(footer)

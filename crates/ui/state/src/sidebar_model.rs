@@ -451,6 +451,11 @@ pub fn channel_shown(team: &SidebarTeam, channel_id: &str) -> bool {
         || team.channel_mentions(channel_id).personal > 0
 }
 
+/// Whether the channel has a row outside "Hidden teams" and the hidden channels of its team.
+pub fn channel_listed(team: &SidebarTeam, channel_id: &str) -> bool {
+    channel_hoisted(team, channel_id) || (!team.hidden && channel_shown(team, channel_id))
+}
+
 pub fn channel_hoisted(team: &SidebarTeam, channel_id: &str) -> bool {
     team.hidden_channel_ids.iter().any(|id| id == channel_id)
         && team.channel_mentions(channel_id).personal > 0
@@ -598,6 +603,17 @@ pub fn any_unread_channel(sidebar: &Sidebar) -> bool {
         .iter()
         .filter(|team| !team.hidden)
         .any(team_has_unread)
+}
+
+pub fn unread_channel_count(sidebar: &Sidebar) -> usize {
+    let teams = sidebar.teams.iter().filter(|team| !team.hidden);
+    let shown = |team: &SidebarTeam| {
+        let unread = |channel: &&ChannelRecord| {
+            channel_shows_unread(team, channel) && channel_shown(team, &channel.id)
+        };
+        team.channels.iter().filter(unread).count()
+    };
+    teams.map(shown).sum()
 }
 
 fn is_meeting(chat: &ChatRecord) -> bool {
@@ -1037,6 +1053,19 @@ pub(crate) fn name_general_channels(sidebar: &mut store::Sidebar) {
     for channel in sidebar.teams.iter_mut().flat_map(|team| &mut team.channels) {
         channel.name = shown_channel_name(&channel.name);
     }
+}
+
+pub fn unread_conversation_ids(sidebar: &store::Sidebar) -> HashSet<&str> {
+    let chats = sidebar.chats.iter().filter(|chat| chat.unread);
+    let channels = sidebar
+        .teams
+        .iter()
+        .flat_map(|team| team.channels.iter())
+        .filter(|channel| channel.unread);
+    chats
+        .map(|chat| chat.id.as_str())
+        .chain(channels.map(|channel| channel.id.as_str()))
+        .collect()
 }
 
 #[cfg(test)]

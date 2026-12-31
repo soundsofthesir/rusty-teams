@@ -21,14 +21,17 @@ use teams_core::{
     UploadedFile, changed_span, map_offset, reverse_edits,
 };
 
+pub mod agent_actions;
 mod alt_text;
 mod attach_menu;
+pub mod clip_dialog;
 mod cloud_picker;
 mod code_language;
 mod custom_emoji;
 pub mod delivery;
 mod drafts;
 mod emoji_pictures;
+mod enter_hint;
 mod format_menus;
 pub mod link_access;
 mod menu_press;
@@ -74,7 +77,7 @@ use crate::active_locale::{ActiveLocale, follow_placeholder};
 use crate::app_state::{AppEvent, AppState};
 use crate::emoji;
 use crate::i18n::tr;
-pub use crate::outgoing::{EditPreview, MAX_REPLIES, Outgoing, ReplyPreview};
+pub use crate::outgoing::{EditPreview, KeptAttachments, MAX_REPLIES, Outgoing, ReplyPreview};
 #[cfg(test)]
 use crate::remote_image::RemoteImage;
 use crate::theme;
@@ -253,6 +256,12 @@ struct HistoryStep {
 
 struct LinkEditor {
     range: Range<usize>,
+    /// The draft text `range` belongs to. The format bar or a loaded picture can change it.
+    draft_text: String,
+    /// What was selected before, for the way back into the message.
+    selection: Range<usize>,
+    /// `None` when the selection has more than one line or pictures a text field cannot hold.
+    text: Option<Entity<InputState>>,
     field: Entity<InputState>,
     refused: bool,
     _edits: Subscription,
@@ -371,6 +380,9 @@ pub struct Composer {
     previous_subject: String,
     announcement: Option<post::AnnouncementDraft>,
     audience: Option<(String, usize)>,
+    /// The channel whose size was asked for, until the answer, so typing does not ask again. It
+    /// stays after a failure.
+    audience_asked: Option<String>,
     active_cell: Option<(String, teams_core::Cell)>,
     table_selection: Option<(String, table::TableLine)>,
     cell_style: Option<(String, teams_core::Cell, TypingStyle)>,
@@ -434,7 +446,7 @@ impl Composer {
             cx.notify();
         });
         let image_observer = cx.observe(&app, |this, _, cx| {
-            if this.link_image_pending(cx) {
+            if this.link_image_pending(cx) || this.missing_pictures(cx).next().is_some() {
                 cx.notify();
             }
         });
@@ -552,6 +564,7 @@ impl Composer {
             previous_subject: String::new(),
             announcement: None,
             audience: None,
+            audience_asked: None,
             active_cell: None,
             table_selection: None,
             cell_style: None,
@@ -596,6 +609,9 @@ impl Composer {
             self.sync_text_pictures(window, cx);
             self.update_emoji(cx);
             self.update_mention(cx);
+            if self.mentions_team_or_channel(cx) {
+                self.load_audience(cx);
+            }
             self.update_slash(cx);
             self.update_link_preview(cx);
             self.schedule_draft_save(cx);
@@ -603,9 +619,7 @@ impl Composer {
             cx.emit(ComposerEvent::Edited);
         }
         let value = input.read(cx).value();
-        if submitted_text(event, &value).is_some()
-            || (is_plain_enter(event) && self.has_attachments(cx))
-        {
+        if submitted_text(event, &value).is_some() || (is_plain_enter(event) && self.can_send(cx)) {
             self.submit_current(window, cx);
         }
     }
@@ -1689,11 +1703,8 @@ impl Composer {
             link_preview: (self.link.shown())
                 .filter(|_| self.editing.is_none())
                 .cloned(),
-            images: if attachments_apply {
-                self.tray.images_in(&image_ids)
-            } else {
-                Vec::new()
-            },
+            // Where nothing can be added these are the pictures the message has already.
+            images: self.tray.images_in(&image_ids),
             files: if attachments_apply {
                 self.tray.outgoing_files()
             } else {
@@ -1725,9 +1736,13 @@ impl Composer {
     }
 
     fn can_send(&self, cx: &App) -> bool {
-        let has_text = !self.is_draft_blank(cx);
+        // Files the message keeps need no text beside them.
+        let has_text =
+            !self.is_draft_blank(cx) || (self.editing.as_ref()).is_some_and(|edit| edit.kept.files);
         if !self.can_add_attachments(cx) {
-            return has_text || self.edits_scheduled_files(cx);
+            return has_text
+                || !self.live_image_ids(cx).is_empty()
+                || self.edits_scheduled_files(cx);
         }
         (has_text || self.has_attachments(cx)) && !self.tray.blocks_send()
     }
@@ -1759,6 +1774,11 @@ impl Composer {
 
     pub fn is_editing(&self) -> bool {
         self.editing.is_some()
+    }
+
+    /// A scheduled message is on its way to Teams.
+    pub fn is_scheduling(&self) -> bool {
+        self.scheduling.is_some()
     }
 
     pub fn is_editing_message(&self, message_id: &str) -> bool {
@@ -1924,6 +1944,7 @@ impl Composer {
             }
         };
         self.restore_content(outgoing, image_ids, window, cx);
+        self.load_missing_pictures(cx);
     }
 
     fn restore_content(
@@ -2065,6 +2086,9 @@ impl Composer {
         self.composed_text = marked;
         if changed {
             self.update_mention(cx);
+            if self.mentions_team_or_channel(cx) {
+                self.load_audience(cx);
+            }
         }
     }
 
