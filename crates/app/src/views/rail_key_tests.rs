@@ -69,13 +69,21 @@ fn the_arrow_keys_go_through_the_app_bar(cx: &mut TestAppContext) {
     let down = names_of_key(&mut visual, "down");
     assert_eq!(
         entries(&down),
-        ["Chat", "Teams", "Task Board", "Calendar", "Calls", "Agents"]
+        [
+            "Chat",
+            "Teams",
+            "Task Board",
+            "Calendar",
+            "Outlook",
+            "Calls",
+            "Agents"
+        ]
     );
     visual.simulate_keystrokes("home");
     assert!(focused_name(&mut visual).starts_with("Activity"));
     visual.simulate_keystrokes("end");
     assert!(focused_name(&mut visual).starts_with("Agents"));
-    assert_eq!(names_of_key(&mut visual, "up").len(), 7);
+    assert_eq!(names_of_key(&mut visual, "up").len(), 8);
 }
 
 #[gpui_kit::test]
@@ -103,6 +111,7 @@ fn enter_opens_the_entry(cx: &mut TestAppContext) {
         ("up", "Activity"),
         ("down down", "Teams"),
         ("down down", "Calendar"),
+        ("down", "Outlook"),
         ("down", "Calls"),
         ("down", "Agents"),
         ("home down", "Chat"),
@@ -125,7 +134,7 @@ fn the_menu_key_moves_an_entry(cx: &mut TestAppContext) {
     assert!(focused_name(&mut visual).starts_with("Chat"));
     let down = names_of_key(&mut visual, "down");
     assert_eq!(entries(&down)[..2], ["Chat", "Activity"]);
-    assert_eq!(down.len(), 7);
+    assert_eq!(down.len(), 8);
 }
 
 /// The keys that come while Enter is held, and its release.
