@@ -28,9 +28,11 @@ use teams_core::{CalendarBodyPart, ImageRef};
 
 use crate::app_state::{AppEvent, AppState};
 use crate::call::week_grid::{all_day_dates, is_effective_all_day};
+use crate::events::answerable_series;
 use crate::i18n::{tr, tr_args};
 use crate::theme::{self, ElevatedSurface as _};
 use crate::views::avatar::person_avatar;
+use crate::views::calendar_view::copy_join_info_entry;
 use crate::views::image_memory::bounded;
 use crate::views::meeting_options_dialog::open_meeting_options;
 use crate::views::new_meeting_dialog::open_edit_meeting;
@@ -814,7 +816,7 @@ impl EventPeek {
             (rsvp.clone(), rsvp)
         };
         let series = self.event.series;
-        let has_master = self.event.series_master_id.is_some();
+        let has_master = answerable_series(&self.event).is_some();
         // The card has no "Email organizer" box, so its menu shows that setting.
         let send_response = (!self.expanded).then(|| self.calendar.read(cx).rsvp_send_response);
         let peek = cx.entity();
@@ -1020,22 +1022,14 @@ impl EventPeek {
                     .into_any_element(),
             );
             if let Some(info) = clipboard {
+                let app = self.state.clone();
                 buttons.push(
                     Button::new("calendar-peek-join-menu")
                         .accessibility_label(joined([tr("card.more_actions"), tr("common.join")]))
                         .outline()
                         .icon(IconName::ChevronDown)
                         .dropdown_menu(move |menu, _, _| {
-                            let info = info.clone();
-                            menu.item(
-                                PopupMenuItem::new(tr("calendar.view.copy_join_info"))
-                                    .icon(IconName::Copy)
-                                    .on_click(move |_, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            info.clone(),
-                                        ))
-                                    }),
-                            )
+                            menu.item(copy_join_info_entry(app.clone(), info.clone()))
                         })
                         .into_any_element(),
                 );
@@ -1583,7 +1577,7 @@ fn subject_label(event: &CalendarEvent) -> String {
 pub(super) fn marked_if_cancelled(event: &CalendarEvent, subject: String) -> String {
     let from_exchange = matches!(
         event.source,
-        CalendarSource::Outlook | CalendarSource::OutlookOther
+        CalendarSource::Outlook | CalendarSource::OutlookOther | CalendarSource::Personal
     );
     if !event.cancelled || from_exchange {
         return subject;

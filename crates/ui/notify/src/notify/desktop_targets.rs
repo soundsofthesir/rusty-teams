@@ -23,6 +23,8 @@ pub struct DesktopTarget {
     pub message_id: String,
     pub org: Option<Org>,
     pub source: Option<Entity<AppState>>,
+    /// As in [`ToastModel::watched_by`].
+    pub watched_by: Option<Entity<AppState>>,
     pub is_channel: bool,
     /// New mail: `message_id` is the newest mail's Graph id.
     pub mail: bool,
@@ -167,6 +169,7 @@ mod tests {
             message_id: "m".to_owned(),
             org: None,
             source: None,
+            watched_by: None,
             is_channel: false,
             mail: false,
             seen_unread: false,

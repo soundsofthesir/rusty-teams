@@ -9,7 +9,11 @@ use super::shortcuts::{
 };
 use crate::views::shell::bind_keys;
 
-fn bound_action(cx: &mut TestAppContext, keys: &str, contexts: &[&str]) -> Option<String> {
+pub(super) fn bound_action(
+    cx: &mut TestAppContext,
+    keys: &str,
+    contexts: &[&str],
+) -> Option<String> {
     bound_actions(cx, keys, contexts).into_iter().next()
 }
 
@@ -349,6 +353,7 @@ fn teams_message_presence_and_call_keys_resolve(cx: &mut TestAppContext) {
         ("ctrl-shift-a", "Accept video call"),
         ("ctrl-shift-s", "Accept audio call"),
         ("ctrl-shift-p", "Toggle background blur"),
+        ("ctrl-shift-n", "Start a chat in a new window"),
     ] {
         assert_eq!(
             bound_action(cx, keys, &typing),
@@ -524,7 +529,16 @@ fn the_number_keys_follow_the_places_in_the_bar(cx: &mut TestAppContext) {
     registered(cx);
     let action = |cx: &mut TestAppContext, keys| bound_action(cx, keys, &["AppShell"]);
     assert_eq!(action(cx, "ctrl-4").as_deref(), Some("teams::OpenCalendar"));
-    cx.update(|cx| number_tabs(&["Show Calls", "Open Activity", "Show Chats"], cx));
+    cx.update(|cx| {
+        number_tabs(
+            &[
+                Some("Show Calls"),
+                Some("Open Activity"),
+                Some("Show Chats"),
+            ],
+            cx,
+        )
+    });
     cx.run_until_parked();
     assert_eq!(action(cx, "ctrl-1").as_deref(), Some("teams::OpenCallsTab"));
     assert_eq!(action(cx, "ctrl-2").as_deref(), Some("teams::OpenActivity"));
@@ -532,5 +546,12 @@ fn the_number_keys_follow_the_places_in_the_bar(cx: &mut TestAppContext) {
         action(cx, "ctrl-4").as_deref(),
         Some("teams::OpenChannelsTab")
     );
+    // An app of the bar has the number of its place too.
+    cx.update(|cx| number_tabs(&[Some("Open Activity"), None, Some("Show Chats")], cx));
+    cx.run_until_parked();
+    assert_eq!(action(cx, "ctrl-2").as_deref(), Some("teams::OpenAppAt"));
+    assert_eq!(action(cx, "ctrl-3").as_deref(), Some("teams::OpenChatsTab"));
+    assert_eq!(action(cx, "ctrl-7").as_deref(), Some("teams::OpenAgents"));
+    assert_eq!(action(cx, "ctrl-8").as_deref(), Some("teams::OpenOutlook"));
     cx.update(|cx| number_tabs(&[], cx));
 }

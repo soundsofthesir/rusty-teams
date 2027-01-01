@@ -3,15 +3,16 @@ use super::*;
 use super::super::channel_tabs::ChannelPane;
 use super::super::jump_highlight::{JUMP_HIGHLIGHT_PERIOD, JumpHighlight};
 use super::super::new_chat::{NewChatDraft, NewChatEvent, Pick, composer_placeholder};
-use crate::app_state::{Selection, selection_title};
+use crate::app_state::{NewChatStart, Selection, selection_title};
 use crate::chat_settings_actions::shown_receipt;
 use crate::data::{existing_group, existing_one_on_one, is_one_on_one, others};
 use crate::notice::short_error;
-use crate::people::{local_names, stored_names};
+use crate::people::{local_names_of, resolve_names};
 use crate::read_state::{ReadTrigger, late_divider, plan_read, shown_unread};
 use crate::rows::{
     Delivery, MessageRow, Receipt, Row, RowContext, StartInfo, assign_series, changed_indices,
-    diff_keys, forward_sender_ids, last_sent_at, latest_day, open_day, place_local_rows,
+    diff_keys, event_people, forward_sender_ids, last_sent_at, latest_day, open_day,
+    place_local_rows,
 };
 use crate::runtime;
 use crate::scheduled_rows::SCHEDULED_KEY_PREFIX;
@@ -102,6 +103,7 @@ impl ConversationView {
             mode,
             pending_reply_jump: None,
             loaded_count: 0,
+            oldest_shown: None,
             has_older: false,
             missing_thread: false,
             more_cached: false,
@@ -157,8 +159,10 @@ impl ConversationView {
         self.details_people_expanded = false;
         self.details_updates_expanded = false;
         if let Some(conversation_id) = self.pin_conversation_id() {
-            self.app
-                .update(cx, |state, cx| state.refresh_pins(&conversation_id, cx));
+            self.app.update(cx, |state, cx| {
+                state.refresh_pins(&conversation_id, cx);
+                state.refresh_suggested_replies(&conversation_id, cx);
+            });
         }
         self.composer.update(cx, |composer, cx| {
             composer.set_conversation_thread(
@@ -176,6 +180,7 @@ impl ConversationView {
             self.composer
                 .update(cx, |composer, cx| composer.focus(window, cx));
         }
+        self.show_failed_edit(None, window, cx);
         self.hovered_message = None;
         self.pointer_on = PointerOn::default();
         self.reopen_thread_pane(window, cx);
@@ -187,7 +192,7 @@ impl ConversationView {
     /// A chat opened in a window of its own, in Saved or beside a call is read as usual, also when
     /// it was marked as unread before. The main window does this when it selects the chat.
     fn end_unread_mark(&self, cx: &mut Context<Self>) {
-        if !self.pinned || self.pinned_thread.is_some() || self.recap_only {
+        if !self.pinned || self.pinned_thread.is_some() || self.recap_only || self.draft_active {
             return;
         }
         if let Some(chat_id) = self.conversation_id() {
@@ -311,10 +316,13 @@ impl ConversationView {
             self.stop_typing(cx);
             self.leave_reply_editor(cx);
             self.leave_thread_pane(cx);
+            self.composer
+                .update(cx, |composer, _| composer.leave_new_chat());
             self.leave_composer_place("", None, window, cx);
             self.close_new_post(cx);
             self.restore_subject(None, window, cx);
             self.pane = ChannelPane::Posts;
+            self.board.clear();
             self.close_storyline();
             self.draft_active = true;
             self.current = None;
@@ -336,9 +344,12 @@ impl ConversationView {
             self.on_draft_changed(window, cx);
             self.rebuild(true, cx);
         }
-        let start = self
-            .app
-            .update(cx, |state, _| std::mem::take(&mut state.new_chat_start));
+        let start = if self.pinned {
+            NewChatStart::default()
+        } else {
+            self.app
+                .update(cx, |state, _| std::mem::take(&mut state.new_chat_start))
+        };
         let plain = start.people.is_empty() && start.text.is_none();
         let earlier_link_text = self.link_text.take_if(|_| !plain);
         self.drop_link_text(earlier_link_text.as_deref(), window, cx);
@@ -376,8 +387,7 @@ impl ConversationView {
             return;
         }
         if plain {
-            self.show_started_new_chat(window, cx);
-            self.show_unsent_new_chat(window, cx);
+            self.show_kept_new_chat(window, cx);
         }
         self.draft
             .update(cx, |draft, cx| draft.focus_query(window, cx));
@@ -393,8 +403,12 @@ impl ConversationView {
         });
     }
     pub(super) fn leave_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.keep_unsent_new_chat(cx);
-        self.keep_started_new_chat(cx);
+        self.keep_new_chat(cx);
+        self.end_draft(window, cx);
+    }
+
+    /// Without the keep step of `leave_draft`: it is for New chat of the main window.
+    pub(super) fn end_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.draft_active = false;
         self.draft_created = None;
         self.draft_error = None;
@@ -413,6 +427,8 @@ impl ConversationView {
             NewChatEvent::FocusComposer => self
                 .composer
                 .update(cx, |composer, cx| composer.focus(window, cx)),
+            // The window has its own way to close, and the new chat of the main one is another.
+            NewChatEvent::Close if self.pinned => {}
             NewChatEvent::Close => self.app.update(cx, |state, cx| state.close_new_chat(cx)),
         }
     }
@@ -441,6 +457,9 @@ impl ConversationView {
             return;
         }
         let target = self.draft_target_chat(cx);
+        if target.is_some() {
+            self.put_away_failed_of_others(cx);
+        }
         if target != self.conversation_id() {
             match target {
                 Some(chat_id) => {
@@ -455,6 +474,7 @@ impl ConversationView {
                     });
                     self.shared.cancel_bulk_delete();
                     self.current = None;
+                    self.reload_pending(cx);
                     self.sync_generation += 1;
                     self.rebuild(true, cx);
                 }
@@ -642,6 +662,7 @@ impl ConversationView {
         refresh_replies: bool,
         cx: &mut Context<Self>,
     ) {
+        let opened_by_user = self.opened_by_user.take().filter(|id| id == message_id);
         if self.pinned_thread.is_some() {
             self.reveal_row(message_id.to_owned(), message_id.to_owned(), cx);
             return;
@@ -684,6 +705,9 @@ impl ConversationView {
             {
                 current.pending_reply_jump = reply_id;
             }
+            if self.loading_post.is_some() {
+                self.opened_by_user = opened_by_user;
+            }
             return;
         };
         let messages_from_target = store
@@ -710,6 +734,9 @@ impl ConversationView {
             && shows(&row_key);
         if in_chat_thread {
             self.jump_into_pane(row_key, message_id.to_owned(), refresh_replies, cx);
+            if opened_by_user.is_some() {
+                self.focus_opened_thread_soon(cx);
+            }
             return;
         }
         let in_pane = self.pinned_thread.is_none()
@@ -729,6 +756,9 @@ impl ConversationView {
             self.rebuild(true, cx);
             let target_id = reply_id.unwrap_or_else(|| message_id.to_owned());
             self.jump_into_pane(row_key, target_id, refresh_replies, cx);
+            if opened_by_user.is_some() {
+                self.focus_opened_thread_soon(cx);
+            }
             return;
         }
         let Some(current) = self.current.as_mut() else {
@@ -746,6 +776,9 @@ impl ConversationView {
             self.enter_feed_mode();
             self.stop_typing(cx);
             self.enter_thread_mode(row_key.clone(), cx);
+            if opened_by_user.is_some() {
+                self.focus_opened_thread_soon(cx);
+            }
         }
         self.reload_pending(cx);
         self.rebuild(true, cx);
@@ -822,6 +855,7 @@ impl ConversationView {
             return;
         }
         self.loading_post = None;
+        let opened_by_user = self.opened_by_user.take();
         if self.conversation_id().as_deref() != Some(conversation_id) {
             return;
         }
@@ -835,6 +869,7 @@ impl ConversationView {
                     .current
                     .as_mut()
                     .and_then(|current| current.pending_reply_jump.take());
+                self.opened_by_user = opened_by_user;
                 self.jump_to_post(
                     conversation_id,
                     message_id,
@@ -935,6 +970,7 @@ impl ConversationView {
         let conversation_id = selection.conversation_id().to_owned();
         self.app.update(cx, |state, cx| {
             state.refresh_pins(&conversation_id, cx);
+            state.refresh_suggested_replies(&conversation_id, cx);
             state.refresh_partner_absence(&conversation_id, cx);
             state.refresh_language_stamps(&conversation_id, cx);
         });
@@ -970,10 +1006,10 @@ impl ConversationView {
             .map(|me| me.user_id.clone())
             .or_else(|| app.store.meta(META_USER_ID).ok().flatten())
     }
+    /// Without the names, which [`Self::complete_context`] looks up for the messages it gets.
     pub(super) fn row_context(&self, cx: &App) -> RowContext {
         let now = Local::now();
         let app = self.app.read(cx);
-        let names = local_names(app);
         let card_overrides = self
             .current
             .as_ref()
@@ -990,13 +1026,8 @@ impl ConversationView {
         RowContext {
             offset: app_base::format::Zone::Local,
             today: now.date_naive(),
-            my_user_id: app
-                .directory
-                .me
-                .as_ref()
-                .map(|me| me.user_id.clone())
-                .or_else(|| app.store.meta(META_USER_ID).ok().flatten()),
-            names,
+            my_user_id: self.my_user_id(cx),
+            names: HashMap::new(),
             pending_reactions: self.pending_reactions.clone(),
             card_overrides,
             translation,
@@ -1071,7 +1102,7 @@ impl ConversationView {
         }
         let subscription = cx.observe(&self.scroller, |this, _, cx| {
             this.transcript_changed = true;
-            if this.feed_newest_first(cx) {
+            if this.feed_newest_first(cx) || this.suggestions_follow_scroll(cx) {
                 cx.notify();
             }
         });
@@ -1190,6 +1221,11 @@ impl ConversationView {
             is_chat: matches!(current.selection, Selection::Chat(_)),
             mode: current.mode.clone(),
             limit,
+            loaded_limit: current.loaded_limit,
+            oldest_shown: current.oldest_shown.filter(|_| {
+                let in_list = thread_root.is_none() && current.detached.is_none();
+                in_list && !reset && !current.opening
+            }),
             loading_post: thread_root.is_some() && thread_root == self.loading_post
                 || self.pinned_thread.is_some() && syncing_messages,
             thread_root,
@@ -1208,24 +1244,28 @@ impl ConversationView {
             start: self.start_info(cx),
             channel_post_order: self.channel_post_order(cx),
             channel_kind: self.channel_kind(cx),
+            unsent_reply_roots: if current.mode == ViewMode::ThreadList {
+                let scheduled = self.scheduled_rows(None, cx);
+                let unsent = self.pending.iter().chain(&scheduled);
+                unsent.filter_map(|row| row.reply_root.clone()).collect()
+            } else {
+                HashSet::new()
+            },
         })
     }
     pub(super) fn complete_context(&self, records: &[MessageRecord], cx: &App) -> RowContext {
         let mut context = self.row_context(cx);
-        let unnamed_ids: Vec<String> = records
+        let named_ids: Vec<String> = records
             .iter()
             .flat_map(teams_core::reactions)
             .filter(|reaction| reaction.user_name.is_none())
             .filter_map(|reaction| reaction.user_id)
             .chain(forward_sender_ids(records))
-            .filter(|user_id| !context.names.contains_key(user_id))
             .collect();
-        if !unnamed_ids.is_empty() {
-            // `context.names` already holds every name the sidebar knows, so only the cache is left.
-            for (user_id, name) in stored_names(&self.app.read(cx).store, &unnamed_ids) {
-                context.names.entry(user_id).or_insert(name);
-            }
-        }
+        let app = self.app.read(cx);
+        context.names = resolve_names(app, &named_ids);
+        let event_people = event_people(records);
+        context.names.extend(local_names_of(app, &event_people));
         for record in records {
             if let (Some(user_id), Some(name)) = (&record.sender_id, &record.sender_name) {
                 context
@@ -1255,9 +1295,15 @@ impl ConversationView {
         let first_unread = current.first_unread.clone();
         let new_after = current.new_after;
         let opened_at = current.opened_at;
-        current.loaded_limit = plan.limit;
+        if plan.thread_root.is_none() && plan.window.is_none() {
+            current.loaded_limit = plan.loaded_limit.max(loaded.paged);
+            let oldest = loaded.oldest_paged;
+            current.oldest_shown = [plan.oldest_shown, oldest].into_iter().flatten().min();
+        } else if plan.thread_root.is_none() {
+            current.loaded_limit = plan.limit;
+        }
         if plan.thread_root.is_none() {
-            current.loaded_count = records.len();
+            current.loaded_count = loaded.paged;
         }
         current.has_older = built.has_older;
         self.last_feed_shape = (plan.channel_kind, plan.channel_post_order);

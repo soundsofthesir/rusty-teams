@@ -1,5 +1,5 @@
 use chatsvc::policy_case::{PolicyCase, PolicyDecision};
-use chatsvc::{ConversationRef, read_horizon};
+use chatsvc::{ChatApp, ConversationRef, bot_guid, read_horizon};
 use chrono::{DateTime, Duration, Utc};
 use graph::{
     FileReference, LinkAccess, MessageExtras, MessageTarget, OutgoingMention, Recipient, ShareRole,
@@ -497,12 +497,10 @@ impl<R: Remote> SyncEngine<R> {
         let Conversation::Channel { team_id } = &conversation else {
             return Err(Error::Unsupported("posting a root message to a chat"));
         };
-        let (html, mentions) = outgoing(&conversation, html, mentions)?;
         let sent = self
-            .remote
-            .send_channel_message(team_id, channel_id, &html, subject, &mentions, extras)
+            .send_post((team_id, channel_id), html, subject, mentions, extras, None)
             .await?;
-        self.cache_sent(channel_id, &sent, &html, extras)
+        self.cache_sent(channel_id, &sent.message, &sent.html, extras)
     }
 
     /// Upload then share; the app uses the two steps apart so a failed share does not upload again.
@@ -1199,6 +1197,10 @@ impl<R: Remote> SyncEngine<R> {
         self.hide_chat(chat_id).await
     }
 
+    pub async fn block_person(&self, user_id: &str) -> Result<()> {
+        self.remote.set_person_blocked(user_id, true).await
+    }
+
     pub async fn unblock_person(&self, user_id: &str) -> Result<()> {
         self.remote.set_person_blocked(user_id, false).await
     }
@@ -1268,6 +1270,25 @@ impl<R: Remote> SyncEngine<R> {
     /// the bot then leaves the roster like a removed person.
     pub async fn remove_chat_agent(&self, chat_id: &str, bot_id: &str) -> Result<()> {
         self.remote.remove_chat_agent(chat_id, bot_id).await?;
+        self.bot_left(chat_id, bot_id)?;
+        let _ = self.events.send(crate::events::CoreEvent::SidebarChanged);
+        self.load_change_line(chat_id).await;
+        Ok(())
+    }
+
+    /// Its bots leave the roster with it.
+    pub async fn remove_app_from_chat(&self, chat_id: &str, app: &ChatApp) -> Result<()> {
+        self.remote.remove_app(chat_id, &app.app_id).await?;
+        for bot_id in &app.bot_ids {
+            let bot_id = format!("28:{}", bot_guid(bot_id));
+            self.bot_left(chat_id, &bot_id)?;
+        }
+        let _ = self.events.send(crate::events::CoreEvent::SidebarChanged);
+        self.load_change_line(chat_id).await;
+        Ok(())
+    }
+
+    fn bot_left(&self, chat_id: &str, bot_id: &str) -> Result<()> {
         self.receipts.member_changes.note(chat_id);
         self.forget_chat_app(chat_id, bot_id);
         if let Some(native) = self.remote.native_cache() {
@@ -1280,8 +1301,6 @@ impl<R: Remote> SyncEngine<R> {
                 .retain(|member| member.user_id.as_deref() != Some(bot_id));
             self.store.upsert_chats(std::slice::from_ref(&chat))?;
         }
-        let _ = self.events.send(crate::events::CoreEvent::SidebarChanged);
-        self.load_change_line(chat_id).await;
         Ok(())
     }
 
@@ -1469,6 +1488,7 @@ impl<R: Remote> SyncEngine<R> {
         }
         let mut extras = MessageExtras {
             importance: added.importance,
+            removed_files: added.removed_files.clone(),
             ..MessageExtras::default()
         };
         let mut stored_subject = None;
@@ -1491,6 +1511,7 @@ impl<R: Remote> SyncEngine<R> {
                 }
             }
             html = format!("{}{}", preserved.quote_html, preserved.with_media(&html));
+            preserved.remove_files(&added.removed_files);
             extras.files = preserved.files;
             extras.kept = preserved.kept;
             stored_subject = record.subject;
@@ -1502,9 +1523,19 @@ impl<R: Remote> SyncEngine<R> {
         });
         extras.files.extend_from_slice(&added.files);
         let subject = edited_subject(subject, stored_subject);
-        self.remote
+        // Graph would change the post in this channel alone.
+        if mention_entries(&mentions).is_none()
+            && self.cross_post_id(conversation_id, message_id)?.is_some()
+        {
+            return Err(Error::Unsupported(
+                "editing in a team or tag mention in several channels",
+            ));
+        }
+        let failed = self
+            .remote
             .edit_message(&target, &html, &mentions, &extras, subject.as_deref())
             .await?;
+        self.keep_edit_outcome(conversation_id, message_id, failed)?;
         Ok(subject.as_deref() == Some(""))
     }
 
@@ -1559,7 +1590,11 @@ impl<R: Remote> SyncEngine<R> {
     ) -> Result<()> {
         self.write_soft_delete(conversation_id, message_id).await?;
         let _ = self.refresh_message(conversation_id, message_id).await;
-        // Teams can still serve the message right after the delete: it is gone all the same.
+        self.store_deleted(conversation_id, message_id)
+    }
+
+    /// Teams can still serve the message right after the delete: it is gone all the same.
+    pub(crate) fn store_deleted(&self, conversation_id: &str, message_id: &str) -> Result<()> {
         if let Some(record) = self
             .store
             .messages_by_id(conversation_id, &[message_id.to_owned()])?
@@ -1581,6 +1616,11 @@ impl<R: Remote> SyncEngine<R> {
     async fn write_soft_delete(&self, conversation_id: &str, message_id: &str) -> Result<()> {
         let target = self.message_target(conversation_id, message_id)?;
         let user_id = self.my_user_id().await?;
+        if let Some(id) = self.cross_post_id(conversation_id, message_id)? {
+            return (self.remote)
+                .delete_cross_post_in(&id, conversation_id, &user_id)
+                .await;
+        }
         self.remote.soft_delete_message(&user_id, &target).await
     }
 
