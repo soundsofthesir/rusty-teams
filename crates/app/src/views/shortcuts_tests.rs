@@ -553,5 +553,14 @@ fn the_number_keys_follow_the_places_in_the_bar(cx: &mut TestAppContext) {
     assert_eq!(action(cx, "ctrl-3").as_deref(), Some("teams::OpenChatsTab"));
     assert_eq!(action(cx, "ctrl-7").as_deref(), Some("teams::OpenAgents"));
     assert_eq!(action(cx, "ctrl-8").as_deref(), Some("teams::OpenOutlook"));
+    // Eight places are taken and Agents is hidden: the last key is for the tab that shows.
+    let teams = ["Open Activity", "Show Chats", "Show Channels"].map(Some);
+    let eight: Vec<_> = (teams.into_iter())
+        .chain([Some("Open Calendar"), Some("Show Calls"), None, None, None])
+        .collect();
+    cx.update(|cx| number_tabs(&eight, cx));
+    cx.run_until_parked();
+    assert_eq!(action(cx, "ctrl-8").as_deref(), Some("teams::OpenAppAt"));
+    assert_eq!(action(cx, "ctrl-9").as_deref(), Some("teams::OpenOutlook"));
     cx.update(|cx| number_tabs(&[], cx));
 }

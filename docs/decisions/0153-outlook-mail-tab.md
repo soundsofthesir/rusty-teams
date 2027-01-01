@@ -22,7 +22,7 @@ Add a native Outlook mail tab next to Calendar. It reads folders,
 message lists and message bodies through Microsoft Graph `Mail.Read` using the
 existing Teams web session, which already grants `Mail.Read` and
 `Mail.ReadWrite`. It is a work org surface, hidden for guest orgs and the
-personal path like Calendar. `Open in Outlook` opens the message's `webLink` in
+personal path. `Open in Outlook` opens the message's `webLink` in
 the external browser for what the tab cannot do.
 
 The tab deletes, archives, moves, flags and marks mail as read through
@@ -103,6 +103,9 @@ the app's palette. The command bar holds only commands that work.
 - The open folder shows as selected in Favourites or in the folder list,
   wherever the user chose it, as in Outlook on the web.
 - Only work orgs see the tab; guest orgs keep no Outlook tab as before.
+- Ctrl+1 to Ctrl+9 count the tabs of Teams and the pinned apps, as in Teams. Outlook is not
+  counted and has the next free key, Ctrl+7 without pinned apps. With nine or more tabs and
+  apps in the bar it has none.
 - With several accounts in one window ([ADR 0133](0133-several-accounts-in-one-window.md))
   each account has its own Outlook tab and mailbox.
 - New mail in the Inbox brings a notification, as new chat messages do, also while

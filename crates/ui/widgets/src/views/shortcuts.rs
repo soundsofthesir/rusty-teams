@@ -471,11 +471,20 @@ thread_local! {
     static TAB_PLACES: RefCell<Vec<Option<&'static str>>> = RefCell::new(tab_places(&[]));
 }
 
-/// `shown` first, where an app is `None`, then the tabs the bar does not show.
+/// `shown` first, where an app is `None`, then the tabs the bar does not show. Outlook is not in
+/// `shown`, because Teams has no such tab to count. It gets the last key before a hidden tab does.
 fn tab_places(shown: &[Option<&'static str>]) -> Vec<Option<&'static str>> {
     let hidden = TAB_LABELS.into_iter().map(Some);
     let hidden = hidden.filter(|label| !shown.contains(label));
-    shown.iter().copied().chain(hidden).collect()
+    let mut places: Vec<_> = shown.iter().copied().chain(hidden).collect();
+    let last = TAB_KEYS.len() - 1;
+    let outlook = places
+        .iter()
+        .position(|label| *label == Some("Open Outlook"));
+    if let Some(outlook) = outlook.filter(|place| *place > last && shown.len() <= last) {
+        places.swap(outlook, last);
+    }
+    places
 }
 
 /// The number keys of a tab. `None` for other shortcuts.
