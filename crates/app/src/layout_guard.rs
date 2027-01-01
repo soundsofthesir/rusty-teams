@@ -8,6 +8,8 @@ const WIDGETS_FILE: &str = "widgets.rs";
 const SCAN_ALLOWLIST: &[(&str, &str)] = &[
     ("views/toolbar_placement.rs", ".top(px(-SLOT_HEIGHT))"),
     ("views/conversation.rs", ".bottom(px(-1.))"),
+    // The line under a tab lies over the border that is its ring.
+    ("channel_tabs.rs", ".bottom(px(-RING_WIDTH))"),
 ];
 
 fn source_roots() -> Vec<PathBuf> {
@@ -855,9 +857,6 @@ pub(crate) mod frames {
             let store = Store::open_in_memory().expect("in-memory store");
             demo::seed(&store);
             let store = Arc::new(store);
-            if agent_api {
-                crate::agent_api::init(store.clone(), true, cx);
-            }
             let mode = Mode {
                 demo: true,
                 read_only: false,
@@ -865,6 +864,9 @@ pub(crate) mod frames {
                 ..Default::default()
             };
             let state = cx.new(|_| AppState::new(store, mode));
+            if agent_api {
+                crate::agent_api::install(&state, cx);
+            }
             install_globals(&state, UserInput::new(), cx);
             crate::agents::install(state.clone(), cx);
             demo::start_session(&state, cx);
@@ -2037,7 +2039,8 @@ pub(crate) mod frames {
                 app.update(cx, |state, cx| {
                     let entry = state.profiles.entry(PERSON.to_owned()).or_default();
                     entry.fetching = true;
-                    let profile = crate::demo_profiles::profile(PERSON).unwrap();
+                    let mut profile = crate::demo_profiles::profile(PERSON).unwrap();
+                    profile.display_name = Some("Mara Lindqvist-Oyelaran de la Fuente".to_owned());
                     entry.profile = Some(Arc::new(profile));
                     state.open_profile_card(PERSON, point(px(600.), px(200.)), cx);
                 })
@@ -2048,6 +2051,8 @@ pub(crate) mod frames {
                 "profile-follow-presence",
                 "profile-email",
                 "profile-copy-email",
+                "profile-say-name",
+                "profile-pronouns",
             ] {
                 let button = row(&mut visual, button);
                 assert!(
@@ -2056,6 +2061,55 @@ pub(crate) mod frames {
                 );
             }
             visual.simulate_keystrokes("escape");
+        }
+    }
+
+    /// The own card has one more button beside the name, and both dialogs hold long texts.
+    #[gpui_kit::test]
+    fn changing_the_own_name_details_fits_in_every_language(cx: &mut TestAppContext) {
+        const ME: &str = crate::demo::DEMO_USER_ID;
+        let _lock = crate::i18n::locale_test_lock();
+        let _reset = LocaleReset;
+        let (handle, app) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        for locale in app_base::ui_locale::available_locales() {
+            app_base::ui_locale::apply_locale(locale);
+            for (button, form, last) in [
+                ("profile-pronouns", "pronouns-form", "pronouns-save"),
+                (
+                    "profile-record-name",
+                    "recorded-name-form",
+                    "recorded-name-save",
+                ),
+            ] {
+                visual.update(|_, cx| {
+                    app.update(cx, |state, cx| {
+                        let entry = state.profiles.entry(ME.to_owned()).or_default();
+                        entry.fetching = true;
+                        entry.profile = crate::demo_profiles::profile(ME).map(Arc::new);
+                        state.open_profile_card(ME, point(px(600.), px(200.)), cx);
+                    })
+                });
+                collect(&mut visual, Some(button));
+                let card = row(&mut visual, "profile-card");
+                let place = row(&mut visual, button);
+                assert!(
+                    place.right() < card.right() && place.bottom() < card.bottom(),
+                    "{locale}: {button} {place:?} in {card:?}"
+                );
+                visual.simulate_click(place.center(), Default::default());
+                collect(&mut visual, Some(last));
+                let form = row(&mut visual, form);
+                let save = row(&mut visual, last);
+                assert!(
+                    form.bottom() <= save.top() && save.bottom() < px(800.),
+                    "{locale}: {form:?} above {save:?}"
+                );
+                visual.simulate_keystrokes("escape");
+                collect(&mut visual, None);
+                assert!(visual.debug_bounds(last).is_none(), "{locale}: {last}");
+            }
         }
     }
 
@@ -4744,6 +4798,31 @@ pub(crate) mod frames {
     }
 
     #[gpui_kit::test]
+    fn only_a_meeting_chat_has_the_whiteboard_tab_after_the_recap(cx: &mut TestAppContext) {
+        const BOARD_TAB: &str = "shell/islands/main/whiteboard-tab";
+        const MESSAGE_BOX_BUTTON: &str = "composer/fun";
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        let select = |chat: &str, visual: &mut VisualTestContext| {
+            visual.update(|_, cx| {
+                state.update(cx, |state, cx| {
+                    state.select(Selection::Chat(chat.into()), cx)
+                })
+            });
+            collect(visual, None);
+            visual.debug_bounds(BOARD_TAB)
+        };
+        assert!(select("demo-chat-mara", &mut visual).is_none());
+        let tab = select(RECAP_MEETING_CHAT, &mut visual).expect("whiteboard tab");
+        let recap = visual.debug_bounds(RECAP_TAB).expect("recap tab");
+        assert!(recap.right() <= tab.left());
+        assert!(visual.debug_bounds(MESSAGE_BOX_BUTTON).is_some());
+        visual.simulate_click(tab.center(), Default::default());
+        collect(&mut visual, None);
+        assert!(visual.debug_bounds(MESSAGE_BOX_BUTTON).is_none());
+    }
+
+    #[gpui_kit::test]
     fn recap_tab_stays_inside_the_main_island(cx: &mut TestAppContext) {
         let (handle, state) = mount(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);
@@ -5568,6 +5647,74 @@ pub(crate) mod frames {
         );
     }
 
+    #[gpui_kit::test]
+    fn an_app_puts_a_card_into_the_message_box(cx: &mut TestAppContext) {
+        use crate::views::composer::app_picker::{APP_CARD_TAG, APP_PICKER_TAG};
+        cx.executor().allow_parking();
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.update(|_, cx| {
+            cx.set_reduce_motion(true);
+            state.update(cx, |state, cx| {
+                state.select(Selection::Chat(MEMBERS_CHAT.to_owned()), cx)
+            })
+        });
+        let wait = |visual: &mut VisualTestContext, tag: &'static str| {
+            for _ in 0..60 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                visual
+                    .executor()
+                    .advance_clock(std::time::Duration::from_millis(100));
+                visual.run_until_parked();
+                collect(visual, None);
+                if visual.debug_bounds(tag).is_some() {
+                    return;
+                }
+            }
+            panic!("{tag} never shows");
+        };
+        for tag in [
+            COMPOSER_PLUS_TAG,
+            PlusAction::Apps.tag(),
+            "composer-app-1",
+            "composer-app-result-0",
+        ] {
+            wait(&mut visual, tag);
+            for (width, height) in SIZES {
+                visual.simulate_resize(size(px(width), px(height)));
+                collect(&mut visual, None);
+                if let Some(picker) = visual.debug_bounds(APP_PICKER_TAG) {
+                    assert!(
+                        picker.top() >= px(0.) && picker.right() <= px(width),
+                        "the app list {picker:?} leaves the window {width}x{height}"
+                    );
+                }
+            }
+            let entry = visual.debug_bounds(tag).expect("entry");
+            visual.simulate_click(entry.center(), Default::default());
+        }
+        wait(&mut visual, APP_CARD_TAG);
+        assert!(visual.debug_bounds(APP_PICKER_TAG).is_none());
+
+        for tag in [COMPOSER_PLUS_TAG, PlusAction::Apps.tag(), "composer-app-1"] {
+            wait(&mut visual, tag);
+            let entry = visual.debug_bounds(tag).expect("entry");
+            visual.simulate_click(entry.center(), Default::default());
+        }
+        wait(&mut visual, "composer-app-result-0");
+        visual.simulate_keystrokes("enter");
+        collect(&mut visual, None);
+        assert!(
+            visual.debug_bounds(APP_CARD_TAG).is_some(),
+            "Enter in the search does not send the message"
+        );
+        visual.simulate_keystrokes("escape");
+        wait(&mut visual, "composer-app-1");
+        visual.simulate_keystrokes("escape");
+        collect(&mut visual, None);
+        assert!(visual.debug_bounds(APP_PICKER_TAG).is_none());
+    }
+
     const FORWARD_CHAT: &str = "demo-chat-release";
     const FORWARD_FOOTER_TAGS: [&str; 4] = [
         FORWARD_FOOTER_TAG,
@@ -6255,7 +6402,7 @@ pub(crate) mod frames {
 
     pub(crate) struct MenuRow {
         pub(crate) index: usize,
-        item: Bounds<Pixels>,
+        pub(crate) item: Bounds<Pixels>,
         icon: Option<Bounds<Pixels>>,
         label: Option<Bounds<Pixels>>,
     }
@@ -7431,7 +7578,7 @@ pub(crate) mod frames {
         });
         assert_eq!(
             saved.as_deref(),
-            Some("activity,calendar,chat,teams,outlook,calls,agents")
+            Some("activity,calendar,chat,teams,meet,outlook,calls,agents")
         );
     }
 
@@ -8918,7 +9065,7 @@ pub(crate) mod frames {
     }
 
     const SHARE_SOUND_ROW: &str = "popup-menu/item-0/label";
-    const SHARE_STANDOUT_ROW: &str = "popup-menu/item-2/label";
+    const SHARE_STANDOUT_ROW: &str = "call-menu/presenter-standout";
 
     /// Opens the Share menu of a call that uses the portal picker and
     /// returns the call window.
@@ -8937,7 +9084,7 @@ pub(crate) mod frames {
                 call.model.camera_on = camera_on;
                 state.call = Some(call);
                 state.call_share_sound = false;
-                state.call_share_standout = false;
+                state.call_presenter_mode = Default::default();
                 cx.notify();
             })
         });
@@ -8947,7 +9094,11 @@ pub(crate) mod frames {
         (call_window, app)
     }
 
-    const SHARE_ENTIRE_SCREEN_ROW: &str = "popup-menu/item-4/label";
+    fn standout_chosen(window: &mut VisualTestContext, app: &Entity<AppState>) -> bool {
+        window.update(|_, cx| app.read(cx).call_presenter_mode == calling::PresenterMode::Standout)
+    }
+
+    const SHARE_ENTIRE_SCREEN_ROW: &str = "popup-menu/item-8/label";
 
     /// How the user answers whether to present in place of somebody else.
     #[derive(Clone, Copy, PartialEq)]
@@ -9170,6 +9321,60 @@ pub(crate) mod frames {
         assert!(!open);
     }
 
+    /// The keys on a mode choose a mode. They neither share nor pick another window.
+    #[gpui_kit::test]
+    fn the_presenter_modes_in_the_share_panel_need_the_camera_and_keep_the_keys(
+        cx: &mut TestAppContext,
+    ) {
+        use calling::PresenterMode::{ContentOnly, Reporter, SideBySide};
+        let (mut call_window, app, mut control) = open_share_panel(cx);
+        let camera = |window: &mut VisualTestContext, on: bool| {
+            window.update(|_, cx| {
+                app.update(cx, |state, cx| {
+                    state.call.as_mut().unwrap().model.camera_on = on;
+                    cx.notify();
+                })
+            });
+            collect(window, Some(SHARE_CONFIRM_TAG));
+        };
+        let click = |window: &mut VisualTestContext, tag: &'static str| {
+            let tile = row(window, tag);
+            window.simulate_click(tile.center(), Default::default());
+            collect(window, Some(SHARE_CONFIRM_TAG));
+        };
+        let chosen = |window: &mut VisualTestContext| {
+            window.update(|_, cx| app.read(cx).call_presenter_mode)
+        };
+        camera(&mut call_window, false);
+        click(&mut call_window, "call-presenter-mode/reporter");
+        assert_eq!(chosen(&mut call_window), ContentOnly, "no camera");
+
+        camera(&mut call_window, true);
+        click(&mut call_window, "call-presenter-mode/reporter");
+        assert_eq!(chosen(&mut call_window), Reporter);
+        call_window.simulate_keystrokes("left");
+        assert_eq!(chosen(&mut call_window), SideBySide);
+        call_window.simulate_keystrokes("right right enter");
+        assert_eq!(chosen(&mut call_window), Reporter);
+        let sent: Vec<_> = std::iter::from_fn(|| control.try_recv_command()).collect();
+        assert!(sent.contains(&calling::CallCommand::SetPresenterMode(Reporter)));
+        assert!(
+            !(sent.iter()).any(|sent| matches!(sent, calling::CallCommand::StartShare(_))),
+            "Enter on a mode shared"
+        );
+        call_window.update(|_, cx| {
+            assert_eq!(
+                crate::call::load_presenter_mode(&app.read(cx).store),
+                Reporter
+            )
+        });
+
+        camera(&mut call_window, false);
+        call_window.simulate_keystrokes("escape");
+        let open = call_window.update(|_, cx| app.read(cx).call.as_ref().unwrap().share_menu_open);
+        assert!(!open, "the panel lost the keys with the camera");
+    }
+
     /// A window that was closed after it was picked must not turn into the screen.
     #[gpui_kit::test]
     fn the_share_panel_shares_nothing_when_the_picked_window_is_gone(cx: &mut TestAppContext) {
@@ -9207,6 +9412,8 @@ pub(crate) mod frames {
                 SHARE_PREVIEW_TAG,
                 SHARE_WINDOW_CARD,
                 SHARE_LIST_VIEW_TAG,
+                "call-presenter-mode/content_only",
+                "call-presenter-mode/reporter",
             ] {
                 let part = row(&mut call_window, tag);
                 assert!(
@@ -9249,6 +9456,10 @@ pub(crate) mod frames {
         use crate::views::call_view::{SHARING_BANNER_TAG, SHARING_STOP_TAG};
         for (banner, button) in [
             (SHARING_BANNER_TAG, SHARING_STOP_TAG),
+            (
+                SHARING_BANNER_TAG,
+                crate::views::presenter_mode::SHARING_MODE_TAG,
+            ),
             (HEALTH_BANNER_TAG, HEALTH_ACTION_TAG),
             (HEALTH_BANNER_TAG, HEALTH_CLOSE_TAG),
         ] {
@@ -9259,6 +9470,36 @@ pub(crate) mod frames {
                 "{case} {button}: {bounds:?} in {banner:?}"
             );
         }
+    }
+
+    #[gpui_kit::test]
+    fn the_presenter_mode_changes_from_the_banner_while_sharing(cx: &mut TestAppContext) {
+        use crate::views::presenter_mode::SHARING_MODE_TAG;
+        let (handle, app) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.update(|_, cx| {
+            app.update(cx, |state, _| {
+                let mut call = gallery_call();
+                call.model.camera_on = true;
+                state.call = Some(call);
+            });
+            warn_and_share_a_long_title(&app, cx);
+        });
+        let mut call_window = call_window_context(&mut visual);
+        call_window.simulate_resize(size(px(1180.), px(800.)));
+        let button = row(&mut call_window, SHARING_MODE_TAG);
+        call_window.simulate_click(button.center(), Default::default());
+        collect(&mut call_window, None);
+        let reporter = row(&mut call_window, "call-menu/presenter-reporter");
+        call_window.simulate_click(reporter.center(), Default::default());
+        collect(&mut call_window, None);
+        call_window.update(|_, cx| {
+            let state = app.read(cx);
+            assert_eq!(state.call_presenter_mode, calling::PresenterMode::Reporter);
+            let call = state.call.as_ref().unwrap();
+            assert!(call.model.local_share_source.is_some(), "the share ended");
+        });
+        end_guard_call(&mut visual, &app);
     }
 
     #[gpui_kit::test]
@@ -9525,7 +9766,7 @@ pub(crate) mod frames {
         );
     }
 
-    /// "Show me over my content" needs the camera. When the camera goes off
+    /// Standout needs the camera. When the camera goes off
     /// while the menu is open, the row must not toggle, by pointer or by a
     /// hover followed by Enter.
     #[gpui_kit::test]
@@ -9544,7 +9785,7 @@ pub(crate) mod frames {
         call_window.simulate_click(bounds.center(), Default::default());
         collect(&mut call_window, None);
         assert!(
-            !call_window.update(|_, cx| app.read(cx).call_share_standout),
+            !standout_chosen(&mut call_window, &app),
             "the standout switch toggled with the camera off"
         );
     }
@@ -9559,7 +9800,7 @@ pub(crate) mod frames {
         call_window.simulate_keystrokes("enter");
         collect(&mut call_window, None);
         assert!(
-            !call_window.update(|_, cx| app.read(cx).call_share_standout),
+            !standout_chosen(&mut call_window, &app),
             "Enter toggled the inactive standout row"
         );
         assert!(
@@ -9586,7 +9827,7 @@ pub(crate) mod frames {
         call_window.simulate_click(bounds.center(), Default::default());
         collect(&mut call_window, None);
         assert!(
-            call_window.update(|_, cx| app.read(cx).call_share_standout),
+            standout_chosen(&mut call_window, &app),
             "the standout switch stayed blocked after the camera came on"
         );
         assert!(
@@ -9859,8 +10100,7 @@ pub(crate) mod frames {
             Some(true),
             "the row still reads off"
         );
-        let standout =
-            menu_item(&mut call_window, "Show me over my content").expect("standout row missing");
+        let standout = menu_item(&mut call_window, "Standout").expect("standout row missing");
         assert_eq!(standout.checked(), Some(false));
     }
 
@@ -9871,13 +10111,12 @@ pub(crate) mod frames {
         let (mut call_window, app) = open_share_menu(cx, false);
         call_window.update(|_, cx| {
             app.update(cx, |state, cx| {
-                state.call_share_standout = true;
+                state.call_presenter_mode = calling::PresenterMode::Standout;
                 cx.notify();
             })
         });
         collect(&mut call_window, None);
-        let standout =
-            menu_item(&mut call_window, "Show me over my content").expect("standout row missing");
+        let standout = menu_item(&mut call_window, "Standout").expect("standout row missing");
         assert_eq!(standout.checked(), Some(false));
     }
 
@@ -10052,14 +10291,17 @@ pub(crate) mod frames {
     #[gpui_kit::test]
     fn share_menu_switch_rows_have_accessible_names(cx: &mut TestAppContext) {
         let _english = english_ui();
-        // Camera off: the standout row is inactive and shows its hint.
+        // Camera off: all but the first mode are inactive.
         let (mut call_window, _app) = open_share_menu(cx, false);
         assert_switch_rows_named(
             &mut call_window,
             &[
                 "Include computer sound".into(),
                 "Optimize for playing video".into(),
-                "Show me over my content".into(),
+                "Content only".into(),
+                "Standout".into(),
+                "Side-by-side".into(),
+                "Reporter".into(),
             ],
         );
     }
@@ -11081,37 +11323,52 @@ const OUTLINE_ALLOWLIST: &[(&str, &str, &str)] = &[
     (
         "views/outlook_view.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0144)",
+        "outline of Outlook on the web, which this tab copies (ADR 0153)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0144)",
+        "outline of Outlook on the web, which this tab copies (ADR 0153)",
     ),
     (
         "views/outlook_view/messages.rs",
         "skin.brand",
-        "outline of Outlook on the web, which this tab copies (ADR 0144)",
+        "outline of Outlook on the web, which this tab copies (ADR 0153)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0144)",
+        "outline of Outlook on the web, which this tab copies (ADR 0153)",
     ),
     (
         "views/outlook_view/reader.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0144)",
+        "outline of Outlook on the web, which this tab copies (ADR 0153)",
     ),
     (
         "views/outlook_view/compose.rs",
         "skin.card_stroke",
-        "outline of Outlook on the web, which this tab copies (ADR 0144)",
+        "outline of Outlook on the web, which this tab copies (ADR 0153)",
     ),
     (
-        "views/sidebar/list_cursor.rs",
+        "list_cursor.rs",
         "theme::accent()",
         "state signal (the row the keyboard is on), as in Teams",
+    ),
+    (
+        "list_cursor.rs",
+        "theme::text()",
+        "state signal (the button the keyboard is on), not a resting outline",
+    ),
+    (
+        "views/quick_view_pane.rs",
+        "theme::accent()",
+        "state signal (the row or button the keyboard is on), as in Teams",
+    ),
+    (
+        "views/shared_tab.rs",
+        "theme::text()",
+        "state signal (the filter the keyboard is on), not a resting outline",
     ),
     (
         "notify/ring_view.rs",

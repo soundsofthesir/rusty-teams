@@ -9,13 +9,13 @@ use gpui_kit::Image;
 use store::{MessageImportance, MessageRecord};
 use teams_core::roster_event::{RosterEvent, roster_event};
 use teams_core::{
-    AdaptiveCard, AnnouncementBanner, BotNotes, CallEvent, CallPhase, Draft, FileCard,
-    ForwardHeader, ForwardInfo, ImageRef, JumboEmoji, LinkPreview, MentionInput, PolicyMark,
-    ReactionInfo, Span, VoiceNote, adaptive_cards_from_attachments, attachments, call_event,
-    card_texts, files, files_from_attachments, forwarded_texts, forwards, images, is_forwarded,
-    jumbo_emoji, link_preview_with_attachments, linked_message_spans_with, meeting_link_in_html,
-    message_spans, quotes, reactions, readable_text, rename_quoted_senders, translated_spans,
-    voice_notes,
+    AdaptiveCard, AnnouncementBanner, BotNotes, CallEvent, CallPhase, CrossPostMark, Draft,
+    EmailDetails, FileCard, ForwardHeader, ForwardInfo, ImageRef, JumboEmoji, LinkPreview,
+    MentionInput, PolicyMark, ReactionInfo, Span, VoiceNote, adaptive_cards_from_attachments,
+    attachments, call_event, card_texts, files, files_from_attachments, forwarded_texts, forwards,
+    images, is_forwarded, jumbo_emoji, link_preview_with_attachments, linked_message_spans_with,
+    meeting_link_in_html, message_spans, quotes, reactions, readable_text, rename_quoted_senders,
+    translated_spans, voice_notes,
 };
 
 pub use crate::call_rows::{
@@ -256,6 +256,12 @@ pub struct MessageRow {
     /// What Teams shows beside the message of a bot.
     pub bot_notes: Option<BotNotes>,
     pub policy_mark: Option<PolicyMark>,
+    /// Set for a post that is in several channels.
+    pub cross_post: Option<CrossPostMark>,
+    /// Somebody else's post that only its author and the moderators answer.
+    pub replies_limited: bool,
+    /// Only for a post that came by email.
+    pub email: Option<EmailDetails>,
     pub translation: Option<TranslationLine>,
     pub call: Option<CallCard>,
 }
@@ -901,6 +907,7 @@ pub struct RowContext {
     pub offset: Zone,
     pub today: NaiveDate,
     pub my_user_id: Option<String>,
+    /// Only the people that `complete_context` collects: a new reader adds its ids there.
     pub names: HashMap<String, String>,
     pub pending_reactions: PendingReactions,
     pub card_overrides: HashMap<String, CardOverride>,
@@ -1100,6 +1107,9 @@ fn event_row(
         forwarded: false,
         bot_notes: None,
         policy_mark: None,
+        cross_post: None,
+        replies_limited: false,
+        email: None,
         translation: None,
         call: Some(card),
         time,
@@ -1186,6 +1196,47 @@ pub fn forward_sender_ids(records: &[MessageRecord]) -> Vec<String> {
     {
         if !user_ids.contains(&user_id) {
             user_ids.push(user_id);
+        }
+    }
+    user_ids
+}
+
+/// The people that the lines about calls and members may have to name.
+pub fn event_people(records: &[MessageRecord]) -> HashSet<String> {
+    let mut user_ids = HashSet::new();
+    for record in records {
+        // Every field is listed, so that a new one with people in it is not forgotten.
+        if let Some(CallEvent {
+            phase: _,
+            call_type: _,
+            call_id: _,
+            duration_seconds: _,
+            initiator_id,
+            initiator_name: _,
+            participant_ids,
+            participant_names: _,
+            recording,
+            huddle: _,
+        }) = call_event(record)
+        {
+            user_ids.extend(initiator_id);
+            user_ids.extend(participant_ids);
+            user_ids.extend(recording.and_then(|recording| recording.organizer_id));
+        }
+        if let Some(RosterEvent {
+            change: _,
+            initiator_id,
+            initiator_name: _,
+            member_ids,
+            member_names: _,
+            unknown_members: _,
+            history: _,
+            topic: _,
+            app_name: _,
+        }) = roster_event(record)
+        {
+            user_ids.extend(initiator_id);
+            user_ids.extend(member_ids);
         }
     }
     user_ids
@@ -1293,6 +1344,10 @@ fn message_row_with(
         bot_notes: BotNotes::from_attachments(&parsed_attachments).filter(|_| !record.deleted),
         policy_mark: PolicyMark::from_attachments(&parsed_attachments)
             .filter(|mark| !record.deleted && mark.is_shown(own)),
+        cross_post: CrossPostMark::from_attachments(&parsed_attachments)
+            .filter(|mark| !record.deleted || mark.is_left_somewhere()),
+        replies_limited: !own && teams_core::replies_are_limited(&parsed_attachments),
+        email: EmailDetails::from_attachments(&parsed_attachments).filter(|_| !record.deleted),
         translation: translation.line,
         call: None,
     }
@@ -1622,6 +1677,11 @@ fn shows_in_feed(record: &MessageRecord, event: Option<&CallEvent>) -> bool {
         Some(event) if record.reply_to_id.is_none() => event.phase == CallPhase::Started,
         Some(event) => event.phase == CallPhase::RecordingSaved,
     }
+}
+
+/// Whether a channel shows `record` as a post or under one.
+pub fn shows_in_channel(record: &MessageRecord) -> bool {
+    shows_in_feed(record, call_event(record).as_ref())
 }
 
 fn is_blank_system_record(record: &MessageRecord) -> bool {
@@ -3219,6 +3279,9 @@ mod tests {
             link_preview: None,
             importance: Default::default(),
             share_in_main: false,
+            limit_replies: false,
+            cross_post_channels: Vec::new(),
+            cards: Vec::new(),
         };
         let mut pending = crate::pending_rows::pending_row(
             "pending-1".into(),

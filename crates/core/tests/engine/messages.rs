@@ -612,6 +612,8 @@ async fn the_notes_chat_takes_every_write_without_a_graph_chat_lookup() {
     let extras = MessageExtras {
         new_file_count: 0,
         placed_pictures: Vec::new(),
+        removed_files: Vec::new(),
+        cards: Vec::new(),
         kept: Vec::new(),
         images: vec![HostedImage {
             content_type: "image/png".into(),
@@ -621,6 +623,8 @@ async fn the_notes_chat_takes_every_write_without_a_graph_chat_lookup() {
         importance: None,
         links_json: None,
         share_in_main: false,
+        limit_replies: false,
+        cross_post_channels: Vec::new(),
         client_message_id: None,
     };
 
@@ -952,6 +956,40 @@ async fn an_edit_adds_a_file_and_a_picture_once() {
     let edit = edit.unwrap();
     assert!(!edit.contains("hostedContents"), "{edit}");
     assert_eq!(edit.matches("<img").count(), 1);
+}
+#[tokio::test]
+async fn an_edit_takes_a_file_out_of_the_message() {
+    let fake = Arc::new(Fake::default());
+    fake.set_chat_messages(numbered(2));
+    let engine = chat_engine(&fake, small_pages()).await;
+    engine.fetch_newer(CHAT).await.unwrap();
+    let files = ["f1", "f2"].map(|id| graph::FileReference {
+        attachment_id: id.into(),
+        content_url: format!("https://files.example/{id}.pdf"),
+        name: format!("{id}.pdf"),
+    });
+    let mut cached = engine.store().messages(CHAT, None, 10).unwrap().remove(0);
+    let message_id = cached.message_id.clone();
+    teams_core::add_files(&mut cached, &files);
+    engine.store().upsert_messages(&[cached.clone()]).unwrap();
+    let added = MessageExtras {
+        removed_files: vec!["f1".into()],
+        ..MessageExtras::default()
+    };
+    engine
+        .edit_post_with(CHAT, &message_id, "<p>new</p>", &[], None, &added)
+        .await
+        .unwrap();
+    let sent = fake.extras_sent.lock().unwrap().last().unwrap().clone();
+    assert_eq!(sent.files, [files[1].clone()]);
+    assert_eq!(sent.removed_files, ["f1"]);
+    assert!(sent.new_files().is_empty());
+    teams_core::remove_files(&mut cached, &added.removed_files);
+    let left: Vec<_> = teams_core::files(&cached)
+        .into_iter()
+        .map(|file| file.name)
+        .collect();
+    assert_eq!(left, ["f2.pdf"]);
 }
 #[tokio::test]
 async fn an_edit_leaves_the_pictures_its_text_places_alone() {
@@ -2716,6 +2754,50 @@ async fn schedule_message_writes_files_to_draft_properties_and_preserves_on_upda
         .unwrap();
     assert!(updated.html.contains("updated"));
     assert_eq!(updated.properties["files"], draft.properties["files"]);
+}
+
+/// A post scheduled in Teams has more than this app can schedule.
+#[tokio::test]
+async fn an_edit_of_a_scheduled_post_keeps_its_subject_headline_importance_and_previews() {
+    let fake = Arc::new(Fake::default());
+    let engine = channel_engine(&fake).await;
+    let links = json!([
+        {"itemid": "0", "url": "https://example.com/plan?a=1&b=2", "title": "Plan"},
+        {"itemid": "https://example.com/old", "title": "Old"},
+    ]);
+    let quoted = json!([{"messageId": "m0001"}]).to_string();
+    let mentioned = json!([{"itemid": "0", "mri": "8:orgid:ada", "mentionType": "person"}]);
+    let draft = teams_core::ScheduledDraft {
+        id: "d1".to_owned(),
+        client_message_id: "c1".to_owned(),
+        inner_thread_id: CHANNEL.to_owned(),
+        send_at: base(),
+        html: "<p>old text</p>".to_owned(),
+        properties: json!({
+            "subject": "Release 43",
+            "title": "Code freeze",
+            "importance": "high",
+            "links": links.to_string(),
+            "mentions": mentioned.to_string(),
+            "qtdMsgs": quoted,
+        }),
+        delivery_state: None,
+    };
+
+    let html = r#"<p><a href="https://example.com/plan?a=1&amp;b=2">plan</a></p>"#;
+    let updated = engine.update_scheduled(&draft, html, &[]).await.unwrap();
+
+    let sent = fake.scheduled.lock().unwrap().last().unwrap().2.clone();
+    assert_eq!(sent, updated.properties);
+    assert_eq!(sent["subject"], "Release 43");
+    assert_eq!(sent["title"], "Code freeze");
+    assert_eq!(sent["importance"], "high");
+    let previews: serde_json::Value =
+        serde_json::from_str(sent["links"].as_str().unwrap()).unwrap();
+    assert_eq!(previews, json!([links[0]]), "only for links still there");
+    // What the edit took out of the text stays out.
+    assert_eq!(sent["mentions"], "[]");
+    assert_eq!(sent["qtdMsgs"], "[]");
 }
 
 #[tokio::test]

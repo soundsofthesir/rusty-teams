@@ -322,7 +322,7 @@ fn insert_by_date(messages: &mut Vec<MailMessage>, message: MailMessage) {
 
 impl AppState {
     pub fn outlook_available(&self) -> bool {
-        self.orgs.active_guest().is_none() && self.mode.capabilities().calendar()
+        self.orgs.active_guest().is_none() && self.mode.capabilities().outlook_mail()
     }
 
     /// The tab is open and no page covers it.
@@ -332,6 +332,7 @@ impl AppState {
             && self.document.is_none()
             && self.organization.is_none()
             && !self.contacts.open
+            && self.open_bar_app().is_none()
     }
 
     /// Show the Outlook tab. Loads the folder list once; opening it again keeps the view and

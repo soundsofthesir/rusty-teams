@@ -12,6 +12,7 @@ use calling::organizer::{self, Invitee, Target};
 use calling::signaling::{self, Callee, LeaveReason, MeetingTarget, Participant};
 use calling::transfer::Replacement;
 use calling::trouter_events::CallbackLinks;
+use calling::whiteboard::BoardAddress;
 use serde_json::{Value, json};
 
 fn check(name: &str, body: Value) {
@@ -61,6 +62,10 @@ fn a_call_says_what_teams_says() {
         "spotlight yourself",
         organizer::spotlight_body(from(), 5, &me.mri, &me.mri),
     );
+    check(
+        "take control of the breakout rooms",
+        organizer::manage_rooms_body(from(), 6),
+    );
     let everyone = [bo.clone()];
     check(
         "mute somebody",
@@ -71,6 +76,11 @@ fn a_call_says_what_teams_says() {
         organizer::mute_everyone_body(from(), &everyone),
     );
     let callbacks = CallbackLinks::new("https://trouter.example/v4/f/x/", "call");
+    let status = callbacks.conversation("updateParticipantPropertiesStatus");
+    check(
+        "change the own name in a meeting",
+        organizer::rename_body(&me, "Ada L", 1, &status, "operation"),
+    );
     let target = || Target {
         mri: &bo,
         display_name: "Bo",
@@ -81,6 +91,20 @@ fn a_call_says_what_teams_says() {
     check("join shared content", join);
     let links = signaling::content_share_links_body(&me, &callbacks);
     check("move shared content to another address", links);
+    let share = signaling::share_content_body(&me, "identifier", &callbacks);
+    check("share a whiteboard", share);
+    let address = BoardAddress {
+        url: "https://app.whiteboard.microsoft.com/meeting".into(),
+        pass_through: Some(r#"{"file":1}"#.into()),
+    };
+    let state = signaling::board_state_body(&me, 1, &address);
+    assert_eq!(
+        serde_json::from_str::<Value>(state["sessionState"].as_str().unwrap()).unwrap(),
+        json!({"url": address.url, "passThrough": r#"{"file":1}"#}),
+    );
+    check("tell the address of the shared whiteboard", state);
+    let end = signaling::end_content_share_body(&me);
+    check("stop sharing a whiteboard", end);
     let remove = organizer::remove_participant_body(from(), target(), &callbacks);
     check("remove somebody", remove);
     let invitee = Invitee {
@@ -198,8 +222,14 @@ fn an_organizer_manages_rooms_as_teams_does() {
     check("close breakout rooms", breakout_rooms::close_body(&rooms));
     let announce = breakout_rooms::announce_body(&rooms, "Five minutes left");
     check("announce to breakout rooms", announce);
-    let settings = RoomSettings::default().body();
-    check("save the breakout room settings", settings);
+    let mut settings = RoomSettings::default();
+    check("save the breakout room settings", settings.body());
+    let bo = RoomPerson {
+        mri: "8:orgid:bo".into(),
+        upn: Some("bo@example.com".into()),
+    };
+    settings.set_manager(&bo, true);
+    check("choose who manages the breakout rooms", settings.body());
 }
 
 #[test]
@@ -226,4 +256,24 @@ fn facilitator_meeting_option_write_matches_teams() {
         "toggle Facilitator in meeting options",
         disable_writes[0].body(),
     );
+}
+
+#[test]
+fn green_room_meeting_option_write_matches_teams() {
+    let before = MeetingOptions::from_response(&json!({"options": [
+        {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "EveryoneInCompany"},
+        {"name": "PresenterOption", "type": "List", "currentValue": "OrganizerOnly"},
+        {"name": "AllowMeetingChat", "type": "List", "currentValue": "Enabled"},
+        {"name": "StagingRoomEnabled", "type": "Boolean", "currentValue": false}
+    ]}))
+    .unwrap();
+    let mut on = before.clone();
+    on.green_room = Some(true);
+    for writes in [before.changes(&on), on.changes(&before)] {
+        assert_eq!(writes.len(), 1);
+        check(
+            "turn the green room on or off in meeting options",
+            writes[0].body(),
+        );
+    }
 }
